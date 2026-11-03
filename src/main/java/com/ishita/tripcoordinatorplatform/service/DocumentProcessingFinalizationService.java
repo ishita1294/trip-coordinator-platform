@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
-import com.ishita.tripcoordinatorplatform.ai.document.SemanticTourExtraction;
 import com.ishita.tripcoordinatorplatform.ai.document.TourExtractionCodec;
 
 @Service
@@ -36,15 +35,6 @@ public class DocumentProcessingFinalizationService {
         if (isTour(documentType) && new TourExtractionCodec(new tools.jackson.databind.json.JsonMapper()).schemaVersion(extractedData) != 1)
             throw new IllegalArgumentException("Semantic output requires source-bound semantic finalization");
         return persist(documentId, attemptId, documentType, extractedData);
-    }
-
-    /** Staged internal pathway; retains the same transaction, ownership fencing and immutable insert. */
-    @Transactional(timeout = 10)
-    public TravelDocumentProcessingResponse finalizeSemanticDocument(Long documentId, UUID attemptId,
-            TravelDocumentType documentType, SemanticTourExtraction result, String expectedSourceSha256) {
-        if (!isTour(documentType)) throw new IllegalArgumentException("Semantic output requires an attraction/tour document");
-        String json = new TourExtractionCodec(new tools.jackson.databind.json.JsonMapper()).encodeSemantic(result, expectedSourceSha256);
-        return persist(documentId, attemptId, documentType, json);
     }
 
     /** Validates original-byte provenance before the existing fenced, immutable insert. */
