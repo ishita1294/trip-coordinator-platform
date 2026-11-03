@@ -1,8 +1,8 @@
 package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException;
-import com.ishita.tripcoordinatorplatform.ai.document.SemanticTourExtractionV3Validator;
-import com.ishita.tripcoordinatorplatform.ai.document.SemanticTourExtractionV3;
+import com.ishita.tripcoordinatorplatform.ai.document.TourReadingValidator;
+import com.ishita.tripcoordinatorplatform.ai.document.TourReading;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentExtraction;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentType;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentExtractionRepository;
@@ -39,14 +39,14 @@ public class DocumentProcessingFinalizationService {
 
     /** Validates original-byte provenance before the existing fenced, immutable insert. */
     @Transactional(timeout = 10)
-    public TravelDocumentProcessingResponse finalizeSemanticV3Document(Long documentId, UUID attemptId,
+    public TravelDocumentProcessingResponse finalizeTourReading(Long documentId, UUID attemptId,
             TravelDocumentType documentType,
-            SemanticTourExtractionV3 result, String expectedSourceSha256) {
+            TourReading result, String expectedSourceSha256) {
         if (!isTour(documentType)) throw new IllegalArgumentException("Semantic output requires an attraction/tour document");
         if (result == null || result.provenance() == null
-                || !SemanticTourExtractionV3.isV34Contract(result.provenance().promptVersion()))
+                || !TourReading.isCurrentContract(result.provenance().promptVersion()))
             throw new InvalidDocumentExtractionException("Expected V3.4 extraction");
-        new SemanticTourExtractionV3Validator().validate(result, expectedSourceSha256);
+        new TourReadingValidator().validate(result, expectedSourceSha256);
         String json = new tools.jackson.databind.json.JsonMapper().writeValueAsString(result);
         if (json.length() > 100_000)
             throw new InvalidDocumentExtractionException("Semantic extraction exceeds existing storage capacity");
@@ -55,7 +55,7 @@ public class DocumentProcessingFinalizationService {
 
     /** Read-only native envelope; source digest/job identity are assigned by this fenced transaction, never the model. */
     @Transactional(timeout=10)
-    public TravelDocumentProcessingResponse finalizeSourceBookingV1(Long documentId,UUID attemptId,TravelDocumentType type,String raw,
+    public TravelDocumentProcessingResponse finalizeSourceBooking(Long documentId,UUID attemptId,TravelDocumentType type,String raw,
             com.ishita.tripcoordinatorplatform.ai.document.DocumentAiInput original) {
         if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Native finalization requires an active transaction");
@@ -65,7 +65,7 @@ public class DocumentProcessingFinalizationService {
         var job=jobs.findByDocumentIdAndProcessingJobId(documentId,document.getProcessingJobId()).orElseThrow(DocumentProcessingException::ownershipLost);
         if(!TourExtractionCodec.Version.SOURCE_BOOKING_V1_REVIEW.name().equals(job.getExtractionContract()))throw DocumentProcessingException.ownershipLost();
         var mapper=new tools.jackson.databind.json.JsonMapper();
-        var stored=com.ishita.tripcoordinatorplatform.ai.document.SourceBookingStoredV1.create(raw,mapper,original,document.getProcessingJobId(),document.getUploadedAt(),job.getCreatedAt(),Instant.now());
+        var stored=com.ishita.tripcoordinatorplatform.ai.document.StoredSourceBooking.create(raw,mapper,original,document.getProcessingJobId(),document.getUploadedAt(),job.getCreatedAt(),Instant.now());
         String json=mapper.writeValueAsString(stored);if(json.length()>100_000)throw new InvalidDocumentExtractionException("Native review exceeds immutable storage bound");
         var response=persist(documentId,attemptId,type,json);
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){
