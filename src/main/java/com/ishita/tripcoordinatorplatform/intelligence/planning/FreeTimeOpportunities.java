@@ -147,18 +147,15 @@ public class FreeTimeOpportunities {
                             .filter(i -> o.earliestStart() == null || o.latestEnd() == null || i.start() == null
                                     || (i.start().toInstant(ZoneOffset.MAX).isBefore(o.latestEnd())
                                             && (i.end() == null || i.end().toInstant(ZoneOffset.MIN).isAfter(o.earliestStart()))))
-                            .map(CommitmentReader.Unassigned::id).toList();
+                            .toList();
                     return relevant.isEmpty() ? o
                             : new Opportunity(o.id(), o.localDate(), o.timeZone(), o.earliestStart(), o.latestEnd(), o.calendarMinutes(),
                                     o.before(), o.after(), o.suggestedOrigin(), "CLARIFICATION_REQUIRED",
-                                    append(o.reasons(),
-                                            "Potentially overlapping unassigned hard commitments " + relevant
-                                                    + " need participant assignment before availability can be asserted."),
+                                    append(o.reasons(), overlapReason(relevant)),
                                     o.localEarliestStart(), o.localLatestEnd(), o.originBoundary(), o.overnight(),
                                     o.constrainingCommitment());
                 }).toList(),
-                append(schedule.warnings(),
-                        "Unassigned hard commitments: " + unassigned + ". They are not assumed to apply to every traveler."),
+                appendAll(schedule.warnings(), unassignedWarnings(unassigned)),
                 schedule.hours(), schedule.hoursVersion()), assigned, clarifications);
     }
 
@@ -229,12 +226,14 @@ public class FreeTimeOpportunities {
                     && item.end() != null && !item.end().toInstant(ZoneOffset.MIN).isAfter(now))
                 continue;
             if (item.start() == null) {
-                warnings.add("Item " + item.id() + " has no scheduled start and cannot establish a calendar window.");
+                warnings.add(ItemWording.titleWithTime(item.title(), null)
+                        + " has no scheduled start and cannot establish a calendar window.");
                 continue;
             }
             if (end != null && start != null && !end.isAfter(start)) {
                 end = null;
-                warnings.add("Invalid end boundary for item " + item.id() + "; completion remains unknown.");
+                warnings.add("The end of " + ItemWording.titleWithTime(item.title(), item.start())
+                        + " is not after its start, so its end is treated as unknown.");
             }
             known.add(new Boundary(item.id(), item.title(), item.start(),
                     end == null ? item.end() : LocalDateTime.ofInstant(end, ZoneId.of(endZone)), start, end, zone,
@@ -505,6 +504,41 @@ public class FreeTimeOpportunities {
         } catch (DateTimeException invalid) {
             return null;
         }
+    }
+
+    /**
+     * One plain sentence for each fixed group item that nobody is assigned to, such as "A fixed group item on 14 Nov,
+     * 09:00-11:00 has nobody assigned yet. It is not assumed to apply to every traveler.", so the screen never shows raw data.
+     */
+    static List<String> unassignedWarnings(List<CommitmentReader.Unassigned> unassigned) {
+        return unassigned.stream().map(item -> "A fixed group item " + whenText(item) + " has nobody assigned yet. "
+                + "It is not assumed to apply to every traveler.").toList();
+    }
+
+    /** Tells the traveler, one sentence per item, that a fixed group item nobody is assigned to may overlap this window. */
+    private static String overlapReason(List<CommitmentReader.Unassigned> overlapping) {
+        return String.join(" ", overlapping.stream().map(item -> "A fixed group item " + whenText(item)
+                + " may overlap this window and has nobody assigned yet, so this window's availability cannot be confirmed.").toList());
+    }
+
+    /** "on 14 Nov, 09:00-11:00", "on 14 Nov at 09:00", "from 14 Nov, 22:00 to 15 Nov, 01:00" or "with no start time". */
+    private static String whenText(CommitmentReader.Unassigned item) {
+        if (item.start() == null)
+            return "with no start time";
+        var day = java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+        var clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
+        String from = item.start().format(day) + ", " + item.start().format(clock);
+        if (item.end() == null)
+            return "on " + item.start().format(day) + " at " + item.start().format(clock);
+        if (item.end().toLocalDate().equals(item.start().toLocalDate()))
+            return "on " + from + "\u2013" + item.end().format(clock);
+        return "from " + from + " to " + item.end().format(day) + ", " + item.end().format(clock);
+    }
+
+    private static List<String> appendAll(List<String> list, List<String> values) {
+        var result = new ArrayList<>(list);
+        result.addAll(values);
+        return List.copyOf(result);
     }
 
     private static List<String> append(List<String> list, String value) {

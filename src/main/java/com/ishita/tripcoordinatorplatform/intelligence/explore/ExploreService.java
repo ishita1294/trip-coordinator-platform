@@ -1,5 +1,7 @@
 package com.ishita.tripcoordinatorplatform.intelligence.explore;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeasibility;
 
@@ -21,6 +23,7 @@ import static com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeas
 @Profile("!document-worker")
 @Service
 public class ExploreService {
+    private static final Logger LOG = LoggerFactory.getLogger(ExploreService.class);
     private final CommitmentResolver commitments;
     private final com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities opportunities;
     private final PlacesProvider places;
@@ -691,7 +694,10 @@ public class ExploreService {
                     widened = true;
                     coverageRadius = widerRadius;
                 } catch (ProviderUnavailableException failure) {
-                    warnings.add("Wider discovery unavailable: " + failure.getMessage());
+                    // The provider's own wording is for the log only; the traveler gets a plain sentence.
+                    LOG.warn("Wider place discovery failed (radius {} m, code {}): {}", widerRadius, failure.code(),
+                            failure.getMessage());
+                    warnings.add("Couldn't search a wider area right now \u2014 please try again in a minute.");
                     break;
                 }
             } else
@@ -801,8 +807,10 @@ public class ExploreService {
                     pool.addAll(googleBudget.timed("diversification",
                             () -> places.nearbyAdditionalActivities(origin, radiusMeters, 20, represented)));
                 } catch (ProviderUnavailableException failure) {
-                    warnings.add("Additional activity-category discovery is incomplete: " + failure.getMessage()
-                            + ". The returned pool may have limited variety.");
+                    LOG.warn("Additional activity-category discovery failed (radius {} m, code {}): {}", radiusMeters,
+                            failure.code(), failure.getMessage());
+                    warnings.add("Additional activity-category discovery is incomplete because places couldn't be looked up "
+                            + "right now. The returned pool may have limited variety.");
                 }
             } else if (narrow)
                 warnings.add(
