@@ -1,5 +1,5 @@
 export function formatTimestamp(value) {
-  return value ? new Date(value).toLocaleString() : 'Unknown date';
+  return value ? new Date(value).toLocaleString(undefined, { timeZoneName: 'short' }) : 'Unknown date';
 }
 
 export const segmentFields = [
@@ -13,7 +13,7 @@ export const segmentFields = [
   ['arrivalTime', 'Arrival time'],
 ];
 
-export function isPresent(value) {
+function isPresent(value) {
   return value != null && (typeof value !== 'string' || value.trim() !== '');
 }
 
