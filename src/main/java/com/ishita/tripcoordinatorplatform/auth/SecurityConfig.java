@@ -86,6 +86,29 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}"
                         ).authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/ai/conversations", "/ai/conversations/{conversationId}/messages").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/ai/conversations", "/ai/conversations/{conversationId}",
+                                "/ai/conversations/{conversationId}/turns/{requestId}",
+                                // The "which step is my answer on?" route; routes not listed here are refused for everyone.
+                                "/ai/conversations/{conversationId}/turns/{requestId}/stage").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/ai/conversations").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}",
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}/stage").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/ai/conversations",
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/reservations/discovery").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/explore/hours").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/trips/{id:[0-9]+}/explore/hours").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/explore/context", "/trips/{id:[0-9]+}/explore/opportunities", "/trips/{id:[0-9]+}/explore/origins").authenticated()
+                        .requestMatchers(HttpMethod.POST,
+                                "/trips/{id:[0-9]+}/explore",
+                                "/trips/{id:[0-9]+}/explore/bootstrap",
+                                "/trips/{id:[0-9]+}/explore/context",
+                                "/trips/{id:[0-9]+}/explore/opportunities",
+                                "/trips/{id:[0-9]+}/explore/rest-plan", "/trips/{id:[0-9]+}/explore/scenarios", "/trips/{id:[0-9]+}/explore/window-preview",
+                                "/trips/{id:[0-9]+}/explore/plan/preview", "/trips/{id:[0-9]+}/explore/plan/apply"
+                        ).authenticated()
                         .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/members").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/members").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/trips/{id:[0-9]+}/members/{userId:[0-9]+}").authenticated()
@@ -96,6 +119,8 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}/participants",
                                 "/trips/{id:[0-9]+}/members/{member:[0-9]+}/itinerary/conflicts",
                                 "/trips/{id:[0-9]+}/reservations",
+                                "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}/information",
+                                "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}/ending-location",
                                 "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}/flight-segments",
                                 "/trips/{id:[0-9]+}/destinations",
                                 "/trips/{id:[0-9]+}/destinations/{destination:[0-9]+}/activities"
@@ -115,6 +140,7 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}",
                                 "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}",
                                 "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}",
+                                "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}/ending-location",
                                 "/trips/{id:[0-9]+}/destinations/{destination:[0-9]+}",
                                 "/trips/{id:[0-9]+}/destinations/{destination:[0-9]+}/activities/{activity:[0-9]+}"
                         ).authenticated()
@@ -127,14 +153,22 @@ public class SecurityConfig {
                         ).authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/trips/{id:[0-9]+}/documents",
-                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/extraction"
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/extraction",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/correction-reviews",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/native-schedule-clarifications",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/booking-state",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/download-url"
                         ).authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/trips/{id:[0-9]+}/documents",
                                 "/trips/{id:[0-9]+}/documents/upload-url",
                                 "/trips/{id:[0-9]+}/documents/complete-upload",
                                 "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/process",
-                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/confirm"
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/confirm",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/correction-reviews",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/native-schedule-clarifications",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/correction-reviews/{review:[0-9]+}/accept-lifecycle",
+                                "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/native-schedule-clarifications/{review:[0-9]+}/accept"
                         ).authenticated()
                         .requestMatchers(HttpMethod.PUT,"/me").authenticated()
                         .anyRequest().denyAll())
