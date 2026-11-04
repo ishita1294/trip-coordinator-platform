@@ -396,7 +396,7 @@ export default function TourCorrectionReview({
     } catch (failure) {
       if (generation.current === version) {
         if (partialConfirmation && failure.status === 409) await onStaleReview?.();
-        if (generation.current === version) setError(`${failure.code ? `${failure.code}: ` : ''}${failure.message}`);
+        if (generation.current === version) setError(failure.message);
       }
     } finally {
       inFlight.current = false;
@@ -422,7 +422,7 @@ export default function TourCorrectionReview({
     } catch (failure) {
       if (generation.current === version) {
         if (failure.status === 409) await onStaleReview?.();
-        if (generation.current === version) setError(`${failure.code ? `${failure.code}: ` : ''}${failure.message}`);
+        if (generation.current === version) setError(failure.message);
       }
     } finally {
       inFlight.current = false;

@@ -1,4 +1,5 @@
 import EndpointClarification from './EndpointClarification';
+import TripDatesExtension, { TRIP_DATES_CODE } from './TripDatesExtension.jsx';
 import TourBookingDetails from './TourBookingDetails';
 import TourCorrectionReview, { CorrectionHistory } from './TourCorrectionReview';
 import { apiFetch } from '../api/authenticatedApi.js';
@@ -20,7 +21,7 @@ import {
  * The Travel Documents tab of a trip: lets members upload travel documents, shows their processing status, and opens the AI-read bookings
  * for review and confirmation.
  */
-function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
+function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged }) {
   const baseUrl = `/api/trips/${tripId}/documents`;
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +62,10 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
   const reviewVersion = useRef(0);
   const bookingRequestVersion = useRef(0);
   const [actionErrors, setActionErrors] = useState({});
+  // Set when a confirmation fails because bookings are outside the trip's dates, so the screen can offer to extend the trip.
+  const [tripDatesProblem, setTripDatesProblem] = useState(null);
+  // How many bookings each document added to the itinerary during this visit (the document list does not carry this number).
+  const [addedCounts, setAddedCounts] = useState({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -151,6 +156,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
 
   function clearMessages() {
     setActionErrors({});
+    setTripDatesProblem(null);
     setError('');
     setMessage('');
     setReviewError('');
@@ -364,9 +370,15 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
       await callback();
     } catch (requestError) {
       if (action === 'confirm' && requestError.status === 409) setResetAcceptance(value => value + 1);
+      // Travellers only ever see the plain message; the code stays internal and just picks which extra button to show.
+      // Bookings outside the trip dates are a choice, not an error, so they get the amber notice instead of the red message.
+      if (action === 'confirm' && requestError.code === TRIP_DATES_CODE && requestError.problem?.outsideBookings) {
+        setTripDatesProblem(requestError.problem);
+        return;
+      }
       setActionErrors(current => ({
         ...current,
-        [action]: `${requestError.code ? `${requestError.code}: ` : ''}${requestError.message || 'Unable to complete this action.'}`,
+        [action]: requestError.message || 'Unable to complete this action.',
       }));
     } finally {
       pendingActions.current.delete(action);
@@ -556,6 +568,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
         throw failure;
       }
       if (version !== reviewVersion.current) return;
+      rememberAdded(documentId, result?.reservationIds?.length);
       setSelectedBookingIndexes([]);
       setClarifications({});
       setCorrectionState({ ready: true });
@@ -725,6 +738,23 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
       </div>
     );
   }
+  /** Adds to the running count of bookings this document has put in the itinerary, so its card can say how many. */
+  function rememberAdded(documentId, count) {
+    if (!Number.isInteger(count) || count < 1) return;
+    setAddedCounts(current => ({ ...current, [documentId]: (current[documentId] || 0) + count }));
+  }
+  /** The wording for a confirmed document: how many bookings were added when known, otherwise just "Confirmed". */
+  function confirmedLabel(documentId) {
+    const count = addedCounts[documentId];
+    if (!count) return 'Confirmed';
+    return `Confirmed — ${count} ${count === 1 ? 'booking' : 'bookings'} added to your itinerary`;
+  }
+  /** Tries the confirmation again after the trip has been extended, using whichever confirm path this review uses. */
+  function retryConfirm() {
+    setTripDatesProblem(null);
+    if (partialReview) confirmSelected();
+    else confirm({ preventDefault() {} });
+  }
   function confirm(event) {
     event.preventDefault();
     if (partialReview) {
@@ -747,7 +777,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
     const documentId = selectedDocumentId;
     const version = reviewVersion.current;
     runAction('confirm', async () => {
-      await readResponse(
+      const confirmed = await readResponse(
         await apiFetch(`${baseUrl}/${documentId}/confirm`, {
           method: 'POST',
           ...(tour
@@ -773,6 +803,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
         tour ? 'Unable to confirm attraction/tour booking.' : 'Unable to confirm flight reservation.'
       );
       if (version !== reviewVersion.current) return;
+      rememberAdded(documentId, confirmed?.reservationIds?.length);
       const successMessage = tour
         ? semanticReview?.schemaVersion === 3
           ? 'Active bookings saved; historical source records retained'
@@ -875,7 +906,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
     PROCESSING: 'Processing...',
     REVIEW_REQUIRED: 'Review required',
     FAILED: 'Processing failed',
-    PROCESSED: 'Processed',
+    PROCESSED: 'Confirmed',
     QUEUED: 'Queued',
   };
 
@@ -926,7 +957,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                   : document.processingStatus === 'QUEUED' && document.processingFailureCount > 0
                     ? 'Retry scheduled'
                     : (document.processingStatus === 'PROCESSING' && document.progressText) ||
-                      statusLabels[document.processingStatus] ||
+                      (document.processingStatus === 'PROCESSED' ? confirmedLabel(document.id) : statusLabels[document.processingStatus]) ||
                       'Unknown status'}
               </p>
               <p className="document-status">Uploaded {formatTimestamp(document.uploadedAt)}</p>
@@ -1393,6 +1424,15 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                     <p className="status-message error" role="alert">
                       {actionErrors.confirm}
                     </p>
+                  )}
+                  {tripDatesProblem && (
+                    <TripDatesExtension
+                      problem={tripDatesProblem}
+                      tripId={tripId}
+                      isOwner={members.some(member => member.id === memberId && member.role === 'OWNER')}
+                      onExtended={retryConfirm}
+                      onTripChanged={onTripChanged}
+                    />
                   )}
                 </div>
                 <footer className="document-review-actions" aria-label="Booking review actions">

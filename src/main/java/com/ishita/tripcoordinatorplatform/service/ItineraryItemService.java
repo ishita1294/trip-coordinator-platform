@@ -14,6 +14,10 @@ import java.util.stream.Collectors;
 
 @Service
 public class ItineraryItemService {
+    /** Reasons this service gives for refusing an item; the document confirmation turns them into plain messages. */
+    public static final String REASON_END_BEFORE_START = "Itinerary item end time cannot be before start time";
+    public static final String REASON_PARTICIPANT_NEEDED = "At least one participant is required for a group trip itinerary item";
+    public static final String REASON_ALREADY_EXISTS = "Itinerary item already exists";
 
     private final ItineraryItemRepository itineraryItemRepository;
     private final ItineraryRepository itineraryRepository;
@@ -64,7 +68,7 @@ public class ItineraryItemService {
                 && item.getEndDateTime().isBefore(item.getStartDateTime())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Itinerary item end time cannot be before start time"
+                    REASON_END_BEFORE_START
             );
         }
 
@@ -136,7 +140,7 @@ public class ItineraryItemService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "At least one participant is required for a group trip itinerary item"
+                    REASON_PARTICIPANT_NEEDED
             );
         }
 
@@ -158,14 +162,14 @@ public class ItineraryItemService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Itinerary item end time cannot be before start time"
+                    REASON_END_BEFORE_START
             );
         }
 
         if (exactDuplicateExists(trip, request)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Itinerary item already exists"
+                    REASON_ALREADY_EXISTS
             );
         }
 
@@ -266,7 +270,7 @@ public class ItineraryItemService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Itinerary item end time cannot be before start time"
+                    REASON_END_BEFORE_START
             );
         }
         if(existingItem.getReservation()!=null && existingItem.getReservation().getConfirmedExtraction()!=null)

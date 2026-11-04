@@ -13,6 +13,8 @@ import java.util.List;
 
 @Service
 public class ReservationService {
+    /** Reason given when a confirmation number is already used on the trip; the document confirmation words it for travellers. */
+    public static final String REASON_NUMBER_USED = "Reservation with this confirmation number already exists";
 
     private final ReservationRepository reservationRepository;
     private final TripRepository tripRepository;
@@ -39,7 +41,7 @@ public class ReservationService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Reservation with this confirmation number already exists"
+                    REASON_NUMBER_USED
             );
         }
 

@@ -249,13 +249,20 @@ public class AttractionTourDocumentConfirmationService {
             }
         }
 
+        // Nothing has been written yet: refuse now, in plain words, if any selected booking is outside the trip's dates.
+        TripDateCoverage.require(document.getTrip(), confirmationIndexes.stream()
+                .map(index -> new TripDateCoverage.Booking(proposal.bookings().get(index).name(),
+                        effective.timings().get(index).start().toLocalDate()))
+                .toList());
+
         Set<String> references = new HashSet<>();
         for (int index : confirmationIndexes) {
             var booking = proposal.bookings().get(index);
             if (booking.bookingReference() != null && !booking.bookingReference().isBlank()
                     && (!references.add(booking.bookingReference())
                             || reservationRepository.existsByTrip_IdAndConfirmationNumber(tripId, booking.bookingReference()))) {
-                throw TourCorrectionException.invalid("Reservation with this confirmation number already exists");
+                throw new TourCorrectionException(HttpStatus.BAD_REQUEST, BookingSaveFailures.NUMBER_USED,
+                        BookingSaveFailures.numberUsed(booking.bookingReference()));
             }
         }
 
@@ -291,7 +298,12 @@ public class AttractionTourDocumentConfirmationService {
                 reservation.setConfirmationNumber(booking.bookingReference());
                 reservation.setConfirmationNumberType(ReservationConfirmationType.BOOKING_ID);
             }
-            Reservation saved = reservations.createReservation(tripId, reservation);
+            Reservation saved;
+            try {
+                saved = reservations.createReservation(tripId, reservation);
+            } catch (ResponseStatusException refusal) {
+                throw BookingSaveFailures.explain(refusal, booking.name(), booking.bookingReference());
+            }
             reservationIds.add(saved.getId());
 
             CreateItineraryItemRequest item = new CreateItineraryItemRequest();
@@ -302,7 +314,11 @@ public class AttractionTourDocumentConfirmationService {
             item.setFlexibility(end == null ? ItineraryItemFlexibility.TIME_CONSTRAINED : ItineraryItemFlexibility.FIXED);
             item.setParticipantIds(participantIds);
             // Reuses SOLO owner assignment, GROUP validation and participant overlap detection.
-            itineraryItems.createItineraryItem(tripId, item);
+            try {
+                itineraryItems.createItineraryItem(tripId, item);
+            } catch (ResponseStatusException refusal) {
+                throw BookingSaveFailures.explain(refusal, booking.name(), booking.bookingReference());
+            }
             if (partial)
                 receiptService.record(new BookingConfirmationReceiptService.Record(tripId, documentId, document.getUploadedByUserId(),
                         extraction.getId(), bookingIndex, saved.getId(),

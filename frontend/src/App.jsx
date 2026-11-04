@@ -72,10 +72,10 @@ function App({ currentUser }) {
   }
   return <><CreateTrip onCreated={() => setReload(value=>value+1)} />
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips}
-                        onTripChange={setSelectedTripId} activeTab={activeTab} setActiveTab={setActiveTab} />{assistantPanel}</>;
+                        onTripChange={setSelectedTripId} onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />{assistantPanel}</>;
 }
 
-function TripWorkspace({ trip, trips, onTripChange, activeTab, setActiveTab }) {
+function TripWorkspace({ trip, trips, onTripChange, onTripChanged, activeTab, setActiveTab }) {
   const tripId = trip.id;
   const memberId = trip.memberId;
   const itineraryUrl = `/api/trips/${tripId}/itinerary/items`;
@@ -300,7 +300,7 @@ function TripWorkspace({ trip, trips, onTripChange, activeTab, setActiveTab }) {
         </div>
       </section>
 
-      {activeTab === 'documents' && <TravelDocumentsTab tripId={tripId} onCommitmentSaved={loadItinerary} />}
+      {activeTab === 'documents' && <TravelDocumentsTab tripId={tripId} memberId={memberId} onCommitmentSaved={loadItinerary} onTripChanged={onTripChanged} />}
 
       {activeTab === 'explore' && <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id} tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt} onItineraryChanged={loadItinerary} />}
 

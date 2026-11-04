@@ -12,6 +12,8 @@ export async function readResponse(response, fallback) {
     const failure = new Error(data?.detail || data?.message || data?.error ||
       (typeof data === 'string' ? data : fallback));
     failure.code = data?.code;
+    // The whole reply, so a screen can use extra facts it carries (such as the dates a trip must cover).
+    failure.problem = data;
     failure.status = response.status;
     throw failure;
   }
