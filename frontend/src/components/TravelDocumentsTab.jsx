@@ -1,7 +1,11 @@
+import EndpointClarification from './EndpointClarification';
+import TourBookingDetails from './TourBookingDetails';
+import TourCorrectionReview, { CorrectionHistory } from './TourCorrectionReview';
 import { apiFetch } from '../api/authenticatedApi.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 
-import { readResponse, requestUploadUrl, uploadToS3, completeUpload } from '../api/travelDocumentsApi';
+import { readResponse, uploadDocument, getBookingState } from '../api/travelDocumentsApi';
+import { validateBookingState, canSelectBooking, bookingStatusLabels } from '../utils/tourBookingState';
 import {
   segmentFields,
   formatTimestamp,
@@ -27,6 +31,25 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
   const [reviewState, setReviewState] = useState('IDLE');
   const [reviewError, setReviewError] = useState('');
   const [proposal, setProposal] = useState([]);
+  const [semanticReview, setSemanticReview] = useState(null);
+  const [unsupportedNative, setUnsupportedNative] = useState(false),
+    [originalDocumentUrl, setOriginalDocumentUrl] = useState(null);
+  const [confirmationEnabled, setConfirmationEnabled] = useState(true);
+  const [arrivalReviews, setArrivalReviews] = useState([]);
+  const [bookingState, setBookingState] = useState(null),
+    [bookingStateError, setBookingStateError] = useState('');
+  const [bookingStateLoading, setBookingStateLoading] = useState(false),
+    [bookingRevision, setBookingRevision] = useState(0);
+  const [selectedBookingIndexes, setSelectedBookingIndexes] = useState([]),
+    [reviewMessage, setReviewMessage] = useState('');
+  const [correctionState, setCorrectionState] = useState({ ready: true });
+  const [resetAcceptance, setResetAcceptance] = useState(0);
+  const [correctionHistory, setCorrectionHistory] = useState([]);
+  const [clarifications, setClarifications] = useState({});
+  const correctionChanged = useCallback(value => setCorrectionState(value), []);
+  const [confirmedBookings, setConfirmedBookings] = useState([]);
+  const [confirmedBookingsLoading, setConfirmedBookingsLoading] = useState(false);
+  const [reviewExtractionId, setReviewExtractionId] = useState(null);
   const [tripType, setTripType] = useState(null);
   const [members, setMembers] = useState([]);
   const [participantIds, setParticipantIds] = useState([]);
@@ -36,6 +59,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
   const documentListController = useRef(null);
   const pendingActions = useRef(new Set());
   const reviewVersion = useRef(0);
+  const bookingRequestVersion = useRef(0);
   const [actionErrors, setActionErrors] = useState({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -44,6 +68,14 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
     const controller = new AbortController();
     documentListController.current = { baseUrl, controller };
     setLoading(true);
+    setDocuments([]);
+    setReviewState('IDLE');
+    setSelectedDocumentId(null);
+    setProposal([]);
+    setCorrectionState({ ready: true });
+    setBookingState(null);
+    setSelectedBookingIndexes([]);
+    setReviewMessage('');
     apiFetch(baseUrl, { signal: controller.signal })
       .then(response => readResponse(response, 'Unable to load documents.'))
       .then(data => setDocuments(Array.isArray(data) ? data : []))
@@ -127,14 +159,38 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
 
   function closeReview() {
     reviewVersion.current += 1;
+    bookingRequestVersion.current += 1;
     setReviewState('IDLE');
+    setUnsupportedNative(false);
+    setOriginalDocumentUrl(null);
     setSelectedDocumentId(null);
     setReviewError('');
     setActionErrors(current => ({ ...current, confirm: '' }));
     setProposal([]);
+    setBookingState(null);
+    setBookingStateError('');
+    setSelectedBookingIndexes([]);
+    setBookingStateLoading(false);
+    setReviewMessage('');
+    setCorrectionState({ ready: true });
+    setCorrectionHistory([]);
+    setClarifications({});
+    setConfirmedBookings([]);
+    setConfirmedBookingsLoading(false);
     setTripType(null);
     setMembers([]);
     setParticipantIds([]);
+  }
+
+  async function openOriginalDocument() {
+    try {
+      const result = await readResponse(await apiFetch(`${baseUrl}/${selectedDocumentId}/download-url`), 'Original document unavailable.');
+      const url = new URL(result.url);
+      if (url.protocol !== 'https:') throw new Error('Original document link is invalid.');
+      setOriginalDocumentUrl(url.href);
+    } catch (error) {
+      setReviewError(error.message || 'Original document unavailable.');
+    }
   }
 
   async function loadCurrentExtraction(documentId) {
@@ -149,15 +205,72 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
       if (data?.documentId !== documentId) {
         throw new Error('The server returned a different document than requested.');
       }
+      if (data.extractionSchemaVersion === 4 || data.extractedData?.schemaVersion === 4) {
+        setUnsupportedNative(true);
+        setSemanticReview(null);
+        setProposal([]);
+        setBookingState(null);
+        setConfirmationEnabled(false);
+        setReviewState('READY');
+        return;
+      }
       const tour = isAttractionTour(data.documentType);
       if (data.documentType !== 'FLIGHT_CONFIRMATION' && !tour) {
         throw new Error('Review is not implemented for this document type.');
       }
-      const groups = tour ? data?.extractedData?.bookings : data?.extractedData?.reservations;
+      const schemaVersion = data.extractionSchemaVersion ?? data.extractedData?.schemaVersion ?? 1;
+      if (tour && ![1, 2, 3].includes(schemaVersion)) throw new Error('Unsupported extraction version. Reload document review.');
+      const semantic = tour && schemaVersion >= 2;
+      const v3 = semantic && schemaVersion === 3;
+      if (semantic && !Array.isArray(data.semanticReview?.bookings))
+        throw new Error('The semantic review contract is unavailable. Reload this extraction.');
+      if (
+        v3 &&
+        (data.semanticReview.schemaVersion !== 3 ||
+          data.semanticReview.documentId !== documentId ||
+          data.semanticReview.extractionId !== data.extractionId ||
+          !['tour-semantic-3.4'].includes(data.semanticReview.serverProvenance?.promptVersion) ||
+          !Array.isArray(data.semanticReview.supplementalFacts) ||
+          data.semanticReview.bookings.some(
+            (b, i) => b.bookingIndex !== i || b.originalFactsV3?.bookingIndex !== i || !Array.isArray(b.originalFactsV3?.conditions)
+          ))
+      )
+        throw new Error('The v3 review contract is unsupported or incomplete. Reload this extraction.');
+      const v3Enabled =
+        v3 &&
+        ['tour-semantic-3.4'].includes(data.semanticReview.serverProvenance?.promptVersion) &&
+        data.semanticReview.bookings.every(b => b.proposal?.booking && Array.isArray(b.proposal.unresolvedFields)) &&
+        (data.semanticReview.lifecycleClarificationSupported === true ||
+          (data.confirmationSupported === true &&
+            data.semanticReview.confirmationSupported === true &&
+            data.semanticReview.bookings.every(b => ['ACTIVE_ELIGIBLE', 'HISTORICAL'].includes(b.eligibility?.disposition)) &&
+            data.semanticReview.bookings.some(b => b.eligibility?.disposition === 'ACTIVE_ELIGIBLE')));
+      let currentBookingState = null;
+      if (v3Enabled) {
+        try {
+          currentBookingState = validateBookingState(
+            await getBookingState(baseUrl, documentId),
+            documentId,
+            data.extractionId,
+            data.semanticReview.bookings.map(b => b.bookingIndex)
+          );
+        } catch (failure) {
+          if (version !== reviewVersion.current) return;
+          setBookingStateError(failure.message);
+        }
+        if (version !== reviewVersion.current) return;
+      }
+      const groups = tour
+        ? v3 && !v3Enabled
+          ? []
+          : semantic
+            ? data.semanticReview.bookings.map(b => b.proposal.booking)
+            : data?.extractedData?.bookings
+        : data?.extractedData?.reservations;
       if (!Array.isArray(groups)) {
         throw new Error('Unable to review this document. Reprocess it and try again.');
       }
-      if (tour && documents.find(document => document.id === documentId)?.processingStatus !== 'PROCESSED') {
+      if (tour && (!v3 || v3Enabled) && documents.find(document => document.id === documentId)?.processingStatus !== 'PROCESSED') {
         const [trip, tripMembers] = await Promise.all([
           apiFetch(`/api/trips/${tripId}`).then(response => readResponse(response, 'Unable to load trip.')),
           apiFetch(`/api/trips/${tripId}/members`).then(response => readResponse(response, 'Unable to load trip members.')),
@@ -166,10 +279,69 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
         setTripType(trip.tripType);
         setMembers(Array.isArray(tripMembers) ? tripMembers : []);
       }
-      // Keep incomplete proposals visible; all extracted facts stay read-only.
+      let linked = [];
+      if (
+        tour &&
+        (documents.find(document => document.id === documentId)?.processingStatus === 'PROCESSED' ||
+          currentBookingState?.bookings.some(b => b.status === 'CONFIRMED'))
+      ) {
+        try {
+          const bookings = await readResponse(
+            await apiFetch(`/api/trips/${tripId}/reservations`),
+            'Unable to load confirmed booking endpoints.'
+          );
+          linked = bookings.filter(booking => booking.confirmedBookingSource?.extractionId === data.extractionId);
+        } catch (failure) {
+          if (version !== reviewVersion.current) return;
+          setActionErrors(current => ({ ...current, endpoint: failure.message }));
+        }
+        if (version !== reviewVersion.current) return;
+      }
+      if (tour && (v3Enabled || documents.find(document => document.id === documentId)?.processingStatus === 'PROCESSED')) {
+        try {
+          const history = await readResponse(
+            await apiFetch(`${baseUrl}/${documentId}/correction-reviews`),
+            'Unable to load correction provenance.'
+          );
+          if (version !== reviewVersion.current) return;
+          setCorrectionHistory(Array.isArray(history) ? history : []);
+        } catch (failure) {
+          if (version !== reviewVersion.current) return;
+          setActionErrors(current => ({ ...current, endpoint: `Correction provenance unavailable: ${failure.message}` }));
+        }
+      }
+      setConfirmedBookings(linked);
+      // Publish the matching extraction and booking state together, after all asynchronous review loads.
+      setSemanticReview(semantic ? data.semanticReview : null);
+      setBookingState(currentBookingState);
+      setSelectedBookingIndexes([]);
+      setConfirmationEnabled(!semantic || (v3 ? v3Enabled : data.confirmationSupported === true));
+      setReviewExtractionId(data.extractionId);
+      setArrivalReviews(
+        tour
+          ? groups.map((booking, index) => {
+              const source = semantic ? data.semanticReview.bookings[index] : null;
+              const evidence = data.arrivalReview?.find(item => item.bookingIndex === index);
+              return {
+                bookingIndex: index,
+                requiredArrivalLocal: source ? source.proposal.requiredArrivalLocal : (evidence?.requiredArrivalLocal ?? null),
+                timeZone: evidence?.timeZone || booking?.timezone || '',
+                issue: source ? source.proposal.unresolvedFields.join(', ') : evidence?.issue || '',
+                candidate:
+                  source?.calculatedArrivalLocal || data.arrivalCandidates?.find(c => c.bookingIndex === index)?.requiredArrivalLocal,
+              };
+            })
+          : []
+      );
+      // Source facts remain immutable; arrival review is a separate correction.
       setProposal(
         tour
-          ? groups.map(booking => booking ?? {})
+          ? groups.map((booking, index) => ({
+              ...booking,
+              initialEndingLocationChoice: semantic
+                ? data.semanticReview.bookings[index].proposal.endingLocationChoice
+                : data.endingLocationReview?.find(item => item.bookingIndex === index)?.choice,
+            }))
           : groups.map(group => ({
               ...group,
               segments: Array.isArray(group?.segments) ? group.segments.map(segment => segment ?? {}) : [],
@@ -191,9 +363,10 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
     try {
       await callback();
     } catch (requestError) {
+      if (action === 'confirm' && requestError.status === 409) setResetAcceptance(value => value + 1);
       setActionErrors(current => ({
         ...current,
-        [action]: requestError.message || 'Unable to complete this action.',
+        [action]: `${requestError.code ? `${requestError.code}: ` : ''}${requestError.message || 'Unable to complete this action.'}`,
       }));
     } finally {
       pendingActions.current.delete(action);
@@ -205,10 +378,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
     event.preventDefault();
     if (!file) return;
     runAction('upload', async () => {
-      const contentType = file.type;
-      const initiation = await requestUploadUrl(baseUrl, file.name, contentType, file.size);
-      await uploadToS3(initiation.uploadUrl, file, contentType);
-      await completeUpload(baseUrl, initiation.storageKey);
+      await uploadDocument(baseUrl, file);
       setFile(null);
       if (fileInput.current) fileInput.current.value = '';
       setMessage('Document uploaded successfully.');
@@ -243,7 +413,16 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
       setQueueRequests(current => ({ ...current, [documentId]: false }));
       setDocuments(current =>
         current.map(document =>
-          document.id === documentId ? { ...document, processingStatus: data.processingStatus, documentType: data.documentType } : document
+          document.id === documentId
+            ? {
+                ...document,
+                processingStatus: data.processingStatus,
+                documentType: data.documentType,
+                processingFailureCount: 0,
+                processingLastErrorCode: null,
+                processingFailedAt: null,
+              }
+            : document
         )
       );
       await refreshDocuments();
@@ -251,14 +430,322 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
     });
   }
 
+  async function refreshBookingState() {
+    const version = reviewVersion.current,
+      requestVersion = ++bookingRequestVersion.current,
+      documentId = selectedDocumentId,
+      extractionId = reviewExtractionId;
+    setSelectedBookingIndexes([]);
+    setCorrectionState({ ready: true });
+    setResetAcceptance(v => v + 1);
+    setBookingStateLoading(true);
+    setBookingStateError('');
+    try {
+      const result = validateBookingState(
+        await getBookingState(baseUrl, documentId),
+        documentId,
+        extractionId,
+        semanticReview.bookings.map(b => b.bookingIndex)
+      );
+      if (version !== reviewVersion.current || requestVersion !== bookingRequestVersion.current) return null;
+      setBookingState(result);
+      setBookingRevision(v => v + 1);
+      // Refresh saved facts after partial confirmation too; reopening the modal is not required.
+      if (result.bookings.some(row => row.status === 'CONFIRMED')) {
+        setConfirmedBookingsLoading(true);
+        try {
+          const linked = await readResponse(await apiFetch(`/api/trips/${tripId}/reservations`), 'Unable to load current saved bookings.');
+          if (version !== reviewVersion.current || requestVersion !== bookingRequestVersion.current) return null;
+          setConfirmedBookings(linked.filter(booking => booking.confirmedBookingSource?.extractionId === extractionId));
+        } finally {
+          if (version === reviewVersion.current && requestVersion === bookingRequestVersion.current) setConfirmedBookingsLoading(false);
+        }
+      }
+      const history = await readResponse(
+        await apiFetch(`${baseUrl}/${documentId}/correction-reviews`),
+        'Unable to load correction history.'
+      );
+      if (version !== reviewVersion.current || requestVersion !== bookingRequestVersion.current) return null;
+      setCorrectionHistory(Array.isArray(history) ? history : []);
+      setDocuments(current => current.map(d => (d.id === documentId ? { ...d, processingStatus: result.documentStatus } : d)));
+      return result;
+    } catch (failure) {
+      if (version === reviewVersion.current && requestVersion === bookingRequestVersion.current) {
+        setBookingStateError(failure.message);
+        setBookingState(null);
+      }
+      throw failure;
+    } finally {
+      if (version === reviewVersion.current && requestVersion === bookingRequestVersion.current) setBookingStateLoading(false);
+    }
+  }
+  async function staleBookingState() {
+    setReviewMessage('Booking information changed. Review the refreshed state and select bookings again; nothing was retried.');
+    try {
+      await refreshBookingState();
+    } catch {
+      /* The refresh error stays visible and confirmation disabled. */
+    }
+  }
+  async function lifecycleSaved(result) {
+    const version = reviewVersion.current;
+    validateBookingState(
+      result,
+      selectedDocumentId,
+      reviewExtractionId,
+      semanticReview.bookings.map(b => b.bookingIndex)
+    );
+    setBookingState(result);
+    setSelectedBookingIndexes([]);
+    setReviewMessage('Lifecycle clarification accepted. No reservation was created.');
+    try {
+      await refreshBookingState();
+      await refreshDocuments();
+    } catch (failure) {
+      if (version !== reviewVersion.current) return;
+      setReviewMessage(
+        'Lifecycle clarification was accepted, but current state could not be refreshed. Refresh booking state before continuing.'
+      );
+      throw failure;
+    }
+  }
+  function confirmSelected() {
+    if (
+      !bookingReady ||
+      selectedBookingIndexes.length === 0 ||
+      selectedBookingIndexes.some(i => !selectableBookingIndexes.includes(i)) ||
+      !correctionState.ready ||
+      !clarificationsReady ||
+      (tripType === 'GROUP' && participantIds.length === 0)
+    )
+      return;
+    const version = reviewVersion.current,
+      documentId = selectedDocumentId,
+      selected = [...selectedBookingIndexes];
+    runAction('confirm', async () => {
+      let result;
+      try {
+        result = await readResponse(
+          await apiFetch(`${baseUrl}/${documentId}/confirm`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              participantIds,
+              extractionId: reviewExtractionId,
+              selectedBookingIndexes: selected,
+              acceptedStateToken: bookingState.acceptedStateToken,
+              ...(correctionState.correctionAcceptance ? { correctionAcceptance: correctionState.correctionAcceptance } : {}),
+              ...(Object.keys(clarifications).some(i => selected.includes(Number(i)))
+                ? {
+                    endpointClarifications: Object.entries(clarifications)
+                      .filter(([i]) => selected.includes(Number(i)))
+                      .map(([i, v]) => ({
+                        bookingIndex: Number(i),
+                        choice: v.choice,
+                        location: v.choice === 'LOCATION' ? v.location : null,
+                      })),
+                  }
+                : {}),
+            }),
+          }),
+          'Unable to confirm selected bookings.'
+        );
+      } catch (failure) {
+        if (version !== reviewVersion.current) return;
+        if (failure.status === 409) await staleBookingState();
+        throw failure;
+      }
+      if (version !== reviewVersion.current) return;
+      setSelectedBookingIndexes([]);
+      setClarifications({});
+      setCorrectionState({ ready: true });
+      setResetAcceptance(v => v + 1);
+      const success = `Confirmed Booking${selected.length > 1 ? 's' : ''} ${selected
+        .map(i => i + 1)
+        .join(', ')}. Other bookings were not automatically confirmed.`;
+      setReviewMessage(success);
+      try {
+        await refreshBookingState();
+        await refreshDocuments();
+      } catch (failure) {
+        if (version !== reviewVersion.current) return;
+        setBookingStateError(
+          `Confirmation succeeded, but current state could not be refreshed: ${failure.message}. Refresh before continuing.`
+        );
+        return;
+      }
+      if (version !== reviewVersion.current) return;
+      if (
+        !Array.isArray(result?.confirmedBookingIndexes) ||
+        result.confirmedBookingIndexes.length !== selected.length ||
+        result.confirmedBookingIndexes.some(i => !selected.includes(i))
+      )
+        setActionErrors(current => ({
+          ...current,
+          confirm:
+            'The confirmation response did not identify the requested bookings. Inspect the refreshed receipt state before continuing.',
+        }));
+      if (onCommitmentSaved)
+        try {
+          await onCommitmentSaved();
+        } catch (failure) {
+          setActionErrors(current => ({ ...current, confirm: `${success} Itinerary refresh failed: ${failure.message}` }));
+        }
+    });
+  }
+  function acceptedLifecycle(index) {
+    for (const review of correctionHistory.filter(r => r.acceptedAt && r.extractionId === reviewExtractionId)) {
+      try {
+        const change = JSON.parse(review.changesJson).find(c => c.bookingIndex === index && c.field === 'lifecycle');
+        if (change) return { ...change.proposedValue, actor: review.acceptedBy, at: review.acceptedAt };
+      } catch {
+        /* Existing error handling displays unreadable assessment payloads. */
+      }
+    }
+    return null;
+  }
+  function acceptedLifecycleDetails(index) {
+    const declaration = acceptedLifecycle(index);
+    return declaration ? (
+      <p>
+        Accepted booking-status clarification: {declaration.state} · {declaration.reason} · {formatTimestamp(declaration.at)}
+      </p>
+    ) : null;
+  }
+  function historicalAfterAcceptance(booking) {
+    const declaration = acceptedLifecycle(booking.bookingIndex);
+    return declaration ? ['CANCELLED', 'SUPERSEDED'].includes(declaration.state) : booking.eligibility?.disposition === 'HISTORICAL';
+  }
+  function confirmedEndpointDetails(index) {
+    const confirmed = confirmedBookings.find(item => item.confirmedBookingSource.bookingIndex === index);
+    const provenance = {
+      USER_CONFIRMED_SAME_AS_MEETING: 'User-confirmed: same as booking meeting point',
+      USER_CONFIRMED_PLACE_ID: 'User-confirmed Google place',
+      USER_CONFIRMED: 'User-confirmed ending location',
+      UNKNOWN: 'Not confirmed',
+    };
+    return (
+      <div className="document-form-grid" aria-label={`Current booking information · Booking ${index + 1}`}>
+        {confirmed && (
+          <>
+            <div>
+              Current activity
+              <br />
+              <span>{confirmed.name}</span>
+            </div>
+            <div>
+              Reservation workflow
+              <br />
+              <span>{confirmed.status || 'Not established'} (separate from document booking status)</span>
+            </div>
+            <div>
+              Current provider / reference
+              <br />
+              <span>
+                {confirmed.provider || 'Not established'} · {confirmed.confirmationNumber || 'Not established'}
+              </span>
+            </div>
+            <div>
+              Current meeting point
+              <br />
+              <span>
+                {[confirmed.structuredLocation?.name, confirmed.structuredLocation?.address].filter(Boolean).join(' — ') ||
+                  'Not established'}
+              </span>
+            </div>
+            <div>
+              Current start / end
+              <br />
+              <span>
+                {confirmed.startDateTime} → {confirmed.endDateTime || 'Unknown'} {confirmed.scheduleTimeZone || ''}
+              </span>
+            </div>
+            <div>
+              Current required arrival
+              <br />
+              <span>{confirmed.requiredArrivalAt ? formatTimestamp(confirmed.requiredArrivalAt) : 'Not established'}</span>
+            </div>
+          </>
+        )}
+        <div>
+          Current activity ending location
+          <br />
+          <span>
+            {!confirmed
+              ? confirmedBookingsLoading
+                ? 'Loading saved booking…'
+                : 'Current booking information unavailable'
+              : confirmed.endingLocationSource === 'UNKNOWN'
+                ? 'Unknown / not confirmed'
+                : confirmed.endingLocation
+                  ? [confirmed.endingLocation.name, confirmed.endingLocation.address].filter(Boolean).join(' — ')
+                  : confirmed.endingPlaceId
+                    ? 'Confirmed selected place (name not stored)'
+                    : 'Unknown / not confirmed'}
+          </span>
+        </div>
+        {confirmed?.endpointUpdate && (
+          <div>
+            Current ending-location change
+            <br />
+            <span>
+              {confirmed.endpointUpdate.provenance === 'USER_REPORTED_ENDPOINT_AMENDMENT'
+                ? 'User-reported endpoint amendment, not source-verified'
+                : 'Geographic enrichment of the existing endpoint'}{' '}
+              · actor {confirmed.endpointUpdate.actorId} · {formatTimestamp(confirmed.endpointUpdate.reportedAt)}
+            </span>
+          </div>
+        )}
+        {confirmed?.endpointClarification && (
+          <div>
+            Initial ending-location report
+            <br />
+            <span>
+              User-reported, not source-verified ·{' '}
+              {confirmed.endpointClarification.reportedName || confirmed.endpointClarification.choice}{' '}
+              {confirmed.endpointClarification.reportedAddress || ''} · actor {confirmed.endpointClarification.actorId} ·{' '}
+              {formatTimestamp(confirmed.endpointClarification.reportedAt)}
+            </span>
+          </div>
+        )}
+        {confirmed?.endingLocationSource && (
+          <div>
+            Ending-location provenance
+            <br />
+            <span>{provenance[confirmed.endingLocationSource] || confirmed.endingLocationSource}</span>
+          </div>
+        )}
+        {confirmed?.endingLocationReviewedAt && (
+          <div>
+            Reviewed
+            <br />
+            <span>{new Date(confirmed.endingLocationReviewedAt).toLocaleString()}</span>
+          </div>
+        )}
+      </div>
+    );
+  }
   function confirm(event) {
     event.preventDefault();
+    if (partialReview) {
+      confirmSelected();
+      return;
+    }
     if (selectedDocumentId == null || reviewState !== 'READY' || !complete) {
       setActionErrors(current => ({ ...current, confirm: 'Open a document for review before confirming.' }));
       return;
     }
-    if (historical || (tour && tripType === 'GROUP' && participantIds.length === 0)) return;
+    if (
+      !confirmationEnabled ||
+      (semanticReview?.schemaVersion === 3 && !lifecycleConfirmationReady) ||
+      (tour && (!correctionState.ready || semanticNeedsCorrection)) ||
+      historical ||
+      (tour && tripType === 'GROUP' && participantIds.length === 0)
+    )
+      return;
+    if (tour && !clarificationsReady) return;
     const documentId = selectedDocumentId;
+    const version = reviewVersion.current;
     runAction('confirm', async () => {
       await readResponse(
         await apiFetch(`${baseUrl}/${documentId}/confirm`, {
@@ -266,13 +753,31 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
           ...(tour
             ? {
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ participantIds }),
+                body: JSON.stringify({
+                  participantIds,
+                  extractionId: reviewExtractionId,
+                  ...(correctionState.correctionAcceptance ? { correctionAcceptance: correctionState.correctionAcceptance } : {}),
+                  ...(Object.keys(clarifications).length
+                    ? {
+                        endpointClarifications: Object.entries(clarifications).map(([index, value]) => ({
+                          bookingIndex: Number(index),
+                          choice: value.choice,
+                          location: value.choice === 'LOCATION' ? value.location : null,
+                        })),
+                      }
+                    : {}),
+                }),
               }
             : {}),
         }),
         tour ? 'Unable to confirm attraction/tour booking.' : 'Unable to confirm flight reservation.'
       );
-      const successMessage = tour ? 'Attraction/tour reservation saved' : 'Flight reservation saved';
+      if (version !== reviewVersion.current) return;
+      const successMessage = tour
+        ? semanticReview?.schemaVersion === 3
+          ? 'Active bookings saved; historical source records retained'
+          : 'Attraction/tour reservation saved'
+        : 'Flight reservation saved';
       setMessage(successMessage);
       setDocuments(current =>
         current.map(document => (document.id === documentId ? { ...document, processingStatus: 'PROCESSED' } : document))
@@ -294,10 +799,77 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
   }
 
   const tour = isAttractionTour(documents.find(document => document.id === selectedDocumentId)?.documentType);
-  const complete = tour ? isCompleteAttractionTour(proposal) : isComplete(proposal);
+  const v3Review = semanticReview?.schemaVersion === 3;
+  const partialReview = v3Review && confirmationEnabled && ['tour-semantic-3.4'].includes(semanticReview.serverProvenance.promptVersion);
+  const bookingReady = partialReview && !!bookingState && !bookingStateLoading && !bookingStateError;
+  const lifecycleFacts = useMemo(
+    () => (v3Review ? semanticReview.bookings.map(b => b.originalFactsV3.lifecycle) : null),
+    [semanticReview, v3Review]
+  );
+  const acceptedLifecyclePreview = correctionState.lifecyclePreview;
+  const effectiveLifecycleRows = acceptedLifecyclePreview?.bookings || semanticReview?.bookings;
+  const eligibleBookingIndexes = v3Review
+    ? partialReview && bookingState
+      ? bookingState.bookings
+          .filter(b => b.status === 'PENDING_ACTIVE' && b.eligibility.disposition === 'ACTIVE_ELIGIBLE')
+          .map(b => b.bookingIndex)
+      : effectiveLifecycleRows.filter(b => b.eligibility?.disposition === 'ACTIVE_ELIGIBLE').map(b => b.bookingIndex)
+    : null;
+  const selectableBookingIndexes = bookingReady
+    ? bookingState.bookings
+        .filter(b =>
+          canSelectBooking(
+            b,
+            acceptedLifecyclePreview?.bookings.find(p => p.bookingIndex === b.bookingIndex)
+          )
+        )
+        .map(b => b.bookingIndex)
+    : [];
+  const mutableBookingIndexes = partialReview
+    ? bookingState?.bookings.filter(b => !b.status.startsWith('CONFIRMED')).map(b => b.bookingIndex) || []
+    : null;
+  const effectiveBookings = useMemo(
+    () =>
+      bookingState
+        ? semanticReview.bookings.map(source => {
+            const b = bookingState.bookings.find(row => row.bookingIndex === source.bookingIndex);
+            return {
+              ...b.effectiveBooking,
+              requiredArrivalLocal: b.requiredArrivalLocal,
+              ...(b.acceptedLifecycle ? { lifecycle: b.acceptedLifecycle } : {}),
+            };
+          })
+        : null,
+    [bookingState, semanticReview]
+  );
+  const candidateBookings = correctionState.effective || (partialReview && effectiveBookings ? effectiveBookings : proposal);
+  const relevantClarifications = Object.entries(clarifications).filter(
+    ([i]) => !partialReview || selectedBookingIndexes.includes(Number(i))
+  );
+  const clarificationConflict = relevantClarifications.some(
+    ([i]) => correctionState.endpointIndices?.includes(Number(i)) && !correctionState.unknownEndpointIndices?.includes(Number(i))
+  );
+  const clarificationsReady = !clarificationConflict && relevantClarifications.every(([, v]) => v.accepted);
+  const lifecycleConfirmationReady = partialReview
+    ? bookingReady
+    : !v3Review ||
+      (acceptedLifecyclePreview ? acceptedLifecyclePreview.confirmationAllowed === true : semanticReview.confirmationSupported === true);
+  const complete = tour
+    ? partialReview
+      ? true
+      : isCompleteAttractionTour(v3Review ? candidateBookings.filter((_, i) => eligibleBookingIndexes.includes(i)) : candidateBookings)
+    : isComplete(proposal);
+  const v3ReadOnly = v3Review && !confirmationEnabled;
+  const semanticNeedsCorrection =
+    !partialReview &&
+    semanticReview?.bookings.some(
+      b => (!v3Review || b.eligibility?.disposition === 'ACTIVE_ELIGIBLE') && b.proposal?.unresolvedFields.length > 0
+    ) &&
+    !correctionState.correctionAcceptance;
   const historical = !tour && isHistorical(proposal);
   const selectedDocument = documents.find(document => document.id === selectedDocumentId);
-  const readOnly = selectedDocument?.processingStatus === 'PROCESSED';
+  const readOnly =
+    (partialReview ? bookingState?.documentStatus : null) === 'PROCESSED' || selectedDocument?.processingStatus === 'PROCESSED';
   const statusLabels = {
     UPLOADED: 'Uploaded',
     PROCESSING: 'Processing...',
@@ -349,10 +921,34 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
             <article className="document-card" key={document.id}>
               <h2>{document.originalFileName}</h2>
               <p className="document-status">
-                {queueRequests[document.id] ? 'Queuing...' : statusLabels[document.processingStatus] || 'Unknown status'}
+                {queueRequests[document.id]
+                  ? 'Queuing...'
+                  : document.processingStatus === 'QUEUED' && document.processingFailureCount > 0
+                    ? 'Retry scheduled'
+                    : (document.processingStatus === 'PROCESSING' && document.progressText) ||
+                      statusLabels[document.processingStatus] ||
+                      'Unknown status'}
               </p>
               <p className="document-status">Uploaded {formatTimestamp(document.uploadedAt)}</p>
               <div className="document-actions">
+                {document.processingStatus === 'FAILED' && (
+                  <p className="muted">
+                    This processing attempt has stopped. Any earlier extracted details are preserved.
+                    {document.processingLastErrorCode === 'INVALID_EXTRACTION' &&
+                      ' The extraction could not produce valid booking details.'}
+                    {document.processingLastErrorCode === 'RETRIES_EXHAUSTED' && ' Automatic retries have been exhausted.'}
+                    {document.processingLastErrorCode === 'EXTRACTION_TIMEOUT' &&
+                      ' Document extraction timed out. Automatic processing has stopped. ' +
+                        'Try again later, or contact support if the problem continues.'}
+                  </p>
+                )}
+                {document.processingStatus === 'QUEUED' && document.processingFailureCount > 0 && (
+                  <p className="muted">
+                    {document.processingLastErrorCode === 'EXTRACTION_TIMEOUT'
+                      ? 'Document extraction timed out. One automatic retry is scheduled.'
+                      : 'A previous attempt failed; awaiting automatic retry.'}
+                  </p>
+                )}
                 {!processing && document.processingStatus === 'REVIEW_REQUIRED' && (
                   <button
                     type="button"
@@ -409,7 +1005,15 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
         >
           <header className="document-review-header">
             <div>
-              <h2 id="document-review-title">{readOnly ? (tour ? 'Booking details' : 'Flight details') : 'Review extracted details'}</h2>
+              <h2 id="document-review-title">
+                {unsupportedNative
+                  ? 'Review extracted details'
+                  : readOnly
+                    ? tour
+                      ? 'Booking details'
+                      : 'Flight details'
+                    : 'Review extracted details'}
+              </h2>
               {!readOnly && <p>{selectedDocument?.originalFileName}</p>}
             </div>
             <button type="button" aria-label="Close review" disabled={!!busy.confirm} onClick={closeReview}>
@@ -427,27 +1031,185 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                 {reviewError}
               </p>
             )}
-            {reviewState === 'READY' && (selectedDocument?.processingStatus === 'REVIEW_REQUIRED' || readOnly) && (
+            {reviewState === 'READY' && unsupportedNative && (
+              <section className="flight-review">
+                <div className="document-review-content">
+                  <p role="status">Review is unavailable for this extraction format. You can view the original document.</p>
+                  {reviewError && <p role="alert">{reviewError}</p>}
+                  {originalDocumentUrl && (
+                    <a href={originalDocumentUrl} target="_blank" rel="noopener noreferrer">
+                      Open original document
+                    </a>
+                  )}
+                </div>
+                <div className="document-review-actions">
+                  {!originalDocumentUrl && (
+                    <button type="button" onClick={openOriginalDocument}>
+                      View original document
+                    </button>
+                  )}
+                  <button type="button" onClick={closeReview}>
+                    Close
+                  </button>
+                </div>
+              </section>
+            )}
+            {reviewState === 'READY' && !unsupportedNative && (selectedDocument?.processingStatus === 'REVIEW_REQUIRED' || readOnly) && (
               <form className="flight-review" onSubmit={confirm}>
-                {!readOnly && (
-                  <p>
-                    Review the AI extraction before saving it exactly as shown. If details are missing or wrong, reprocess the document.
-                  </p>
-                )}
-                {!readOnly && !complete && (
-                  <p className="status-message error" role="alert">
-                    Some required {tour ? 'booking' : 'flight'} details could not be extracted from this document.
-                  </p>
-                )}
-                {!readOnly && historical && (
-                  <p className="status-message error" role="alert">
-                    This flight reservation is historical and cannot be saved.
-                  </p>
-                )}
-                {tour
-                  ? proposal.map((booking, bookingIndex) => (
+                <div className="document-review-content">
+                  {!readOnly && !confirmationEnabled && (
+                    <p role="status">
+                      Semantic confirmation and correction submission remain disabled pending evaluation and activation approval.
+                    </p>
+                  )}
+                  {v3ReadOnly && (
+                    <p>
+                      V3 source review is read-only.{' '}
+                      {readOnly
+                        ? 'Current authoritative booking information is shown separately from original AI evidence.'
+                        : 'Corrections and confirmation are unavailable; ' +
+                          'these facts have not been accepted as authoritative booking information.'}
+                    </p>
+                  )}
+                  {!readOnly && !v3Review && !v3ReadOnly && (
+                    <p>
+                      Review the booking details before saving.{' '}
+                      {tour ? 'Use Correct details to review a reading error.' : 'If details are missing or wrong, reprocess the document.'}
+                    </p>
+                  )}
+                  {!readOnly && !v3ReadOnly && !complete && (
+                    <p className="status-message error" role="alert">
+                      Some required {tour ? 'booking' : 'flight'} details could not be extracted from this document.
+                    </p>
+                  )}
+                  {!readOnly && historical && (
+                    <p className="status-message error" role="alert">
+                      This flight reservation is historical and cannot be saved.
+                    </p>
+                  )}
+                  {v3Review ? (
+                    <>
+                      {!partialReview &&
+                        !readOnly &&
+                        !lifecycleConfirmationReady &&
+                        effectiveLifecycleRows.some(b => b.eligibility?.disposition === 'REQUIRES_REVIEW') && (
+                          <p role="status">Clarify the booking status before confirming.</p>
+                        )}
+                      {!partialReview && !readOnly && effectiveLifecycleRows.every(b => b.eligibility?.disposition === 'HISTORICAL') && (
+                        <p role="status">Historical bookings cannot be confirmed.</p>
+                      )}
+                      {semanticReview.bookings.length > 1 && (
+                        <nav className="document-booking-links" aria-label="Bookings in this document">
+                          {semanticReview.bookings.map(booking => (
+                            <a key={booking.bookingIndex} href={`#document-booking-${booking.bookingIndex}`}>
+                              Booking {booking.bookingIndex + 1}
+                            </a>
+                          ))}
+                        </nav>
+                      )}
+                      {semanticReview.bookings.map(booking => (
+                        <fieldset
+                          className="reservation-block"
+                          id={`document-booking-${booking.bookingIndex}`}
+                          tabIndex={-1}
+                          key={booking.bookingIndex}
+                        >
+                          <legend>Booking {booking.bookingIndex + 1}</legend>
+                          <TourBookingDetails
+                            review={booking}
+                            currentState={bookingState?.bookings.find(row => row.bookingIndex === booking.bookingIndex)}
+                            confirmationControls={
+                              partialReview &&
+                              bookingState?.bookings
+                                .filter(b => b.bookingIndex === booking.bookingIndex)
+                                .map(row => (
+                                  <section key={row.bookingIndex} aria-label={`Confirmation state · Booking ${row.bookingIndex + 1}`}>
+                                    <p>{bookingStatusLabels[row.status]}</p>
+                                    {row.acceptedLifecycle && (
+                                      <p>
+                                        Clarified status: {row.acceptedLifecycle.state} · {row.acceptedLifecycle.reason}
+                                      </p>
+                                    )}
+                                    {row.schedulingBlockCode && <p role="status">Scheduling requires review: {row.schedulingBlockCode}</p>}
+                                    {!readOnly && (
+                                      <label>
+                                        <input
+                                          type="checkbox"
+                                          aria-label={`Select Booking ${row.bookingIndex + 1} for confirmation`}
+                                          checked={selectedBookingIndexes.includes(row.bookingIndex)}
+                                          disabled={
+                                            !bookingReady ||
+                                            !!busy.confirm ||
+                                            !correctionState.ready ||
+                                            !selectableBookingIndexes.includes(row.bookingIndex)
+                                          }
+                                          onChange={e =>
+                                            setSelectedBookingIndexes(current =>
+                                              e.target.checked
+                                                ? [...current, row.bookingIndex]
+                                                : current.filter(i => i !== row.bookingIndex)
+                                            )
+                                          }
+                                        />
+                                        Select this booking for confirmation
+                                      </label>
+                                    )}
+                                  </section>
+                                ))
+                            }
+                          />
+                          {readOnly && acceptedLifecycleDetails(booking.bookingIndex)}
+                          {!historicalAfterAcceptance(booking) &&
+                            (readOnly ||
+                              bookingState?.bookings.some(
+                                row => row.bookingIndex === booking.bookingIndex && row.status === 'CONFIRMED'
+                              )) &&
+                            confirmedEndpointDetails(booking.bookingIndex)}
+                          {confirmationEnabled &&
+                            lifecycleConfirmationReady &&
+                            (partialReview ? selectableBookingIndexes : eligibleBookingIndexes).includes(booking.bookingIndex) &&
+                            !readOnly &&
+                            !candidateBookings[booking.bookingIndex]?.endingPoint && (
+                              <EndpointClarification
+                                index={booking.bookingIndex}
+                                meeting={proposal[booking.bookingIndex]?.meetingPoint}
+                                value={clarifications[booking.bookingIndex]}
+                                disabled={!!busy.confirm}
+                                onChange={value =>
+                                  setClarifications(current => {
+                                    const next = { ...current };
+                                    if (value) next[booking.bookingIndex] = value;
+                                    else delete next[booking.bookingIndex];
+                                    return next;
+                                  })
+                                }
+                              />
+                            )}
+                        </fieldset>
+                      ))}
+                      {partialReview && (
+                        <section className="document-booking-progress" aria-label="Booking confirmation progress">
+                          {bookingStateLoading && <p role="status">Refreshing booking state…</p>}
+                          {bookingStateError && <p role="alert">{bookingStateError}</p>}
+                          {reviewMessage && <p role="status">{reviewMessage}</p>}
+                          {(bookingStateError || bookingStateLoading) && (
+                            <button
+                              type="button"
+                              disabled={bookingStateLoading || !!busy.confirm}
+                              onClick={() => refreshBookingState().catch(() => {})}
+                            >
+                              Refresh booking state
+                            </button>
+                          )}
+                        </section>
+                      )}
+                    </>
+                  ) : tour ? (
+                    proposal.map((booking, bookingIndex) => (
                       <fieldset className="reservation-block" key={bookingIndex}>
                         <legend>Booking {bookingIndex + 1}</legend>
+                        {readOnly && <p className="explore-muted">Original document extraction</p>}
+                        {semanticReview && <TourBookingDetails review={semanticReview.bookings[bookingIndex]} />}
                         <div className="document-form-grid">
                           {[
                             ['name', 'Activity / tour'],
@@ -479,7 +1241,50 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                               <span>{displayValue(key, booking.meetingPoint?.[key])}</span>
                             </div>
                           ))}
+                          <div>
+                            Documented ending location
+                            <br />
+                            <span>
+                              {booking.endingPoint
+                                ? [booking.endingPoint.name, booking.endingPoint.address].filter(Boolean).join(' — ')
+                                : 'Not documented'}
+                            </span>
+                          </div>
                         </div>
+                        {readOnly && confirmedEndpointDetails(bookingIndex)}
+                        {!readOnly && (!booking.endingPoint || correctionState.unknownEndpointIndices?.includes(bookingIndex)) && (
+                          <EndpointClarification
+                            index={bookingIndex}
+                            meeting={booking.meetingPoint}
+                            value={clarifications[bookingIndex]}
+                            disabled={!!busy.confirm}
+                            onChange={value =>
+                              setClarifications(current => {
+                                const next = { ...current };
+                                if (value) next[bookingIndex] = value;
+                                else delete next[bookingIndex];
+                                return next;
+                              })
+                            }
+                          />
+                        )}
+
+                        <div>
+                          Extracted required arrival
+                          <br />
+                          <span>
+                            {arrivalReviews[bookingIndex]?.requiredArrivalLocal || 'Not established'}{' '}
+                            {arrivalReviews[bookingIndex]?.timeZone || ''}
+                          </span>
+                        </div>
+                        {arrivalReviews[bookingIndex]?.issue && <p role="status">{arrivalReviews[bookingIndex].issue}</p>}
+                        {!semanticReview && arrivalReviews[bookingIndex]?.candidate && (
+                          <p>
+                            Calculated arrival candidate: {arrivalReviews[bookingIndex].candidate} {arrivalReviews[bookingIndex].timeZone}.
+                            Structured start minus documented lead; source support remains unresolved. Use Correct details and source review
+                            to establish it.
+                          </p>
+                        )}
                         {(!booking.endDate || !booking.endTime) && (
                           <p>
                             {booking.durationMinutes != null
@@ -489,7 +1294,8 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                         )}
                       </fieldset>
                     ))
-                  : proposal.map((group, groupIndex) => (
+                  ) : (
+                    proposal.map((group, groupIndex) => (
                       <fieldset className="reservation-block" key={groupIndex}>
                         <legend>Reservation {groupIndex + 1}</legend>
                         <div className="document-form-grid">
@@ -520,50 +1326,103 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                           </div>
                         ))}
                       </fieldset>
-                    ))}
-                {!readOnly && tour && tripType === 'GROUP' && (
-                  <fieldset className="reservation-block">
-                    <legend>Participants for these bookings</legend>
-                    <p>Select the trip members attending. At least one participant is required.</p>
-                    {members.map(member => (
-                      <label key={member.id}>
-                        <input
-                          type="checkbox"
-                          checked={participantIds.includes(member.id)}
-                          disabled={!!busy.confirm}
-                          onChange={event =>
-                            setParticipantIds(current =>
-                              event.target.checked ? [...current, member.id] : current.filter(id => id !== member.id)
-                            )
-                          }
-                        />
-                        {member.user?.name || `Member ${member.id}`}
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
-                {!readOnly && complete && (
-                  <button
-                    type="submit"
-                    disabled={!!busy.confirm || historical || (tour && tripType === 'GROUP' && participantIds.length === 0)}
-                  >
-                    {busy.confirm ? 'Confirming...' : 'Confirm & Save'}
-                  </button>
-                )}
-                {!readOnly && (
-                  <button
-                    type="button"
-                    disabled={!!busy.confirm || !!busy[`process-${selectedDocumentId}`]}
-                    onClick={() => processDocument(selectedDocumentId)}
-                  >
-                    Reprocess
-                  </button>
-                )}
-                {actionErrors.confirm && (
-                  <p className="status-message error" role="alert">
-                    {actionErrors.confirm}
-                  </p>
-                )}
+                    ))
+                  )}
+                  {!readOnly && !v3ReadOnly && tour && (
+                    <section id="document-booking-corrections" tabIndex={-1}>
+                      <TourCorrectionReview
+                        key={`${tripId}-${selectedDocumentId}-${reviewExtractionId}-${partialReview ? bookingRevision : 0}`}
+                        baseUrl={baseUrl}
+                        documentId={selectedDocumentId}
+                        extractionId={reviewExtractionId}
+                        partialConfirmation={partialReview}
+                        acceptedStateToken={bookingState?.acceptedStateToken}
+                        effectiveBookings={partialReview ? effectiveBookings : null}
+                        mutableBookingIndexes={mutableBookingIndexes}
+                        onLifecycleAccepted={lifecycleSaved}
+                        onStaleReview={staleBookingState}
+                        bookings={proposal}
+                        arrivals={arrivalReviews}
+                        eligibleBookingIndexes={eligibleBookingIndexes}
+                        lifecycleFacts={v3Review ? lifecycleFacts : null}
+                        requireEffectivePreview={v3Review}
+                        onChange={correctionChanged}
+                        disabled={!!busy.confirm || !confirmationEnabled || (partialReview && !bookingReady)}
+                        resetAcceptance={resetAcceptance}
+                      />
+                    </section>
+                  )}
+                  <CorrectionHistory
+                    reviews={correctionHistory.filter(review => review.acceptedAt && review.extractionId === reviewExtractionId)}
+                  />
+
+                  {!readOnly && !v3ReadOnly && tour && tripType === 'GROUP' && (
+                    <fieldset className="reservation-block">
+                      <legend>Participants for these bookings</legend>
+                      <p>Select the trip members attending. At least one participant is required.</p>
+                      {members.map(member => (
+                        <label key={member.id}>
+                          <input
+                            type="checkbox"
+                            checked={participantIds.includes(member.id)}
+                            disabled={!!busy.confirm}
+                            onChange={event =>
+                              setParticipantIds(current =>
+                                event.target.checked ? [...current, member.id] : current.filter(id => id !== member.id)
+                              )
+                            }
+                          />
+                          {member.user?.name || `Member ${member.id}`}
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                  {!readOnly && clarificationConflict && (
+                    <p role="alert">
+                      Remove the user clarification or cancel the endpoint correction for that booking. They cannot both supply the ending
+                      location.
+                    </p>
+                  )}
+                  {actionErrors.endpoint && (
+                    <p className="status-message error" role="alert">
+                      {actionErrors.endpoint}
+                    </p>
+                  )}
+                  {actionErrors.confirm && (
+                    <p className="status-message error" role="alert">
+                      {actionErrors.confirm}
+                    </p>
+                  )}
+                </div>
+                <footer className="document-review-actions" aria-label="Booking review actions">
+                  {!readOnly && !v3ReadOnly && complete && lifecycleConfirmationReady && (
+                    <button
+                      type="submit"
+                      disabled={
+                        !confirmationEnabled ||
+                        !lifecycleConfirmationReady ||
+                        !!busy.confirm ||
+                        (partialReview &&
+                          (selectedBookingIndexes.length === 0 ||
+                            selectedBookingIndexes.some(i => !selectableBookingIndexes.includes(i)))) ||
+                        historical ||
+                        (tour && (!correctionState.ready || !clarificationsReady || semanticNeedsCorrection)) ||
+                        (tour && tripType === 'GROUP' && participantIds.length === 0)
+                      }
+                    >
+                      {busy.confirm ? 'Confirming...' : partialReview ? 'Confirm selected bookings' : 'Confirm & Save'}
+                    </button>
+                  )}
+                  {!readOnly && !v3Review && (
+                    <button
+                      type="button"
+                      disabled={!!busy.confirm || !!busy[`process-${selectedDocumentId}`]}
+                      onClick={() => processDocument(selectedDocumentId)}
+                    >
+                      Reprocess
+                    </button>
+                  )}
+                </footer>
               </form>
             )}
           </div>

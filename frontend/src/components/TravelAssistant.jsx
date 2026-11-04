@@ -1,0 +1,332 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import * as api from '../api/assistantApi.js';
+import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
+import './TravelAssistant.css';
+
+function deviceTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; }
+  catch { return null; }
+}
+
+function errorMessage(error) {
+  if (error?.status === 503) return 'Ask AI is not available right now. Please try again later.';
+  if ([401, 403, 404].includes(error?.status)) return 'This conversation is unavailable. Check your sign-in and trip access.';
+  if (error?.status === 409) return 'Another message may still be processing. Check the reply status before sending again.';
+  if (error?.status === 400) return 'Your message could not be accepted. Check it before trying again.';
+  return 'We couldn’t retrieve a reply. The server may still be processing your message.';
+}
+
+function mergeMessages(previous, incoming) {
+  const messages = new Map(previous.map(message => [message.sequence, message]));
+  for (const message of incoming) {
+    if (!message || !Number.isInteger(message.sequence) || message.sequence < 1 ||
+        !['USER', 'ASSISTANT'].includes(message.role) || typeof message.content !== 'string') {
+      throw new Error('Invalid conversation message.');
+    }
+    messages.set(message.sequence, message);
+  }
+  return [...messages.values()].sort((a, b) => a.sequence - b.sequence);
+}
+
+// Render a small formatting subset as React elements; HTML and links stay inert text.
+function inlineMessageText(text) {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g).map((part, index) => {
+    if (index % 2 === 0) return part;
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={index}>{part.slice(1, -1)}</code>;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={index}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) return <em key={index}>{part.slice(1, -1)}</em>;
+    return part;
+  });
+}
+
+function formattedMessageBlocks(content) {
+  const blocks = [];
+  let lines = [], kind = null, start = 1;
+  function flush() {
+    if (!lines.length) return;
+    const key = blocks.length;
+    if (kind === 'ul' || kind === 'ol') {
+      const items = lines.map((line, index) => <li key={index}>{inlineMessageText(line)}</li>);
+      blocks.push(kind === 'ul' ? <ul key={key}>{items}</ul> : <ol key={key} start={start}>{items}</ol>);
+    } else blocks.push(<p key={key}>{inlineMessageText(lines.join('\n'))}</p>);
+    lines = [];
+  }
+  for (const line of content.split('\n')) {
+    if (!line.trim()) { flush(); kind = null; continue; }
+    const bullet = line.match(/^\s*[-*] +(.+)$/);
+    const numbered = line.match(/^\s*(\d+)\. +(.+)$/);
+    const nextKind = bullet ? 'ul' : numbered ? 'ol' : 'p';
+    if (kind !== nextKind) { flush(); kind = nextKind; start = numbered ? Number(numbered[1]) : 1; }
+    lines.push(bullet ? bullet[1] : numbered ? numbered[2] : line);
+  }
+  flush();
+  return blocks;
+}
+
+// The backend appends a "Sources:" footer to answers. It is never shown as text: readable labels replace it, and
+// any part of it that is not a recognised source is dropped rather than leaking database IDs into the chat.
+function MessageText({ message }) {
+  let content = message.content;
+  let sources = [];
+  if (message.role === 'ASSISTANT') {
+    const split = content.lastIndexOf('\n\nSources: ');
+    if (split >= 0) {
+      const references = content.slice(split + 11).replace(/\.$/, '').split('; ');
+      const known = references.filter(ref => /^Booking #\d+ — (current saved booking|original document #\d+, booking \d+|accepted review of document #\d+, booking \d+)$/.test(ref));
+      content = content.slice(0, split);
+      sources = [...new Set(known.map(ref => ref.includes('accepted review') ? 'Accepted correction'
+        : ref.includes('original document') ? 'Original document' : 'Saved booking'))];
+    }
+  }
+  return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
+    ? formattedMessageBlocks(content) : <p>{content}</p>}</div>{sources.length > 0 &&
+    <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}</>;
+}
+
+/** The same chat can later open from a booking, with a starting hint or an existing conversation. */
+export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null }) {
+  if (actorId == null) return <p>Sign in to use Ask AI.</p>;
+  return <AssistantWorkspace key={`${actorId}:${conversationId ?? ''}`}
+    {...{ tripId, actorId, initialBookingId, conversationId }} />;
+}
+
+// Only the active ID is retained across visits; messages and credentials stay out of this storage.
+function readActive(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+function saveActive(key, id) {
+  try { localStorage.setItem(key, JSON.stringify({ conversationId: id })); } catch { /* Chat still works without storage. */ }
+}
+
+function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId }) {
+  const selectionKey = uiKey(actorId, 'assistant-active');
+  const [selected, setSelected] = useState(() => {
+    const saved = readActive(selectionKey);
+    return saved ? saved.conversationId || null
+      : conversationId || (tripId == null ? null : readActive(uiKey(actorId, 'assistant-active', tripId))?.conversationId || readUiSession(uiKey(actorId, 'assistant', tripId))?.conversationId) || null;
+  });
+  useEffect(() => { if (selected) saveActive(selectionKey, selected); }, [selectionKey, selected]);
+  const [startingBooking] = useState(() => readActive(selectionKey) ? null : initialBookingId);
+  const [generation, setGeneration] = useState(0);
+  const [notice, setNotice] = useState('');
+  function newChat(message = '') {
+    saveActive(selectionKey, null); setSelected(null); setNotice(message); setGeneration(value => value + 1);
+  }
+  return <section className="travel-assistant" aria-label="AI travel assistant">
+    {notice && <p className="assistant-notice" role="status">{notice}</p>}
+    <Conversation key={generation} {...{ tripId, actorId }} initialId={selected}
+      initialBookingId={generation === 0 ? startingBooking : null}
+      onSelected={id => { saveActive(selectionKey, id); setSelected(id); }}
+      onNewChat={() => newChat()}
+      onUnavailable={() => newChat('Your previous chat is no longer available. You can start a new one.')} />
+  </section>;
+}
+
+// How often the screen asks which step the answer is on, in milliseconds.
+const STAGE_POLL_MS = 500;
+
+/**
+ * Asks the server, about twice a second while a reply is being written, which step it has reached ("Thinking",
+ * "Checking your bookings", ...) so the waiting message can be honest. It is only a nicety: if a check
+ * fails or nothing is known, it returns an empty string and the screen simply keeps showing "Thinking…".
+ */
+function useAnswerStage(conversationRef, requestId, waiting) {
+  const [stage, setStage] = useState('');
+  useEffect(() => {
+    setStage('');
+    if (!waiting || !requestId) return undefined;
+    let stopped = false; let busy = false;
+    const controller = new AbortController();
+    async function poll() {
+      const conversationId = conversationRef.current;
+      if (stopped || busy || !conversationId) return;
+      busy = true;
+      try {
+        const result = await api.readStage(conversationId, requestId, controller.signal);
+        if (!stopped) setStage(typeof result?.stage === 'string' ? result.stage : '');
+      } catch { if (!stopped) setStage(''); }
+      finally { busy = false; }
+    }
+    const timer = setInterval(poll, STAGE_POLL_MS);
+    return () => { stopped = true; clearInterval(timer); controller.abort(); };
+  }, [conversationRef, requestId, waiting]);
+  return stage;
+}
+
+function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable }) {
+  const activeId = useRef(initialId);
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(!!initialId);
+  const [hasMore, setHasMore] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const [error, setError] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
+  const [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [optimisticText, setOptimisticText] = useState('');
+  const [failedText, setFailedText] = useState('');
+  const requests = useRef(new Set());
+  const timer = useRef(null);
+  const inFlight = useRef(false);
+  const pendingRef = useRef(null);
+  const thread = useRef(null);
+  const following = useRef(true);
+  const submissionTiming = useRef(null);
+  const stage = useAnswerStage(activeId, pending?.requestId, !!pending && pending.status !== 'unknown');
+
+  // Measure the committed reply DOM, rather than treating a received HTTP response as rendered.
+  useLayoutEffect(() => {
+    const timing = submissionTiming.current;
+    if (!timing?.completed) return;
+    console.info('Ask AI timing', { stage: `${timing.kind}_to_render`, requestId: timing.requestId,
+      durationMs: Math.round(performance.now() - timing.started), outcome: timing.outcome });
+    submissionTiming.current = null;
+  }, [messages, pending]);
+
+  function rememberPending(value) {
+    pendingRef.current = value; setPending(value);
+    // Store identifiers only. Message text, tokens and source data stay out of browser storage.
+    if (activeId.current) writeUiSession(uiKey(actorId, 'assistant-turn', activeId.current), value ? { requestId: value.requestId } : {});
+  }
+  function applyTurn(result) {
+    if (!result || !['RUNNING', 'COMPLETED', 'FAILED', 'INTERRUPTED'].includes(result.status) ||
+        result.requestId !== pendingRef.current?.requestId) throw new Error('Unexpected reply state.');
+    const incoming = mergeMessages([], [result.userMessage, result.assistantMessage].filter(Boolean));
+    setMessages(previous => mergeMessages(previous, incoming));
+    if (result.userMessage) setOptimisticText('');
+    if (result.status === 'RUNNING') {
+      rememberPending({ ...pendingRef.current, userPersisted: !!result.userMessage || pendingRef.current?.userPersisted, status: 'running' });
+      timer.current = setTimeout(() => checkTurn(), 3000);
+    } else {
+      if (submissionTiming.current?.requestId === result.requestId) {
+        submissionTiming.current.completed = true;
+        submissionTiming.current.outcome = result.status;
+      }
+      clearTimeout(timer.current); setOptimisticText('');
+      if (result.status !== 'COMPLETED') {
+        setFailedText(result.userMessage?.content || pendingRef.current?.content || '');
+        setError(result.status === 'INTERRUPTED' ? 'That reply was interrupted. You can send a new message when ready.'
+          : 'Ask AI couldn’t finish that reply. You can send a new message when ready.');
+      } else { setError(''); setFailedText(''); }
+      rememberPending(null);
+    }
+  }
+  async function checkTurn() {
+    const saved = pendingRef.current;
+    if (!saved || inFlight.current) return;
+    submissionTiming.current ??= { requestId: saved.requestId, started: performance.now(), kind: 'recovery' };
+    clearTimeout(timer.current); inFlight.current = true; setBusy(true); setError('');
+    const controller = new AbortController(); requests.current.add(controller);
+    try {
+      const result = await api.readTurn(activeId.current, saved.requestId, controller.signal);
+      if (!controller.signal.aborted) applyTurn(result);
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        if ([401, 403, 410].includes(failure.status)) { onUnavailable(); return; }
+        if (failure.status === 404) {
+          // A missing turn is not proof that its conversation disappeared. Keep the request ID for safe recovery.
+          try { await api.readConversation(activeId.current, 0, controller.signal); }
+          catch (check) { if (!controller.signal.aborted && [401, 403, 404, 410].includes(check.status)) { onUnavailable(); return; } }
+          if (controller.signal.aborted) return;
+        }
+        rememberPending({ ...saved, status: 'unknown' }); setError(errorMessage(failure));
+      }
+    } finally { requests.current.delete(controller); inFlight.current = false; if (!controller.signal.aborted) setBusy(false); }
+  }
+  async function loadMessages(afterSequence = 0) {
+    const controller = new AbortController(); requests.current.add(controller); setLoading(true);
+    try {
+      const result = await api.readConversation(activeId.current, afterSequence, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result?.conversation?.id !== activeId.current || !Array.isArray(result.messages) ||
+          !Number.isInteger(result.nextAfterSequence) || (result.hasMore && result.nextAfterSequence <= afterSequence)) throw new Error('Invalid conversation history.');
+      const incoming = mergeMessages([], result.messages);
+      setMessages(previous => mergeMessages(afterSequence === 0 ? [] : previous, incoming));
+      setCursor(result.nextAfterSequence); setHasMore(result.hasMore === true); setUnavailable(false); setError('');
+      if (afterSequence === 0) {
+        const requestId = result.conversation.activeTurnId || readUiSession(uiKey(actorId, 'assistant-turn', activeId.current))?.requestId;
+        if (requestId) { rememberPending({ requestId, status: 'running' }); checkTurn(); }
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        if ([401, 403, 404, 410].includes(failure.status)) { onUnavailable(); return; }
+        setError(errorMessage(failure));
+        if (afterSequence === 0) { setMessages([]); setUnavailable(true); }
+      }
+    } finally { requests.current.delete(controller); if (!controller.signal.aborted) setLoading(false); }
+  }
+  useEffect(() => {
+    if (activeId.current) loadMessages();
+    return () => { clearTimeout(timer.current); for (const controller of requests.current) controller.abort(); };
+  }, []);
+  useEffect(() => { if (thread.current && following.current && !hasMore) thread.current.scrollTop = thread.current.scrollHeight; }, [messages, optimisticText, hasMore]);
+
+  async function send(retry = false) {
+    if (inFlight.current || loading || unavailable || (pendingRef.current && !retry)) return;
+    const submission = retry ? pendingRef.current : { requestId: crypto.randomUUID(), content: draft.trim(), selectedTripId: tripId, timeZone: deviceTimeZone(), status: 'sending' };
+    if (!submission?.content) return;
+    if (submissionTiming.current?.requestId !== submission.requestId)
+      submissionTiming.current = { requestId: submission.requestId, started: performance.now(), kind: 'submission' };
+    inFlight.current = true; setBusy(true); setError(''); setFailedText('');
+    rememberPending({ ...submission, status: 'sending' }); setOptimisticText(submission.userPersisted ? '' : submission.content);
+    if (!retry) setDraft('');
+    const controller = new AbortController(); requests.current.add(controller);
+    following.current = true;
+    try {
+      if (!activeId.current) {
+        const created = await api.createConversation(tripId, initialBookingId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (typeof created?.id !== 'string') throw new Error('Invalid conversation.');
+        activeId.current = created.id; onSelected(created.id);
+        rememberPending({ ...submission, status: 'sending' });
+      }
+      const result = await api.submitMessage(activeId.current, submission.requestId, submission.content, controller.signal, submission.selectedTripId, submission.timeZone);
+      if (!controller.signal.aborted) applyTurn(result);
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        console.info('Ask AI timing', { stage: 'submission_request_failed', requestId: submission.requestId,
+          durationMs: Math.round(performance.now() - submissionTiming.current.started), outcome: 'request_failed' });
+        if (failure.status === 400) {
+          rememberPending(null); setOptimisticText(''); setDraft(submission.content); setError(errorMessage(failure));
+          return;
+        }
+        if ([401, 403, 404, 410].includes(failure.status)) { onUnavailable(); return; }
+        if (!activeId.current) { rememberPending(null); setOptimisticText(''); setDraft(submission.content); setError('We couldn’t start a chat. Please try again.'); return; }
+        // Retrying this submission keeps its ID, even if the first response was lost.
+        rememberPending({ ...submission, status: 'unknown' }); setError(errorMessage(failure));
+      }
+    } finally { requests.current.delete(controller); inFlight.current = false; if (!controller.signal.aborted) setBusy(false); }
+  }
+
+  return <div className="assistant-chat">
+    <header><div><h2>Ask AI</h2><p className="assistant-caption">Your saved bookings, with important details and sources.</p></div>
+      <button type="button" className="assistant-new" onClick={onNewChat}>New chat</button></header>
+    <div className="assistant-thread" ref={thread} onScroll={() => {
+      const node = thread.current; following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60;
+    }} role="log" aria-label="Conversation messages" aria-live="polite" aria-relevant="additions text">
+      {messages.map(message => <article key={message.sequence} className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
+        <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span><MessageText message={message} /></article>)}
+      {optimisticText && <article className="assistant-message from-user"><span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}
+      {loading && <p role="status">Loading messages…</p>}
+      {hasMore && <button type="button" disabled={loading} onClick={() => loadMessages(cursor)}>Load next messages</button>}
+      {!loading && !messages.length && !optimisticText && !unavailable && <div className="assistant-welcome"><h3>How can I help with your trip?</h3><p className="assistant-caption">Ask about your saved bookings. Other trip tools aren’t connected yet.</p></div>}
+      {pending && <p role="status">{pending.status === 'unknown' ? 'Reply status is unknown.'
+        : `${stage || 'Thinking'}…`}</p>}
+    </div>
+    {error && <div role="alert" className="assistant-error"><p>{error}</p>
+      {unavailable && <button type="button" disabled={loading} onClick={() => loadMessages()}>Reload conversation</button>}
+      {pending && <button type="button" disabled={busy} onClick={checkTurn}>Check reply status</button>}
+      {pending?.status === 'unknown' && pending.content && !unavailable && <button type="button" disabled={busy} onClick={() => send(true)}>Retry same message</button>}
+      {failedText && <button type="button" onClick={() => { setDraft(failedText); setFailedText(''); }}>Use message as draft</button>}
+    </div>}
+    <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
+      <label htmlFor="assistant-message">Message Ask AI</label>
+      <textarea id="assistant-message" rows={3} maxLength={16000} value={draft} disabled={unavailable}
+        placeholder="Ask a question about your trip’s bookings…" onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
+        }} />
+      <button type="submit" disabled={loading || busy || !!pending || unavailable || !draft.trim()}>Send message</button>
+    </form>
+  </div>;
+}

@@ -6,7 +6,9 @@ import ConflictTable from './components/ConflictTable.jsx';
 import ItineraryCard from './components/ItineraryCard.jsx';
 import { formatScheduleDate } from './utils/itineraryFormatting.js';
 import ItineraryDetailModal from './components/ItineraryDetailModal.jsx';
+import ExploreTab from './components/ExploreTab.jsx';
 import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
+import TravelAssistant from './components/TravelAssistant.jsx';
 
 
 
@@ -17,6 +19,9 @@ function App({ currentUser }) {
   const [selectedTripId, setSelectedTripId] = useState(null);
   const [membershipActor,setMembershipActor]=useState(null);
   const selectionKey=uiKey(currentUserId,'trip');
+  const tabKey=uiKey(currentUserId,'tab');
+  const [activeTab,setActiveTab]=useState(()=>readUiSession(tabKey)?.tab || 'itinerary');
+  useEffect(()=>{writeUiSession(tabKey,{tab:activeTab});},[tabKey,activeTab]);
   const [tripError, setTripError] = useState('');
   const [tripsLoading, setTripsLoading] = useState(true);
 
@@ -34,7 +39,7 @@ function App({ currentUser }) {
           if (!response.ok) throw new Error('Unable to load trip memberships.');
           const members = await response.json();
           const membership = members.find((member) => member.user.id === currentUserId);
-          return membership ? { ...trip, memberId: membership.id } : null;
+          return membership ? { ...trip, memberId: membership.id, exploreMembers: members, exploreMembersObservedAt: Date.now() } : null;
         }));
         if (controller.signal.aborted) return;
         const userTrips = memberships.filter(Boolean);
@@ -57,24 +62,24 @@ function App({ currentUser }) {
   },[tripsLoading,membershipActor,currentUserId,selectedTripId,trips,selectionKey]);
 
   const selectedTrip = membershipActor===currentUserId && trips.find((trip) => trip.id === selectedTripId);
+  const assistantPanel=activeTab==='assistant' && <section className="app-shell" key={`assistant:${currentUserId}`}>
+    <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null} />
+  </section>;
   if (!selectedTrip) {
-    return <main className="app-shell"><p className={`status-message${tripError ? ' error' : ''}`}>
+    return <><main className="app-shell"><button type="button" onClick={()=>setActiveTab('assistant')}>Ask AI</button><p className={`status-message${tripError ? ' error' : ''}`}>
       {tripsLoading ? 'Loading trips...' : tripError || (trips.length?'Choose a trip to continue.':'No trips found for this user.')}
-    </p>{!tripsLoading && membershipActor===currentUserId && trips.length>0 && <label>Your trip<select value="" onChange={event=>setSelectedTripId(Number(event.target.value))}><option value="">Choose a trip</option>{trips.map(trip=><option key={trip.id} value={trip.id}>{trip.name}</option>)}</select></label>}{!tripsLoading && <CreateTrip onCreated={() => setReload(value=>value+1)} />}</main>;
+    </p>{!tripsLoading && membershipActor===currentUserId && trips.length>0 && <label>Your trip<select value="" onChange={event=>setSelectedTripId(Number(event.target.value))}><option value="">Choose a trip</option>{trips.map(trip=><option key={trip.id} value={trip.id}>{trip.name}</option>)}</select></label>}{!tripsLoading && <CreateTrip onCreated={() => setReload(value=>value+1)} />}</main>{assistantPanel}</>;
   }
   return <><CreateTrip onCreated={() => setReload(value=>value+1)} />
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips}
-                        actorId={currentUserId} onTripChange={setSelectedTripId} /></>;
+                        onTripChange={setSelectedTripId} activeTab={activeTab} setActiveTab={setActiveTab} />{assistantPanel}</>;
 }
 
-function TripWorkspace({ trip, trips, onTripChange, actorId }) {
+function TripWorkspace({ trip, trips, onTripChange, activeTab, setActiveTab }) {
   const tripId = trip.id;
   const memberId = trip.memberId;
   const itineraryUrl = `/api/trips/${tripId}/itinerary/items`;
   const conflictsUrl = `/api/trips/${tripId}/members/${memberId}/itinerary/conflicts`;
-  const tabKey=uiKey(actorId,'tab',tripId);
-  const [activeTab,setActiveTab]=useState(()=>{const saved=readUiSession(tabKey)?.tab;return ['itinerary','documents'].includes(saved)?saved:'itinerary';});
-  useEffect(()=>{writeUiSession(tabKey,{tab:activeTab});},[tabKey,activeTab]);
   const [items, setItems] = useState([]);
   const [conflicts, setConflicts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -100,11 +105,13 @@ function TripWorkspace({ trip, trips, onTripChange, actorId }) {
           apiFetch(conflictsUrl),
         ]);
 
-        if (!itemsResponse.ok || !conflictsResponse.ok) {
+        const itemsData = await itemsResponse.json();
+        const missingItinerary = itemsResponse.status === 404
+          && itemsData.message === 'Itinerary not found for this trip';
+        if ((!itemsResponse.ok && !missingItinerary) || !conflictsResponse.ok) {
           throw new Error('Unable to load itinerary data.');
         }
 
-        const itemsData = await itemsResponse.json();
         const conflictsData = await conflictsResponse.json();
 
         setItems(Array.isArray(itemsData) ? itemsData : []);
@@ -263,32 +270,39 @@ function TripWorkspace({ trip, trips, onTripChange, actorId }) {
 
   return (
     <main className="app-shell">
-      <label>Your trip <select value={tripId} onChange={(event) => onTripChange(Number(event.target.value))}>
-        {trips.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-      </select></label>
-
-      <section className="page-header">
-        <div>
-          <p className="eyebrow">Trip {tripId}</p>
-          <h1>{activeTab === 'itinerary' ? 'Itinerary' : 'Travel Documents'}</h1>
+      <header className="application-header">
+        <div className="application-brand">Travel Intelligence</div>
+        <div className="trip-selector">
+          <label htmlFor="active-trip">Your trip</label>
+          <select id="active-trip" value={tripId} onChange={(event) => onTripChange(Number(event.target.value))}>
+            {trips.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+          </select>
         </div>
-        <div className="summary" hidden={activeTab !== 'itinerary'}>
-          <span>{sortedItems.length} items</span>
-          <span>
-            {openConflicts.length}{' '}
-            {openConflicts.length === 1 ? 'open conflict' : 'open conflicts'}
-          </span>
-        </div>
-      </section>
+      </header>
 
       <nav className="trip-tabs" aria-label="Trip sections">
         <button type="button" aria-pressed={activeTab === 'itinerary'}
                 onClick={() => setActiveTab('itinerary')}>Itinerary</button>
         <button type="button" aria-pressed={activeTab === 'documents'}
                 onClick={() => setActiveTab('documents')}>Travel Documents</button>
+        <button type="button" aria-pressed={activeTab === 'explore'} onClick={() => setActiveTab('explore')}>Explore</button>
+        <button type="button" aria-pressed={activeTab === 'assistant'} onClick={() => setActiveTab('assistant')}>Ask AI</button>
       </nav>
 
+      <section className="page-header">
+        <div>
+          <h1>{activeTab === 'itinerary' ? 'Itinerary' : activeTab === 'documents' ? 'Travel Documents' : activeTab === 'assistant' ? 'Ask AI' : 'Explore'}</h1>
+          <p className="trip-date-range">{formatScheduleDate(trip.startDate)} – {formatScheduleDate(trip.endDate)}</p>
+        </div>
+        <div className="summary" hidden={activeTab !== 'itinerary'}>
+          <span>{sortedItems.length} items</span>
+          <span>{openConflicts.length} {openConflicts.length === 1 ? 'open conflict' : 'open conflicts'}</span>
+        </div>
+      </section>
+
       {activeTab === 'documents' && <TravelDocumentsTab tripId={tripId} onCommitmentSaved={loadItinerary} />}
+
+      {activeTab === 'explore' && <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id} tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt} onItineraryChanged={loadItinerary} />}
 
       <div hidden={activeTab !== 'itinerary'}>
       {isLoading && <p className="status-message">Loading itinerary...</p>}
@@ -297,10 +311,17 @@ function TripWorkspace({ trip, trips, onTripChange, actorId }) {
       {!isLoading && !error && (
         <>
           <section className="content-section">
-            <h2>Schedule</h2>
+            <div className="schedule-heading">
+              <h2>Schedule</h2>
+              {sortedItems.length > 0 && <span>Times shown as scheduled · select an item for details</span>}
+            </div>
             <div className="timeline">
               {sortedItems.length === 0 && (
-                <p className="empty-message">No itinerary items found.</p>
+                <div className="itinerary-empty">
+                  <h3>Your itinerary is ready to take shape</h3>
+                  <p>No activities are scheduled for {trip.name} yet. Confirm an attraction or tour booking in Travel Documents to add a commitment.</p>
+                  <button type="button" onClick={() => setActiveTab('documents')}>Open Travel Documents</button>
+                </div>
               )}
 
               {[...itemsByDate].map(([date, dayItems]) => (
