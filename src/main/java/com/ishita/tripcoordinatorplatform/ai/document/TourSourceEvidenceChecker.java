@@ -18,7 +18,16 @@ import java.util.Set;
 final class TourSourceEvidenceChecker {
     enum QuotationCheck { TEXT_MATCHED, UNVERIFIED }
     record Grounding(int textMatchedQuotations, int unverifiedQuotations) {}
-    private record Page(String text, boolean completeText) {}
+    /**
+     * One page of source text. {@code text} is the page as extracted; {@code unquotedText} is the same page with the
+     * "&gt;" reply markers that e-mail clients put at the start of quoted lines removed, because a model that copies a
+     * sentence which wraps over two quoted lines naturally leaves those markers out.
+     */
+    private record Page(String text, String unquotedText, boolean completeText) {
+        boolean contains(String quotation) {
+            return text.contains(quotation) || unquotedText.contains(quotation);
+        }
+    }
     private final List<Page> pages;
 
     private TourSourceEvidenceChecker(List<Page> pages) {
@@ -28,7 +37,7 @@ final class TourSourceEvidenceChecker {
     /** Source text is an optional checking capability, not a new extraction input requirement. */
     static TourSourceEvidenceChecker read(DocumentAiInput source) {
         if ("image/jpeg".equals(source.contentType()) || "image/png".equals(source.contentType()))
-            return new TourSourceEvidenceChecker(List.of(new Page("", false)));
+            return new TourSourceEvidenceChecker(List.of(new Page("", "", false)));
         if (!"application/pdf".equals(source.contentType()))
             throw new InvalidDocumentExtractionException("Only PDF, JPEG, and PNG documents are supported");
         try (var pdf = Loader.loadPDF(source.content())) {
@@ -39,18 +48,21 @@ final class TourSourceEvidenceChecker {
                 text.setStartPage(page);
                 text.setEndPage(page);
                 String extracted = "";
+                String unquoted = "";
                 try {
-                    extracted = normalize(text.getText(pdf));
+                    String raw = text.getText(pdf);
+                    extracted = normalize(raw);
+                    unquoted = normalize(stripReplyMarkers(raw));
                     // A text header does not make a scanned body readable. Raster content (including
                     // nested forms) may contain additional wording that PDFTextStripper cannot see.
                     boolean complete = !extracted.isEmpty() && extracted.indexOf('\uFFFD') < 0
                             && !hasInlineImages(pdf.getPage(page - 1))
                             && !hasImages(pdf.getPage(page - 1).getResources(),
                                     Collections.newSetFromMap(new IdentityHashMap<>()));
-                    pages.add(new Page(extracted, complete));
+                    pages.add(new Page(extracted, unquoted, complete));
                 } catch (IOException unreadablePage) {
                     // Keep checks on other readable pages even when this page cannot be inspected.
-                    pages.add(new Page(extracted, false));
+                    pages.add(new Page(extracted, unquoted, false));
                 }
             }
             return new TourSourceEvidenceChecker(pages);
@@ -108,17 +120,26 @@ final class TourSourceEvidenceChecker {
                 throw new InvalidDocumentExtractionException("Source quotation page is outside the document");
             if (pages.isEmpty()) return QuotationCheck.UNVERIFIED;
             var source = pages.get(page - 1);
-            if (source.text().contains(quotation)) return QuotationCheck.TEXT_MATCHED;
+            if (source.contains(quotation)) return QuotationCheck.TEXT_MATCHED;
             if (!source.completeText()) return QuotationCheck.UNVERIFIED;
         } else {
             // A missing page number must not join pages or silently choose an unreadable page.
             // If any page is unreadable, an unmatched quotation has unknown origin, not a text match.
-            if (pages.stream().anyMatch(source -> source.text().contains(quotation)))
+            if (pages.stream().anyMatch(source -> source.contains(quotation)))
                 return QuotationCheck.TEXT_MATCHED;
             if (pages.isEmpty() || pages.stream().anyMatch(source -> !source.completeText()))
                 return QuotationCheck.UNVERIFIED;
         }
         throw new InvalidDocumentExtractionException("Source quotation is not a contiguous excerpt on its reported page");
+    }
+
+    /**
+     * Removes the reply markers at the start of each line ("&gt; ", "&gt;&gt; ", "&gt; &gt; " and so on, with the space after
+     * each). A "&gt;" anywhere else in a line is real text and is left alone. Only these marker characters are dropped, so
+     * words, numbers and their order are never changed.
+     */
+    static String stripReplyMarkers(String text) {
+        return text.replaceAll("(?m)^[ \\t]*(?:>[ \\t]*)+", "");
     }
 
     // Only canonical Unicode composition and whitespace are normalized. Keep punctuation, case,

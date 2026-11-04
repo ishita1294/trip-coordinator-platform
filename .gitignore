@@ -67,9 +67,9 @@ docs/verification/
 db/verification/
 commit-plan.md
 
-### Notes and design docs stay local (README.md is the exception) ###
+### Notes and design docs stay local (only the root README.md is the exception) ###
 *.md
-!README.md
+!/README.md
 
 ### Local log files ###
 *.log

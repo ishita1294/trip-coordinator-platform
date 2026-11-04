@@ -90,7 +90,9 @@ final class TourReadingSchema {
             SUPERSEDED. A replacement relationship does not establish that the successor is ACTIVE;
             determine its current validity separately. No self-links, dangling links, duplicate established
             targets or cycles. Record each direction once, on the successor; at most 16 replaces facts per
-            booking. Both lifecycle and relationship facts use the existing evidence/interpretation contract,
+            booking. A provider-confirmed booking stays ACTIVE unless the document cancels or replaces it; a forwarder's
+            tentative remark about unchanged details goes in the uncertainty, not the status.
+            Both lifecycle and relationship facts use the existing evidence/interpretation contract,
             same-booking supporting fact references and no arithmetic calculation. Evidence identifies the
             containing booking and supports the asserted relationship, not an unrelated nearby record.
             These are documentary claims, not independently verified validity or automatic application rules.
@@ -165,6 +167,9 @@ final class TourReadingSchema {
             UNKNOWN means an explicitly unknown endpoint. Do not infer equality from similar names.
             Give an ending location only with DIFFERENT_LOCATION; for SAME_AS_MEETING_POINT and UNKNOWN
             the ending location must be null.
+            A stated pickup time at a pickup place is the REQUIRED_ARRIVAL at that place. A stated drop-off place
+            (including traveller-relative places like 'your hotel') is the ending location; keep its time in
+            instructions.
             Preserve cancellation conditions, participation restrictions and booking requirements with
             evidence and qualifications. Numeric restrictions only when established; do not enforce them.
             Empty conditions means none established, not unrestricted participation. No passenger names

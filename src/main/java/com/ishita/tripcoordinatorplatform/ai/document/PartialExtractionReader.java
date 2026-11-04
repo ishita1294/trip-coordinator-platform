@@ -21,7 +21,10 @@ final class PartialExtractionReader {
             throw new InvalidDocumentExtractionException("Semantic extraction response was not completed");
         String text = outputText(response);
         var parsed = TourReadingCodec.readModel(text, mapper);
-        var bookings = ActivityEndingReconciler.reconcile(parsed.bookings()).bookings();
+        var durations = InferredDurationReconciler.reconcile(ActivityEndingReconciler.reconcile(parsed.bookings()).bookings());
+        durations.changes().forEach(change -> LoggerFactory.getLogger(PartialExtractionReader.class).warn(
+                "Guessed duration dropped because it contradicted the stated start and end bookingIndex={}", change.bookingIndex()));
+        var bookings = durations.bookings();
         requireShape(target, bookings);
         if (target.kind() == SplitCallTarget.Kind.BOOKING)
             new TourReadingValidator().validateBooking(bookings.getFirst(), target.ordinal(),

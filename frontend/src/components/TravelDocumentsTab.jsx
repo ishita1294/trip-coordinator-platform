@@ -5,7 +5,7 @@ import { apiFetch } from '../api/authenticatedApi.js';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 
 import { readResponse, uploadDocument, getBookingState } from '../api/travelDocumentsApi';
-import { validateBookingState, canSelectBooking, bookingStatusLabels } from '../utils/tourBookingState';
+import { validateBookingState, canSelectBooking, bookingStatusLabels, schedulingBlockMessage } from '../utils/tourBookingState';
 import {
   segmentFields,
   formatTimestamp,
@@ -1130,7 +1130,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                                         Clarified status: {row.acceptedLifecycle.state} · {row.acceptedLifecycle.reason}
                                       </p>
                                     )}
-                                    {row.schedulingBlockCode && <p role="status">Scheduling requires review: {row.schedulingBlockCode}</p>}
+                                    {row.schedulingBlockCode && <p role="status">{schedulingBlockMessage(row.schedulingBlockCode)}</p>}
                                     {!readOnly && (
                                       <label>
                                         <input
@@ -1171,6 +1171,7 @@ function TravelDocumentsTab({ tripId, onCommitmentSaved }) {
                             !readOnly &&
                             !candidateBookings[booking.bookingIndex]?.endingPoint && (
                               <EndpointClarification
+                                hasChoices={semanticReview?.bookings?.[booking.bookingIndex]?.originalFactsV3?.endingPoint?.alternatives?.length > 0}
                                 index={booking.bookingIndex}
                                 meeting={proposal[booking.bookingIndex]?.meetingPoint}
                                 value={clarifications[booking.bookingIndex]}

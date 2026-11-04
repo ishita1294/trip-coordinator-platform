@@ -22,11 +22,16 @@ public record TourReadingReview(Long documentId, Long extractionId, int schemaVe
                                 java.time.LocalDateTime calculatedArrivalLocal,
                                 TourReading.Booking originalFactsV3,
                                 Map<BookingFact.Field,TourReadingValidator.Verification> calculationVerifications,
-                                BookingEligibility.Booking eligibility) {
-        public BookingReview { calculationVerifications = Map.copyOf(calculationVerifications); }
+                                BookingEligibility.Booking eligibility,
+                                List<String> unstructuredTimeNotes) {
+        /** The notes are plain sentences about times written in free text that no time field holds; they never block anything. */
+        public BookingReview {
+            calculationVerifications = Map.copyOf(calculationVerifications);
+            unstructuredTimeNotes = unstructuredTimeNotes == null ? List.of() : List.copyOf(unstructuredTimeNotes);
+        }
         public BookingReview(int index,TourBookingFacts.Booking facts,TourBookingFactsValidator.Timing timing,
                 com.ishita.tripcoordinatorplatform.ai.document.BookingProposal proposal,java.time.LocalDateTime arrival) {
-            this(index,facts,timing,proposal,arrival,null,Map.of(),null);
+            this(index,facts,timing,proposal,arrival,null,Map.of(),null,List.of());
         }
     }
 
@@ -52,7 +57,8 @@ public record TourReadingReview(Long documentId, Long extractionId, int schemaVe
                     if(workflowEnabled && selection.bookings().get(b.bookingIndex()).disposition()==BookingEligibility.Disposition.ACTIVE_ELIGIBLE)try{timing=com.ishita.tripcoordinatorplatform.ai.document.BookingProposal.readingTiming(b,checks.calculations());}
                     catch(com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException unresolved){/* Retain readable local facts; confirmation validates strictly. */}
                     var arrival=timing==null || timing.requiredArrival()==null?null:java.time.LocalDateTime.ofInstant(timing.requiredArrival(),java.time.ZoneId.of(b.timezone().value()));
-                    return new BookingReview(b.bookingIndex(),null,timing,proposal,arrival,b,calculations,selection.bookings().get(b.bookingIndex()));
+                    return new BookingReview(b.bookingIndex(),null,timing,proposal,arrival,b,calculations,selection.bookings().get(b.bookingIndex()),
+                            com.ishita.tripcoordinatorplatform.ai.document.UnstructuredTimeNotes.notes(b));
                 }).toList(),extraction.supplementalFacts(),extraction.supplementalCoverageWarning());
     }
 }

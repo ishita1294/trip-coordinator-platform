@@ -70,13 +70,26 @@ public record ReadingTimeRule(Target target, ReadingFact<Requirement> fact) {
             }
         }
     }
-    /** Existing reservation fields support exact start/end and only inclusive mandatory arrival deadlines. */
+    /**
+     * True when every time rule of the booking fits the reservation's scheduling fields, so it can be confirmed without
+     * losing meaning. A start or end must be an exact time. A required arrival must be an inclusive "be there by" deadline,
+     * or an exact time at a known meeting point such as a hotel pickup, which is kept as the same "be there by" deadline.
+     */
     public static boolean representable(TourReading.Booking b) {
-        return b.temporalConstraints().stream().allMatch(c -> c.fact().status() == CLEAR
-                && c.fact().value().conditionality() == ReadingAssertion.Conditionality.UNCONDITIONAL
-                && (c.target() == Target.REQUIRED_ARRIVAL
-                    ? c.fact().value().relation() == Relation.DEADLINE && c.fact().value().upper().inclusive()
-                    : c.fact().value().relation() == Relation.EXACT));
+        return b.temporalConstraints().stream().allMatch(c -> representable(c, b));
+    }
+
+    private static boolean representable(ReadingTimeRule c, TourReading.Booking b) {
+        var requirement = c.fact().value();
+        if (c.fact().status() != CLEAR || requirement.conditionality() != ReadingAssertion.Conditionality.UNCONDITIONAL) return false;
+        if (c.target() != Target.REQUIRED_ARRIVAL) return requirement.relation() == Relation.EXACT;
+        return requirement.relation() == Relation.DEADLINE && requirement.upper().inclusive()
+                || requirement.relation() == Relation.EXACT && isPickupAtKnownPlace(requirement, b);
+    }
+
+    /** An exact arrival time is only treated as a deadline when we know where to be, for example the hotel being picked up from. */
+    private static boolean isPickupAtKnownPlace(Requirement exact, TourReading.Booking b) {
+        return b.meetingPoint().status() == CLEAR && exact.lower().inclusive() && exact.upper().inclusive();
     }
     public static boolean matchesEffective(TourReading.Booking b, LocalDateTime start,
             LocalDateTime end, LocalDateTime arrival) {

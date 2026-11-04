@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -91,16 +92,18 @@ public final class SplitTourMerger {
         }
     }
 
-    /** Two calls that found the same booking, or one that found another booking than the inventory named. */
+    /**
+     * Two calls that found the same booking, or one that found another booking than the inventory named. A repeated booking
+     * reference is accepted only when it is a documented update: the later booking states that it replaces the earlier one,
+     * and the earlier one is marked cancelled or superseded. Any other repeat is refused.
+     */
     private static void requireDistinctAndConsistent(BookingInventory inventory,
             List<TourReading.Booking> bookings, List<Integer> unresolved) {
-        var references = new HashSet<String>();
+        requireNoUndocumentedRepeatedReference(bookings, unresolved);
         var identities = new HashSet<List<String>>();
         for (var booking : bookings) {
             if (unresolved.contains(booking.bookingIndex())) continue;
-            var reference = booking.bookingReference().status() == Status.CLEAR ? normalize(booking.bookingReference().value()) : null;
-            if (reference != null && !references.add(reference))
-                throw fallback("two bookings carry the same booking reference");
+            var reference = referenceOf(booking);
             if (booking.name().status() == Status.CLEAR && booking.start().status() == Status.CLEAR
                     && !identities.add(List.of(normalize(booking.name().value()), booking.start().value().toString())))
                 throw fallback("two bookings have the same name and start");
@@ -108,6 +111,41 @@ public final class SplitTourMerger {
             if (hint != null && reference != null && !hint.contains(reference) && !reference.contains(hint))
                 throw fallback("booking " + booking.bookingIndex() + " reference differs from the inventory");
         }
+    }
+
+    private static String referenceOf(TourReading.Booking booking) {
+        return booking.bookingReference().status() == Status.CLEAR ? normalize(booking.bookingReference().value()) : null;
+    }
+
+    /** Refuses a printed booking reference shared by bookings that are not an original and its documented updates. */
+    private static void requireNoUndocumentedRepeatedReference(List<TourReading.Booking> bookings, List<Integer> unresolved) {
+        var byReference = new HashMap<String, List<TourReading.Booking>>();
+        for (var booking : bookings) {
+            var reference = unresolved.contains(booking.bookingIndex()) ? null : referenceOf(booking);
+            if (reference != null) byReference.computeIfAbsent(reference, key -> new ArrayList<>()).add(booking);
+        }
+        for (var group : byReference.values())
+            if (group.size() > 1 && !isDocumentedUpdateChain(group))
+                throw fallback("two bookings carry the same booking reference");
+    }
+
+    /**
+     * True when the bookings sharing one reference are an original and its updates: exactly one of them is still active, and
+     * every other one is cancelled or superseded and is named as replaced by another booking of the group.
+     */
+    private static boolean isDocumentedUpdateChain(List<TourReading.Booking> group) {
+        var replaced = new HashSet<Integer>();
+        for (var booking : group)
+            for (var link : booking.replaces())
+                if (link.status() == Status.CLEAR) replaced.add(link.value().bookingIndex());
+        long active = group.stream().filter(booking -> !isInactive(booking)).count();
+        return active == 1 && group.stream().allMatch(booking -> !isInactive(booking) || replaced.contains(booking.bookingIndex()));
+    }
+
+    private static boolean isInactive(TourReading.Booking booking) {
+        var lifecycle = booking.lifecycle();
+        return lifecycle.status() == Status.CLEAR && (lifecycle.value() == ReadingBookingLifecycle.State.SUPERSEDED
+                || lifecycle.value() == ReadingBookingLifecycle.State.CANCELLED);
     }
 
     private static String normalize(String text) {

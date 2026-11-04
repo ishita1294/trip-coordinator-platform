@@ -1,6 +1,7 @@
 /** Initial, user-reported facts only. No provider observations or source-verification claim. */
-export default function EndpointClarification({ index,meeting,value,onChange,disabled }) {
-  if(!value)return <button type="button" disabled={disabled} onClick={()=>onChange({choice:'UNKNOWN',location:null,accepted:false})}>Clarify ending location · Booking {index+1}</button>;
+/** When the document offered more than one possible ending (hasChoices), the button says plainly that the traveller picks one. */
+export default function EndpointClarification({ index,meeting,value,onChange,disabled,hasChoices=false }) {
+  if(!value)return <button type="button" disabled={disabled} onClick={()=>onChange({choice:'UNKNOWN',location:null,accepted:false})}>{hasChoices?'Choose which one — ending location':'Clarify ending location'} · Booking {index+1}</button>;
   const update=patch=>onChange({...value,...patch,accepted:false});
   return <fieldset disabled={disabled}>
     <legend>User-reported ending location · Booking {index+1}</legend>

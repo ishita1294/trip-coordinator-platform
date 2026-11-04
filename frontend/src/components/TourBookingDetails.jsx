@@ -64,11 +64,35 @@ function LifecycleWarning({fact}){
     {' '}Clarify before confirming.
   </p>;
 }
-function Fact({label,fact,verification,compact=false}){
+/** The meeting point's own name, used to describe "back at the pickup point" in words the traveller recognises. */
+function meetingName(facts){
+  const meeting=facts?.meetingPoint;
+  return meeting?.status==='CLEAR' ? (meeting.value?.name || meeting.value?.entrance || null) : null;
+}
+/**
+ * One everyday-language line for something the document could mean, or null when the value is not an ending location
+ * (the caller then falls back to the technical wording). Says so when the exact spot of a named place is not stated.
+ */
+export function choiceLabel(value,meeting){
+  if(!value || typeof value!=='object' || !('meaning' in value))return null;
+  if(value.meaning==='SAME_AS_MEETING_POINT')return meeting?`Back at the pickup point (${meeting})`:'Back at the pickup point';
+  if(value.meaning==='UNKNOWN')return 'Not known';
+  const place=value.location;
+  if(!place)return 'A different place (not named)';
+  const name=place.name || place.address || 'A different place';
+  const exact=place.address || place.entrance || place.latitude!=null;
+  return exact?name:`${name} (exact spot not stated)`;
+}
+function Fact({label,fact,verification,compact=false,meeting=null}){
   const interpretation=fact.interpretation;
+  const choices=fact.status==='AMBIGUOUS' && fact.alternatives?.length>0;
+  const choiceIntro=fact.alternatives?.length===2?'Not clear — the document could mean either:':'Not clear — the document could mean one of these:';
+  const describe=v=>choiceLabel(v,meeting) || (compact?summaryValue(v):semanticValue(v));
   const basis=interpretation?.basis || fact.derivation?.basis;
-  return <div className="document-semantic-fact"><strong>{label}</strong><p>{fact.status!=='CLEAR' && <span className="document-fact-status">{statusLabels[fact.status]} · </span>}{compact?summaryValue(fact.value):semanticValue(fact.value)}</p>
-    {fact.alternatives?.length>0 && <ul className="document-fact-uncertainty" aria-label={`${label} competing claims`}>{fact.alternatives.map((v,i)=><li key={i}>{compact?summaryValue(v):semanticValue(v)}</li>)}</ul>}
+  return <div className="document-semantic-fact"><strong>{label}</strong><p>{choices
+      ? choiceIntro
+      : <>{fact.status!=='CLEAR' && <span className="document-fact-status">{statusLabels[fact.status]} · </span>}{compact?summaryValue(fact.value):semanticValue(fact.value)}</>}</p>
+    {fact.alternatives?.length>0 && <ul className="document-fact-uncertainty" aria-label={`${label} competing claims`}>{fact.alternatives.map((v,i)=><li key={i}>{choices?describe(v):(compact?summaryValue(v):semanticValue(v))}</li>)}</ul>}
     {fact.uncertainty && <p className="document-fact-uncertainty">Uncertainty: {fact.uncertainty}</p>}
     {!compact && <details className="document-fact-evidence"><summary aria-label={`${fact.evidence.length>0?'AI-reported source evidence':'Source and interpretation'} · ${label}`}>Source &amp; details</summary>
       {fact.evidence.map((e,i)=><blockquote key={i}>
@@ -97,7 +121,7 @@ function ExtractedBookingFacts({review}){
     {facts.replaces?.length>0 && <section aria-label="Replacement relationships"><h4>Replaces earlier booking</h4>
       {facts.replaces.map((f,i)=><Fact key={i} label={`Replacement relationship ${i+1}`} fact={f}/>)}</section>}
     <h4>Original extracted details</h4>
-    <div className="document-form-grid document-booking-grid">{Object.entries(labels).map(([field,label])=><Fact key={field} label={review.originalFactsV3 && field==='durationMinutes'?'Duration (minutes)':label} fact={facts[field]} verification={review.calculationVerifications?.[field.replace(/[A-Z]/g,c=>`_${c}`).toUpperCase()]}/>)}</div>
+    <div className="document-form-grid document-booking-grid">{Object.entries(labels).map(([field,label])=><Fact key={field} label={review.originalFactsV3 && field==='durationMinutes'?'Duration (minutes)':label} fact={facts[field]} meeting={meetingName(facts)} verification={review.calculationVerifications?.[field.replace(/[A-Z]/g,c=>`_${c}`).toUpperCase()]}/>)}</div>
     {facts.temporalConstraints?.length>0 && <section aria-label="Documentary temporal constraints">
       <h4>Temporal requirements</h4><p>Boundary semantics are preserved. A boundary timestamp alone does not establish a permissible arrival.</p>
       {facts.temporalConstraints.map((c,i)=><Fact key={i} label={`${c.target.replaceAll('_',' ')} constraint`} fact={c.fact}/>)}
@@ -107,6 +131,38 @@ function ExtractedBookingFacts({review}){
     {facts.conditions.length===0?<p>No conditions established.</p>:facts.conditions.map((f,i)=><Fact key={i} label={`Condition ${i+1}`} fact={f}/>)}
     <details className="document-review-notes"><summary>About these extracted details</summary><p>AI interpretation and reported quotations are not independent document verification. Documentary locations are not geographically verified.</p></details>
     {review.calculatedArrivalLocal && <p>Calculated arrival candidate: {review.calculatedArrivalLocal}. Based on structured temporal facts; not independent documentary verification.</p>}
+  </section>;
+}
+
+/** Every piece of text in this booking's facts (values and quoted evidence alike), so a note can be matched to its sentence. */
+function documentTexts(node,found=[]){
+  if(typeof node==='string')found.push(node);
+  else if(node && typeof node==='object')Object.values(node).forEach(child=>documentTexts(child,found));
+  return found;
+}
+const tidy=text=>text.replace(/\s+/g,' ').trim();
+/**
+ * Turns the server's note about a time found only in free text into one sentence a traveller can read: the document's own
+ * sentence containing that time, then a reminder that the time is not in the schedule. Falls back to the server's wording
+ * if the note is not in the expected shape.
+ */
+export function timeNoteSentence(note,facts){
+  const match=/^The document also gives \d{2}:\d{2} in the .+? \("(.*)"\), but no time field of this booking holds it\.$/.exec(note);
+  if(!match)return note;
+  const excerpt=tidy(match[1].replace(/^…/,'').replace(/…$/,''));
+  const sentences=documentTexts(facts||{}).flatMap(text=>tidy(text).split(/(?<=[.!?])\s+/));
+  let sentence=sentences.find(s=>s.includes(excerpt)) || excerpt;
+  sentence=sentence.charAt(0).toUpperCase()+sentence.slice(1);
+  if(!/[.!?]$/.test(sentence))sentence+='.';
+  return `${sentence} This time isn't in the booking's schedule above.`;
+}
+/** Lists times the document mentioned only in its wording; shown for information and never blocks confirming. */
+function UnstructuredTimeNotes({notes,facts}){
+  if(!notes?.length)return null;
+  const lines=[...new Set(notes.map(note=>timeNoteSentence(note,facts)))];
+  return <section className="document-review-attention" role="note" aria-label="Also in the document">
+    <strong>Also in the document</strong>
+    <ul>{lines.map((line,i)=><li key={i}>{line}</li>)}</ul>
   </section>;
 }
 
@@ -121,6 +177,7 @@ export default function TourBookingDetails({review,confirmationControls,currentS
               key={field}
               label={labels[field]}
               fact={facts[field]}
+              meeting={meetingName(facts)}
               compact
           />
       )}
@@ -138,6 +195,7 @@ export default function TourBookingDetails({review,confirmationControls,currentS
     )}
     {currentState?.acceptedLifecycle && <details className="document-review-notes"><summary>Original document booking status and evidence</summary><Fact label="Original booking status" fact={facts.lifecycle}/></details>}
     {facts.replaces?.length>0 && <div className="document-review-attention"><h4>Replaces earlier booking</h4>{facts.replaces.map((fact,i)=><Fact key={i} label={`Replacement relationship ${i+1}`} fact={fact} compact/>)}</div>}
+    <UnstructuredTimeNotes notes={review.unstructuredTimeNotes} facts={facts}/>
     {confirmationControls}
   </section>;
 }

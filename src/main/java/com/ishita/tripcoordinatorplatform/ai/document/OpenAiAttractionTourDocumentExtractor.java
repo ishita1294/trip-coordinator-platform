@@ -310,9 +310,12 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         endings.changes().forEach(change -> org.slf4j.LoggerFactory.getLogger(getClass()).warn(
                 "Ending reconciled to AMBIGUOUS bookingIndex={} meaning={} hadLocation={}",
                 change.bookingIndex(), change.meaning(), change.hadLocation()));
+        var durations = InferredDurationReconciler.reconcile(endings.bookings());
+        durations.changes().forEach(change -> org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                "Guessed duration dropped because it contradicted the stated start and end bookingIndex={}", change.bookingIndex()));
         var result = new TourReading(parsed.schemaVersion(),
                 new TourBookingFacts.Provenance(digest, model, TourReading.PROMPT_VERSION,
-                        response.id(), java.time.Instant.now()), endings.bookings(), parsed.supplementalFacts(), parsed.supplementalCoverageWarning());
+                        response.id(), java.time.Instant.now()), durations.bookings(), parsed.supplementalFacts(), parsed.supplementalCoverageWarning());
         new TourReadingValidator().validate(result, digest);
         var grounding = sourceEvidence.validate(result);
         org.slf4j.LoggerFactory.getLogger(getClass()).info(
