@@ -5,6 +5,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 
 import com.ishita.tripcoordinatorplatform.model.Destination;
 import com.ishita.tripcoordinatorplatform.service.DestinationService;
+import com.ishita.tripcoordinatorplatform.service.DestinationSuggestionService;
+import com.ishita.tripcoordinatorplatform.service.DestinationSuggestions;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,9 +19,19 @@ public class DestinationController {
     private final CoreTripOperations authorization;
     private final DestinationService destinationService;
 
-    public DestinationController(DestinationService destinationService, CoreTripOperations authorization) {
+    private final DestinationSuggestionService suggestions;
+
+    public DestinationController(DestinationService destinationService, CoreTripOperations authorization,
+                                 DestinationSuggestionService suggestions) {
         this.authorization = authorization;
         this.destinationService = destinationService;
+        this.suggestions = suggestions;
+    }
+
+    /** Destinations the trip's confirmed bookings point to but the trip does not list yet; nothing is saved. */
+    @GetMapping("/trips/{tripId}/destinations/suggestions")
+    public List<DestinationSuggestions.Suggestion> suggestDestinations(@PathVariable Long tripId) {
+        return authorization.read(tripId, () -> suggestions.suggest(tripId));
     }
 
     @PostMapping("/trips/{tripId}/destinations")
