@@ -170,6 +170,10 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/correction-reviews/{review:[0-9]+}/accept-lifecycle",
                                 "/trips/{id:[0-9]+}/documents/{doc:[0-9]+}/native-schedule-clarifications/{review:[0-9]+}/accept"
                         ).authenticated()
+                        .requestMatchers(HttpMethod.GET, "/me/preferences", "/trips/{id:[0-9]+}/me/preferences",
+                                "/trips/{id:[0-9]+}/me/preferences/effective").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/me/preferences", "/trips/{id:[0-9]+}/me/preferences").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/trips/{id:[0-9]+}/me/preferences").authenticated()
                         .requestMatchers(HttpMethod.PUT,"/me").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> {}))
