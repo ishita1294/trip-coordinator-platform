@@ -11,7 +11,7 @@ import java.util.Set;
  * Every refusal is a plain sentence the screen can show as it is.
  */
 public final class PreferenceChecks {
-    static final Set<String> INTERESTS = Set.of("culture", "history", "food", "markets", "nature", "outdoors", "art",
+    public static final Set<String> INTERESTS = Set.of("culture", "history", "food", "markets", "nature", "outdoors", "art",
             "nightlife", "shopping", "relaxation");
     static final Set<String> DIETS = Set.of("none", "vegetarian", "vegan");
     static final Set<String> PACES = Set.of("relaxed", "balanced", "packed");
