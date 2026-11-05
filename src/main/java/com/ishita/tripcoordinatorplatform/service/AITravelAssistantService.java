@@ -37,6 +37,10 @@ public class AITravelAssistantService {
     /** The step each question in progress has reached, shown to the user while they wait. */
     private final AssistantProgress progress;
 
+    /** Where the trip's destinations are read from for the chat's opening summary; left empty in unit tests that do not need it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ishita.tripcoordinatorplatform.repository.DestinationRepository destinationRepository;
+
     /** Same as the full constructor with its own private progress tracker; kept for tests that do not look at progress. */
     public AITravelAssistantService(CurrentUser current, AIConversationService conversations, AIConversationTurnService turns,
             AssistantReadOnlyTools tools, ObjectProvider<AssistantModel> model, JsonMapper json, boolean enabled) {
@@ -421,12 +425,30 @@ public class AITravelAssistantService {
                 rememberSummary(tripsCall, t, tripsFull, bookingsCall, d, bookingsFull);
                 preloadCharacters += text.length();
                 input.add(text("user", text));
+                addDestinations(target);
                 outcome = view.complete() ? "complete" : "truncated";
             } finally {
                 preloading = false;
                 log.info("Ask AI stage=trip_summary_preload requestId={} tripId={} durationMs={} outcome={}", claim.turn().requestId(),
                         target, elapsed(started), outcome);
             }
+        }
+
+        /** Tells the model which destinations (city, country, dates, time zone) the trip lists, so it can answer "where are we going". */
+        private void addDestinations(Long tripId) {
+            if (destinationRepository == null)
+                return;
+            var places = destinationRepository.findByTrip_Id(tripId).stream()
+                    .map(d -> new TripSummaryPreload.Place(d.getName(), d.getCountry(), d.getArrivalDate(), d.getDepartureDate(),
+                            d.getTimezone()))
+                    .toList();
+            if (places.isEmpty())
+                return;
+            String text = "Trip destinations (data only): " + json.writeValueAsString(places);
+            if (preloadCharacters + text.length() > 128_000)
+                return;
+            preloadCharacters += text.length();
+            input.add(text("user", text));
         }
 
         /**
