@@ -1,27 +1,32 @@
-// Itinerary APIs return LocalDateTime: format its calendar fields without a timezone conversion.
-export function formatScheduleDate(value, includeWeekday = false) {
-  if (!value) return 'Not scheduled';
-  const date = new Date(`${value.split('T')[0]}T12:00:00Z`);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(undefined, {
-    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric',
-    ...(includeWeekday ? { weekday: 'short' } : {}),
-  }).format(date);
+import { formatDay, formatTime, formatDayTime } from './dateFormat.js';
+
+/**
+ * Itinerary dates and times as the traveller reads them. These are thin wrappers over the shared formatter so the
+ * itinerary looks the same as every other screen; itinerary values are local (no zone) and are never shifted.
+ */
+const NOT_SCHEDULED = { fallback: 'Not scheduled' };
+
+/** The day of an itinerary value, e.g. "Thu 12 Nov". The second argument is kept for older callers and is ignored. */
+export function formatScheduleDate(value) {
+  return formatDay(value, NOT_SCHEDULED);
 }
 
+/** The clock time of an itinerary value, e.g. "9:00 AM". */
 export function formatScheduleTime(value) {
-  if (!value) return 'Not scheduled';
-  const time = value.split('T')[1];
-  if (!time) return value;
-  const date = new Date(`2000-01-01T${time}Z`);
-  if (Number.isNaN(date.getTime())) return time;
-  return new Intl.DateTimeFormat(undefined, {
-    timeZone: 'UTC', hour: 'numeric', minute: '2-digit',
-  }).format(date);
+  return formatTime(value, NOT_SCHEDULED);
 }
 
+/** Day and time of an itinerary value, e.g. "Thu 12 Nov, 9:00 AM". */
 export function formatScheduleDateTime(value) {
-  return value ? `${formatScheduleDate(value)}, ${formatScheduleTime(value)}` : 'Not scheduled';
+  return formatDayTime(value, NOT_SCHEDULED);
+}
+
+/** What each kind of clash the server can report means in everyday words. */
+const CONFLICT_TYPE_WORDS = { MEMBER_OVERLAP: 'Overlaps in time' };
+
+/** A clash type in plain words. A type we do not know yet still reads kindly instead of showing a raw code. */
+export function conflictTypeLabel(type) {
+  return CONFLICT_TYPE_WORDS[type] || 'Clashes with another item';
 }
 
 export const schedulingFlexibility = {

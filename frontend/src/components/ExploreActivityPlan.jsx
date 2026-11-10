@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi';
 import { localInstant } from '../utils/exploreTime';
 import LocalDateTimeInput from './LocalDateTimeInput';
+import { formatDayTime } from '../utils/dateFormat.js';
 
-const clock = (instant, zone) => new Date(instant).toLocaleString(undefined, { timeZone: zone });
+/** Shows an exact moment in the shared "Thu 12 Nov, 9:00 AM" format, in the given time zone. */
+const clock = (instant, zone) => formatDayTime(instant, { zone });
 const minutes = route => Math.ceil((Date.parse(route.arrivalAt) - Date.parse(route.departureAt)) / 60000);
 async function read(response) {
   const data = await response.json();
