@@ -48,6 +48,19 @@ public class ItineraryItem {
         this.startDateTime = startDateTime;
     }
 
+    // The zone this item's local times are in, such as "Asia/Kolkata". Optional: items without a booking or
+    // destination only have one if the traveller said so. It is never guessed.
+    @Column(name = "time_zone", length = 100)
+    private String timeZone;
+
+    public String getTimeZone() {
+        return timeZone;
+    }
+
+    public void setTimeZone(String timeZone) {
+        this.timeZone = timeZone;
+    }
+
     // Nullable when the planned end of this commitment is not known.
     private LocalDateTime endDateTime;
 

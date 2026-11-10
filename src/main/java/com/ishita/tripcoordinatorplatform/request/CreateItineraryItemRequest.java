@@ -18,6 +18,17 @@ public class CreateItineraryItemRequest {
 
     private LocalDateTime endDateTime;
 
+    // Optional zone name such as "Asia/Kolkata"; left out by older clients.
+    private String timeZone;
+
+    public String getTimeZone() {
+        return timeZone;
+    }
+
+    public void setTimeZone(String timeZone) {
+        this.timeZone = timeZone;
+    }
+
     private ItineraryItemFlexibility flexibility =
             ItineraryItemFlexibility.FLEXIBLE;
 
