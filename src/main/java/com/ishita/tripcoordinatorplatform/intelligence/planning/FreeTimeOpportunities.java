@@ -279,6 +279,8 @@ public class FreeTimeOpportunities {
                         .thenComparing(Boundary::itineraryItemId))
                 .toList();
         Instant coveredUntil = null;
+        // Per day, the items that have no zone yet (so they could not be placed on the clock).
+        var zonelessByDay = new HashMap<LocalDate, List<Boundary>>();
         for (LocalDate date = tripStart; !date.isAfter(tripEnd); date = date.plusDays(1)) {
             var day = hours.day(date);
             String zone = day.timeZone() != null ? day.timeZone() : hours.timeZone();
@@ -326,7 +328,8 @@ public class FreeTimeOpportunities {
                             "CALENDAR_NEEDS_TIMEZONE", List.of("Resolve the timezone of "
                                     + unresolved.stream().map(Boundary::title).toList() + " before verifying this day."),
                             localStart, localEnd, "DAY_START", day.endDayOffset() == 1));
-                continue;
+                // Keep going: the items whose zones are known still cut the day, so one item without a zone does not hide the rest.
+                zonelessByDay.put(date, unresolved);
             }
             Instant cursor = start;
             Boundary before = null, unknown = null;
@@ -368,7 +371,28 @@ public class FreeTimeOpportunities {
                 addDaily(results, ids, date, cursor, end, unknown == null ? before : unknown, null, zone, unknown != null, estimated, now,
                         hours.minimumRestMinutes(), end, leads);
         }
-        return new Schedule(tripId, userId, tripStart, tripEnd, revision, now, List.copyOf(results), List.copyOf(warnings), hours, version);
+        var checkedResults = results.stream().map(window -> askForTimeZoneIfAffected(window, zonelessByDay.get(window.localDate()))).toList();
+        return new Schedule(tripId, userId, tripStart, tripEnd, revision, now, checkedResults, List.copyOf(warnings), hours, version);
+    }
+
+    /**
+     * A window that overlaps an item with no time zone cannot be trusted, so it is marked as needing that zone. The comparison
+     * uses the local clock times of both sides, so no zone has to be guessed. Windows the item does not touch stay as they are.
+     */
+    private static Opportunity askForTimeZoneIfAffected(Opportunity window, List<Boundary> zoneless) {
+        if (zoneless == null || window.earliestStart() == null || window.localEarliestStart() == null)
+            return window;
+        var touching = zoneless.stream().filter(item -> item.localStart().isBefore(window.localLatestEnd())
+                && (item.localEnd() == null ? item.localStart().isAfter(window.localEarliestStart().minusSeconds(1))
+                        : item.localEnd().isAfter(window.localEarliestStart()))).toList();
+        if (touching.isEmpty())
+            return window;
+        return new Opportunity(window.id(), window.localDate(), window.timeZone(), window.earliestStart(), window.latestEnd(),
+                window.calendarMinutes(), window.before(), window.after(), window.suggestedOrigin(), "CALENDAR_NEEDS_TIMEZONE",
+                append(window.reasons(), "Resolve the timezone of " + touching.stream().map(Boundary::title).toList()
+                        + " before verifying this window."),
+                window.localEarliestStart(), window.localLatestEnd(), window.originBoundary(), window.overnight(),
+                window.constrainingCommitment());
     }
 
     /** Where the next window should start from: the ending place of the previous booking when it is known, otherwise the booking itself. */
