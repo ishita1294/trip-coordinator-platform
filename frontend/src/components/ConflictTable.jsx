@@ -1,3 +1,6 @@
+import { conflictTypeLabel } from '../utils/itineraryFormatting.js';
+
+/** A word such as OPEN shown the way people read it (the clash type uses conflictTypeLabel instead). */
 function formatLabel(value) {
   return String(value || 'Unknown').replaceAll('_', ' ');
 }
@@ -26,7 +29,7 @@ function ConflictTable({ conflicts, selectedConflictId, onConflictSelect }) {
           onClick={() => onConflictSelect(conflict)}
         >
           <span>{conflict.memberName || 'Unknown member'}</span>
-          <span>{formatLabel(conflict.type)}</span>
+          <span>{conflictTypeLabel(conflict.type)}</span>
           <span>{conflict.firstItemTitle || 'Untitled item'}</span>
           <span>{conflict.secondItemTitle || 'Untitled item'}</span>
           <span>{formatLabel(conflict.status)}</span>
