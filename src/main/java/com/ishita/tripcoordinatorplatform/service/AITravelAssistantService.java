@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.*;
 import tools.jackson.databind.json.JsonMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 
 /** Handles user messages, runs authorized read-only tool requests and saves replies. Limits each turn
  * and keeps database transactions closed while waiting for OpenAI. */
@@ -40,6 +42,10 @@ public class AITravelAssistantService {
     /** Where the trip's destinations are read from for the chat's opening summary; left empty in unit tests that do not need it. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ishita.tripcoordinatorplatform.repository.DestinationRepository destinationRepository;
+
+    /** Where a trip's own notes are read from; left empty in unit tests that do not need it. */
+    @Autowired(required = false)
+    private TripRepository tripRepository;
 
     /** Same as the full constructor with its own private progress tracker; kept for tests that do not look at progress. */
     public AITravelAssistantService(CurrentUser current, AIConversationService conversations, AIConversationTurnService turns,
@@ -426,6 +432,7 @@ public class AITravelAssistantService {
                 preloadCharacters += text.length();
                 input.add(text("user", text));
                 addDestinations(target);
+                addTripNotes(target);
                 outcome = view.complete() ? "complete" : "truncated";
             } finally {
                 preloading = false;
@@ -446,6 +453,20 @@ public class AITravelAssistantService {
                 return;
             String text = "Trip destinations (data only): " + json.writeValueAsString(places);
             if (preloadCharacters + text.length() > 128_000)
+                return;
+            preloadCharacters += text.length();
+            input.add(text("user", text));
+        }
+
+        /**
+         * Shows the model the traveller's own notes for the trip, labelled as wishes and not facts. Nothing is added when
+         * the trip has no notes, so the prompt stays exactly as it was.
+         */
+        private void addTripNotes(Long tripId) {
+            if (tripRepository == null)
+                return;
+            String text = tripRepository.findById(tripId).map(t -> TripNotesMessage.of(t.getTripNotes())).orElse(null);
+            if (text == null || preloadCharacters + text.length() > 128_000)
                 return;
             preloadCharacters += text.length();
             input.add(text("user", text));
