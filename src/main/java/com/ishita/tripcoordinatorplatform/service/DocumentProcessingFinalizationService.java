@@ -4,6 +4,7 @@ import com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionE
 import com.ishita.tripcoordinatorplatform.ai.document.TourReadingValidator;
 import com.ishita.tripcoordinatorplatform.ai.document.TourReading;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentExtraction;
+import com.ishita.tripcoordinatorplatform.notification.DocumentReadyNotices;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentType;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentExtractionRepository;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
@@ -21,6 +22,9 @@ public class DocumentProcessingFinalizationService {
     private final TravelDocumentRepository documents;
     private final TravelDocumentExtractionRepository extractions;
     @org.springframework.beans.factory.annotation.Autowired private com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository jobs;
+    /** Tells the uploader "this document is ready to review" once the reading is saved (absent when built by hand in a test). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DocumentReadyNotices readyNotices;
 
     public DocumentProcessingFinalizationService(TravelDocumentRepository documents,
                                                TravelDocumentExtractionRepository extractions) {
@@ -102,6 +106,7 @@ public class DocumentProcessingFinalizationService {
         extraction.setExtractedData(extractedData);
         extraction.setCreatedAt(Instant.now());
         Long extractionId = extractions.save(extraction).getId();
+        if (readyNotices != null) readyNotices.documentIsReady(document);
 
         return new TravelDocumentProcessingResponse(documentId, document.getProcessingStatus(),
                 document.getDocumentType(), extractionId);
