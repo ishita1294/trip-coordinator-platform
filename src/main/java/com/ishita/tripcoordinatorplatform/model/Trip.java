@@ -92,4 +92,18 @@ public class Trip {
     @Enumerated(EnumType.STRING)
     private TripStatus status;
 
+    /** The traveller's own free-text answer to "What should I keep in mind for this trip?"; null when there are none. */
+    @Column(name = "trip_notes", length = 2000)
+    private String tripNotes;
+
+    /** The traveller's own notes for this trip (wishes and preferences, not facts), or null when there are none. */
+    public String getTripNotes() {
+        return tripNotes;
+    }
+
+    /** Saves the traveller's notes; blank text is stored as "no notes". */
+    public void setTripNotes(String tripNotes) {
+        this.tripNotes = tripNotes == null || tripNotes.isBlank() ? null : tripNotes.strip();
+    }
+
 }
