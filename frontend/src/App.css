@@ -758,3 +758,100 @@ h3 {
 .document-lifecycle-correction button { justify-self: start; }
 @media (max-width: 700px) { .document-correction-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .document-correction-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Itinerary: free time, empty days, day time zone, detail actions and the add/edit form. */
+.link-button { border: 0; background: none; padding: 0; color: #2f6a93; font-size: 0.8rem; text-decoration: underline; cursor: pointer; }
+.link-button:hover { color: #1f4d6e; }
+.itinerary-day-heading { flex-wrap: wrap; }
+.itinerary-day-heading .link-button { margin-left: auto; }
+.itinerary-day-zone { color: #4f6d85; font-size: 0.78rem; }
+.itinerary-day-empty { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border: 1px dashed #cbd5df;
+  border-radius: 8px; background: #fff; padding: 12px 14px; color: #687789; font-size: 0.85rem; }
+.itinerary-day-empty p { margin: 0; }
+.itinerary-free { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-top: 1px solid #e8edf3;
+  background: #f6faf7; padding: 8px 14px 8px 58px; color: #386849; font-size: 0.8rem; }
+.itinerary-free:first-child { border-top: 0; }
+.item-arrival { color: #345b78; font-weight: 500; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.item-form { display: grid; gap: 12px; }
+.item-form label { display: grid; gap: 4px; font-size: 0.85rem; }
+.item-form input, .item-form select { border: 1px solid #d4dbe4; border-radius: 6px; padding: 8px 10px; font-size: 0.9rem; }
+.application-header { flex-wrap: wrap; }
+.application-header .create-trip { margin: 0; }
+.application-header .create-trip[open] { flex-basis: 100%; }
+.timezone-picker { display: grid; gap: 8px; }
+.timezone-picker label { display: grid; gap: 4px; }
+/* Suggested resolutions: one radio option per row with a thin divider between rows. */
+.resolution-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid #e0ad55; cursor: pointer; }
+.resolution-option:first-child { border-top: 0; }
+.resolution-option input { margin-top: 4px; min-height: 0; }
+.resolution-note { font-size: 0.85rem; }
+@media (max-width: 640px) {
+  .itinerary-free { padding-left: 14px; }
+  .itinerary-day-empty { flex-direction: column; align-items: flex-start; }
+}
+
+
+/* ===== Visual refresh: shared look (temporary, Track A will fold this in) ===== */
+:root {
+  --ground: #F7F7F5;
+  --card: #FFFFFF;
+  --text: #1F2328;
+  --muted: #5B616B;
+  --border: #E3E5E8;
+  --accent: #0F766E;
+  --accent-dark: #115E59;
+  --accent-tint: #E6F2F1;
+  --notice-bg: #FEF3E2;
+  --notice-text: #8A4B0B;
+}
+
+body {
+  background: var(--ground);
+  color: var(--text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 18px; font-weight: 600; }
+h3 { font-size: 15px; font-weight: 600; }
+
+a { color: var(--accent); }
+a:hover { color: var(--accent-dark); }
+
+/* Older rules above give these links and the selected tab their own blue; use the accent colour instead. */
+.explore a, .document-review-actions a, .document-booking-links a, .link-button,
+.trip-tabs button[aria-pressed="true"] { color: var(--accent); }
+.link-button:hover { color: var(--accent-dark); }
+.trip-tabs button[aria-pressed="true"] { border-color: var(--accent); }
+
+button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #D5D8DD;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: 500 14px Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-dark); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+input, select, textarea {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #D5D8DD;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: 400 15px Inter, system-ui, sans-serif;
+  box-sizing: border-box;
+}
+textarea { padding: 10px 12px; }
+input:focus, select:focus, textarea:focus, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
