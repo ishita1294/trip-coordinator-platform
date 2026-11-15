@@ -27,7 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class CommitmentReader {
     /** Where the time zone of an item came from; its name is what the records carry. */
-    enum TimeZoneSource { DESTINATION, RESERVATION, FLIGHT_SEGMENT }
+    enum TimeZoneSource { DESTINATION, RESERVATION, FLIGHT_SEGMENT, ITEM }
 
     /** Where a tour or activity is known to end, for planning what to do after it. */
     public record EndingEvidence(Long reservationId, Coordinates coordinates, String name, String address,
@@ -95,6 +95,8 @@ public class CommitmentReader {
             i.start_date_time,
             i.end_date_time,
             i.flexibility,
+            -- the zone saved on the item itself, used when its booking does not give one
+            i.time_zone item_time_zone,
             -- where the activity ends: the saved answer, or else what the booking itself reported
             coalesce(r.ending_location_name, u.reported_name) ending_location_name,
             coalesce(r.ending_location_address, u.reported_address) ending_location_address,
@@ -256,7 +258,8 @@ public class CommitmentReader {
 
     /**
      * The time zone of the item and where it came from. A flight uses the zone of its departure airport and any other
-     * booking uses its own zone; only when the booking says neither does the destination's zone apply.
+     * booking uses its own zone. When the booking gives none, the zone saved on the item itself applies, and only after
+     * that the destination's zone.
      */
     private static Zone timeZone(ResultSet row, boolean flight, Long reservationId) throws SQLException {
         if (reservationId != null && flight && row.getString("departure_airport_code") != null) {
@@ -264,6 +267,9 @@ public class CommitmentReader {
         }
         if (reservationId != null && !flight && row.getString("schedule_time_zone") != null) {
             return new Zone(row.getString("schedule_time_zone"), TimeZoneSource.RESERVATION);
+        }
+        if (row.getString("item_time_zone") != null) {
+            return new Zone(row.getString("item_time_zone"), TimeZoneSource.ITEM);
         }
         TimeZoneSource fallback = row.getString("destination_name") == null ? null : TimeZoneSource.DESTINATION;
         return new Zone(row.getString("timezone"), fallback);

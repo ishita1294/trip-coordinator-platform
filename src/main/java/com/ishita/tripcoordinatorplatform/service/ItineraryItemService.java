@@ -48,6 +48,20 @@ public class ItineraryItemService {
         this.participantRepository = participantRepository;
     }
 
+    /**
+     * Checks an optional time zone sent with an item. Nothing sent (or blank) means "no zone". Anything else must be a real
+     * zone name such as Asia/Kolkata, otherwise the request is refused with a plain message. We never pick a zone ourselves.
+     */
+    static String checkedTimeZone(String timeZone) {
+        if (timeZone == null || timeZone.isBlank())
+            return null;
+        String name = timeZone.trim();
+        if (!java.time.ZoneId.getAvailableZoneIds().contains(name))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Time zone must be a zone name such as Asia/Kolkata or Europe/Rome.");
+        return name;
+    }
+
     @Transactional
     public ItineraryItem createItineraryItem(
             Long tripId,
@@ -60,6 +74,7 @@ public class ItineraryItemService {
         item.setStartDateTime(request.getStartDateTime());
         item.setEndDateTime(request.getEndDateTime());
         item.setFlexibility(request.getFlexibility());
+        item.setTimeZone(checkedTimeZone(request.getTimeZone()));
 
         Long activityId = request.getActivityId();
         Long reservationId = request.getReservationId();
@@ -273,6 +288,8 @@ public class ItineraryItemService {
                     REASON_END_BEFORE_START
             );
         }
+        // Refuse a bad zone name before anything on the item is changed.
+        String newTimeZone = checkedTimeZone(updatedItem.getTimeZone());
         if(existingItem.getReservation()!=null && existingItem.getReservation().getConfirmedExtraction()!=null)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Document-linked itinerary facts require the booking correction/amendment workflow.");
 
@@ -328,6 +345,9 @@ public class ItineraryItemService {
         existingItem.setTitle(updatedItem.getTitle());
         existingItem.setStartDateTime(updatedItem.getStartDateTime());
         existingItem.setEndDateTime(updatedItem.getEndDateTime());
+        // An older client that does not send a zone must not wipe the one already saved, so only a given zone is changed.
+        if (newTimeZone != null)
+            existingItem.setTimeZone(newTimeZone);
 
         ItineraryItem savedItem = itineraryItemRepository.save(existingItem);
 
