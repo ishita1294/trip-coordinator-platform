@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi';
 import { readResponse, acceptLifecycleReview } from '../api/travelDocumentsApi';
+import { formatDayTime, friendlyDateText } from '../utils/dateFormat.js';
+import TimeZonePicker from './TimeZonePicker.jsx';
 
 /** The booking fields the user can correct: key, label and input type. */
 const fields = [
@@ -11,10 +13,10 @@ const fields = [
   ['startTime', 'Start time', 'time'],
   ['endDate', 'End date', 'date'],
   ['endTime', 'End time', 'time'],
-  ['durationMinutes', 'Elapsed duration (minutes)', 'number'],
-  ['timezone', 'Timezone (IANA)', 'text'],
+  ['durationMinutes', 'Length (minutes)', 'number'],
+  ['timezone', 'Time zone', 'timezone'],
   ['requiredArrivalLocal', 'Required arrival', 'datetime-local'],
-  ['arrivalLeadMinutes', 'Arrival lead (minutes)', 'number'],
+  ['arrivalLeadMinutes', 'How early to arrive (minutes)', 'number'],
 ];
 /** Every field whose change counts as a correction: the editable fields plus meeting point, ending place, ending choice and lifecycle. */
 const materialFields = [...fields.map(([key]) => key), 'meetingPoint', 'endingPoint', 'endingLocationChoice', 'lifecycle'];
@@ -92,7 +94,7 @@ const correctionFieldLabels = {
   startTime: 'Start time',
   endDate: 'End date',
   endTime: 'End time',
-  timezone: 'Timezone',
+  timezone: 'Time zone',
   requiredArrivalLocal: 'Required arrival',
   meetingPoint: 'Meeting point',
   endingPoint: 'Ending location',
@@ -101,7 +103,7 @@ const correctionFieldLabels = {
 /** Turns a stored value (text, lifecycle, fact with alternatives or place) into plain text for display. */
 function correctionValue(value) {
   if (value == null || value === '') return 'Not established';
-  if (typeof value !== 'object') return String(value);
+  if (typeof value !== 'object') return friendlyDateText(String(value));
   if (value.state) return [value.state, value.reason].filter(Boolean).join(' — ');
   if (value.status) return [value.value || 'Unresolved', ...(value.alternatives || [])].map(correctionValue).join(' / ');
   return (
@@ -130,7 +132,7 @@ export function CorrectionHistory({ reviews }) {
         }
         return (
           <section key={review.id} aria-label="Accepted correction provenance">
-            <h4>Accepted {new Date(review.acceptedAt).toLocaleString()}</h4>
+            <h4>Accepted {formatDayTime(review.acceptedAt)}</h4>
             <ul>
               {changes.map((change, index) => (
                 <li key={index}>
@@ -500,20 +502,28 @@ export default function TourCorrectionReview({
                   </details>
                 )}
                 <div className="document-form-grid document-correction-grid">
-                  {fields.map(([field, label, type]) => (
-                    <label key={field}>
-                      {label}
-                      <input
-                        aria-label={`${label} · Booking ${index + 1}`}
-                        type={type}
-                        step={type === 'time' || type === 'datetime-local' ? 1 : undefined}
+                  {fields.map(([field, label, type]) =>
+                    type === 'timezone' ? (
+                      <TimeZonePicker
+                        key={field}
+                        label={`${label} · Booking ${index + 1}`}
                         value={booking[field] ?? ''}
-                        onChange={e =>
-                          edit(index, field, e.target.value === '' ? null : type === 'number' ? Number(e.target.value) : e.target.value)
-                        }
+                        onChange={zone => edit(index, field, zone === '' ? null : zone)}
                       />
-                    </label>
-                  ))}
+                    ) : (
+                      <label key={field}>
+                        {label}
+                        <input
+                          aria-label={`${label} · Booking ${index + 1}`}
+                          type={type}
+                          value={booking[field] ?? ''}
+                          onChange={e =>
+                            edit(index, field, e.target.value === '' ? null : type === 'number' ? Number(e.target.value) : e.target.value)
+                          }
+                        />
+                      </label>
+                    )
+                  )}
                   {['name', 'address'].map(field => (
                     <label key={field}>
                       Meeting {field}
@@ -626,11 +636,11 @@ export default function TourCorrectionReview({
                     <div key={b.bookingIndex}>
                       <strong>Booking {b.bookingIndex + 1}</strong>
                       <p>
-                        {b.booking.name} · {b.booking.startDate} {b.booking.startTime} → {b.booking.endDate || 'Unknown'}{' '}
-                        {b.booking.endTime || ''} · {b.booking.timezone}
+                        {b.booking.name} · {friendlyDateText(b.booking.startDate)} {friendlyDateText(b.booking.startTime)} →{' '}
+                        {friendlyDateText(b.booking.endDate) || 'Unknown'} {friendlyDateText(b.booking.endTime) || ''} · {b.booking.timezone}
                       </p>
                       <p>
-                        Required arrival: {b.requiredArrivalLocal || 'Not established'} · Meeting:{' '}
+                        Required arrival: {friendlyDateText(b.requiredArrivalLocal) || 'Not established'} · Meeting:{' '}
                         {b.booking.meetingPoint?.name || 'Not established'} · Ending: {b.endingLocationChoice}{' '}
                         {b.booking.endingPoint?.name || ''}
                       </p>

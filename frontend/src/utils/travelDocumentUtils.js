@@ -1,5 +1,8 @@
+import { formatDay, formatDayTime, formatTime } from './dateFormat.js';
+
+/** Shows when something happened as "Thu 12 Nov, 9:00 AM" (in the device's time zone), or "Unknown date" when there is none. */
 export function formatTimestamp(value) {
-  return value ? new Date(value).toLocaleString(undefined, { timeZoneName: 'short' }) : 'Unknown date';
+  return formatDayTime(value, { fallback: 'Unknown date' });
 }
 
 export const segmentFields = [
@@ -39,12 +42,10 @@ export function isHistorical(proposal) {
 export function displayValue(key, value) {
   if (!isPresent(value)) return 'Not extracted';
   if (key.endsWith('Date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T00:00:00`).toLocaleDateString(undefined,
-      { year: 'numeric', month: 'short', day: 'numeric' });
+    return formatDay(value);
   }
   if (key.endsWith('Time') && /^\d{2}:\d{2}(:\d{2})?$/.test(value)) {
-    return new Date(`2000-01-01T${value}`).toLocaleTimeString(undefined,
-      { hour: 'numeric', minute: '2-digit' });
+    return formatTime(`2000-01-01T${value}`);
   }
   return value;
 }

@@ -1,0 +1,79 @@
+import { useState } from 'react';
+import { formatDay } from '../utils/dateFormat.js';
+
+/** The three ways an item can be timed, in the words travellers use. */
+const FLEXIBILITY_CHOICES = [
+  ['FLEXIBLE', 'Flexible - can move to another time'],
+  ['TIME_CONSTRAINED', 'Timing restrictions - for example opening hours'],
+  ['FIXED', 'Fixed - should not move'],
+];
+
+const clockOf = value => (value && value.includes('T') ? value.slice(11, 16) : '');
+const dayOf = value => (value ? value.slice(0, 10) : '');
+
+/** Turns the form fields back into the local date-times the server stores ("2026-11-12T09:00:00"), or null when blank. */
+const joinLocal = (date, clock) => (date && clock ? `${date}T${clock}:00` : null);
+
+/**
+ * A small pop-up form to add an item to the itinerary or change one added by hand. It checks the obvious mistakes
+ * (missing name, end before start, a day outside the trip) in plain words before anything is sent, and shows the
+ * server's own refusal, already put into plain words, if one comes back. It never saves anything itself.
+ */
+export default function ItineraryItemForm({ trip, item, preset, busy, error, onSave, onCancel }) {
+  const editing = Boolean(item);
+  const [title, setTitle] = useState(item?.title || '');
+  const [date, setDate] = useState(dayOf(item?.startDateTime) || preset?.date || trip.startDate || '');
+  const [start, setStart] = useState(clockOf(item?.startDateTime) || preset?.start || '');
+  const [end, setEnd] = useState(clockOf(item?.endDateTime) || preset?.end || '');
+  const [flexibility, setFlexibility] = useState(item?.flexibility || 'FLEXIBLE');
+  const [problem, setProblem] = useState('');
+
+  function submit(event) {
+    event.preventDefault();
+    const found = checkFields({ title, date, start, end, trip });
+    setProblem(found);
+    if (found) return;
+    onSave({ title, startDateTime: joinLocal(date, start), endDateTime: joinLocal(date, end), flexibility });
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onCancel}>
+      <section className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="item-form-title"
+               onClick={event => event.stopPropagation()}>
+        <h2 id="item-form-title">{editing ? 'Edit item' : 'Add to itinerary'}</h2>
+        <form className="item-form" onSubmit={submit} noValidate>
+          <label>What <input value={title} maxLength={255} autoComplete="off" onChange={event => setTitle(event.target.value)} /></label>
+          <label>Day
+            <input type="date" value={date} min={trip.startDate} max={trip.endDate} onChange={event => setDate(event.target.value)} />
+          </label>
+          <label>Starts <input type="time" value={start} onChange={event => setStart(event.target.value)} /></label>
+          <label>Ends (optional) <input type="time" value={end} onChange={event => setEnd(event.target.value)} /></label>
+          {!editing && (
+            <label>Timing
+              <select value={flexibility} onChange={event => setFlexibility(event.target.value)}>
+                {FLEXIBILITY_CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          )}
+          {(problem || error) && <p className="status-message error" role="alert">{problem || error}</p>}
+          <div className="detail-actions">
+            <button type="submit" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add to itinerary'}</button>
+            <button type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+/** Returns a plain sentence for the first mistake found in the form, or '' when the fields look fine. */
+export function checkFields({ title, date, start, end, trip }) {
+  if (!title.trim()) return 'Give the item a name.';
+  if (!date) return 'Choose a day.';
+  if (trip.startDate && (date < trip.startDate || date > trip.endDate)) {
+    return `Choose a day inside your trip (${formatDay(trip.startDate)} – ${formatDay(trip.endDate)}).`;
+  }
+  if (!start) return 'Choose a start time.';
+  if (end && end <= start) return 'The end time has to be after the start time.';
+  return '';
+}

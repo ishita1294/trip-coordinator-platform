@@ -6,6 +6,7 @@ import { apiFetch } from '../api/authenticatedApi.js';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 
 import { readResponse, uploadDocument, getBookingState } from '../api/travelDocumentsApi';
+import { formatDayTime, friendlyDateText } from '../utils/dateFormat.js';
 import { validateBookingState, canSelectBooking, bookingStatusLabels, schedulingBlockMessage } from '../utils/tourBookingState';
 import {
   segmentFields,
@@ -386,11 +387,15 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
     }
   }
 
+  /**
+   * Uploads the chosen file and then starts reading it straight away, so the traveller does not have to press a second
+   * button. If the server does not say which document was created, the usual Process button remains as a fallback.
+   */
   function upload(event) {
     event.preventDefault();
     if (!file) return;
     runAction('upload', async () => {
-      await uploadDocument(baseUrl, file);
+      const uploaded = await uploadDocument(baseUrl, file);
       setFile(null);
       if (fileInput.current) fileInput.current.value = '';
       setMessage('Document uploaded successfully.');
@@ -399,6 +404,9 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
       } catch (refreshError) {
         setError(`Document uploaded successfully, but the document list could not be refreshed: ${refreshError.message}`);
       }
+      if (uploaded?.id == null) return;
+      processDocument(uploaded.id);
+      setMessage('Document uploaded. Reading it now…');
     });
   }
 
@@ -670,7 +678,7 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
               Current start / end
               <br />
               <span>
-                {confirmed.startDateTime} → {confirmed.endDateTime || 'Unknown'} {confirmed.scheduleTimeZone || ''}
+                {formatDayTime(confirmed.startDateTime)} → {formatDayTime(confirmed.endDateTime)} {confirmed.scheduleTimeZone || ''}
               </span>
             </div>
             <div>
@@ -732,7 +740,7 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
           <div>
             Reviewed
             <br />
-            <span>{new Date(confirmed.endingLocationReviewedAt).toLocaleString()}</span>
+            <span>{formatDayTime(confirmed.endingLocationReviewedAt)}</span>
           </div>
         )}
       </div>
@@ -904,7 +912,7 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
   const statusLabels = {
     UPLOADED: 'Uploaded',
     PROCESSING: 'Processing...',
-    REVIEW_REQUIRED: 'Review required',
+    REVIEW_REQUIRED: 'Ready to review',
     FAILED: 'Processing failed',
     PROCESSED: 'Confirmed',
     QUEUED: 'Queued',
@@ -1305,7 +1313,7 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
                           Extracted required arrival
                           <br />
                           <span>
-                            {arrivalReviews[bookingIndex]?.requiredArrivalLocal || 'Not established'}{' '}
+                            {friendlyDateText(arrivalReviews[bookingIndex]?.requiredArrivalLocal) || 'Not established'}{' '}
                             {arrivalReviews[bookingIndex]?.timeZone || ''}
                           </span>
                         </div>

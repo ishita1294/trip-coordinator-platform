@@ -1,5 +1,6 @@
+import { friendlyDateText } from '../utils/dateFormat.js';
 const labels={name:'Activity / tour',provider:'Provider',bookingReference:'Booking reference',start:'Activity start',end:'Documented end',
-  timezone:'Timezone',durationMinutes:'Elapsed duration (minutes)',requiredArrival:'Required arrival',arrivalLeadMinutes:'Arrival lead (minutes)',
+  timezone:'Time zone',durationMinutes:'Length (minutes)',requiredArrival:'Required arrival',arrivalLeadMinutes:'How early to arrive (minutes)',
   meetingPoint:'Meeting / entry point',endingPoint:'Documented ending location',instructions:'Instructions'};
 const summaryFields=['name','bookingReference','provider','start','end','timezone','meetingPoint','endingPoint','requiredArrival'];
 const statusLabels={CLEAR:'Clear AI interpretation',MISSING:'Not established',AMBIGUOUS:'Ambiguous',CONFLICTING:'Conflicting statements'};
@@ -9,7 +10,7 @@ function detailValue(detail){
   if(detail.type==='TEXT')return detail.text;
   if(detail.type==='BOOLEAN')return detail.booleanValue?'Yes':'No';
   if(detail.type==='QUANTITY')return `${detail.quantity} ${detail.unit}`;
-  if(detail.type==='DATE')return detail.date;
+  if(detail.type==='DATE')return friendlyDateText(detail.date);
   return semanticValue(detail.localDateTime);
 }
 function semanticValue(value){
@@ -20,7 +21,7 @@ function semanticValue(value){
     return `${value.relation} · ${value.lower?`Lower: ${boundary(value.lower)}`:''}${value.upper?` Upper: ${boundary(value.upper)}`:''} · ${value.conditionality}${value.trigger?` — when: ${value.trigger}`:''}`;
   }
   if('bookingIndex' in value)return `Booking ${value.bookingIndex+1}${value.bookingReference?` · ${value.bookingReference}`:''}`;
-  if('date' in value || 'time' in value)return [value.date || 'Date not established',value.time || 'Time not established'].join(' · ');
+  if('date' in value || 'time' in value)return [friendlyDateText(value.date) || 'Date not established',friendlyDateText(value.time) || 'Time not established'].join(' · ');
   if('meaning' in value)return `${{SAME_AS_MEETING_POINT:'Same as booking meeting point',DIFFERENT_LOCATION:'Different location',UNKNOWN:'Unknown / not confirmed'}[value.meaning]}${value.location?`: ${semanticValue(value.location)}`:''}`;
   if('semantics' in value)return `${value.kind.replaceAll('_',' ').toLowerCase()} · ${semanticValue(value.semantics)}${value.minimumAgeYears!=null?` · minimum age: ${value.minimumAgeYears}`:''}${value.noticeMinutes!=null?` · notice: ${value.noticeMinutes} minutes`:''}`;
   if('role' in value)return `${roleLabels[value.role]} · ${modalityLabels[value.modality]} · ${value.description} · ${value.conditionality==='CONDITIONAL'?`Conditional — when: ${value.trigger}`:value.conditionality==='UNRESOLVED'?'Trigger unresolved':'Unconditional'}${value.qualification?` · Qualifications: ${value.qualification}`:''}${value.detail?` · Value: ${detailValue(value.detail)}`:''}`;
@@ -60,8 +61,8 @@ function LifecycleWarning({fact}){
   const states=[...new Set(reported)];
   return <p className="document-review-attention" role="status">
     <strong>Booking status needs clarification.</strong>{' '}
-    {states.length>0?`The document reports ${states.join(' or ')}.`:'The document does not establish a booking status.'}
-    {' '}Clarify before confirming.
+    {states.length>0?`The document says ${states.join(' or ')}, so we cannot tell if this booking is still on.`:'The document does not say whether this booking is still on.'}
+    {' '}Please clarify before confirming.
   </p>;
 }
 /** The meeting point's own name, used to describe "back at the pickup point" in words the traveller recognises. */
@@ -188,7 +189,7 @@ export default function TourBookingDetails({review,confirmationControls,currentS
         facts.lifecycle.uncertainty ||
         facts.lifecycle.alternatives?.length > 0
             ? <LifecycleWarning fact={facts.lifecycle}/>
-            : <p className="document-review-attention">
+            : currentState?.status ? null : <p className="document-review-attention">
               <strong>Booking status</strong>{': '}{' '}
               {semanticValue(facts.lifecycle.value)}
             </p>

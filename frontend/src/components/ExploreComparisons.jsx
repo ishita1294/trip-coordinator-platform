@@ -1,11 +1,13 @@
 import { useState } from 'react';
+import { formatDayTime } from '../utils/dateFormat.js';
 
 const modes = { WALK: 'Walking', DRIVE: 'Driving', TRANSIT: 'Transit' };
 const hours = { UNKNOWN: 'Unknown — verify with venue', NOT_ASSESSED_FOR_WINDOW: 'Window not verified', PUBLISHED_OPEN_AT_ARRIVAL: 'Published hours cover estimated arrival', CLOSED_AT_ARRIVAL: 'Closed at estimated arrival', CLOSED_DURING_WINDOW: 'Published hours exclude this visit', OUTSIDE_VERIFIED_COVERAGE: 'Outside verified coverage', PUBLISHED_OPEN_INTERVAL: 'Published hours cover this window' };
 const minuteNumber = seconds => Number((seconds / 60).toFixed(1));
 const duration = seconds => seconds == null ? 'Unknown' : `${minuteNumber(seconds)} min`;
 const minutes = value => value == null ? 'Unknown' : `${value} min`;
-const clock = (value, zone) => value ? new Date(value).toLocaleString(undefined, { timeZone: zone || undefined }) : 'Unknown';
+/** Shows an exact moment in the shared "Thu 12 Nov, 9:00 AM" format, in the given time zone. */
+const clock = (value, zone) => formatDayTime(value, { zone });
 const change = (value, seconds = false) => value == null ? 'Not comparable' : value === 0 ? 'No change' : `${value > 0 ? '+' : '−'}${seconds ? minuteNumber(Math.abs(value)) : Math.abs(value)} min`;
 const status = value => value ? <span className={`explore-badge ${value === 'FEASIBLE' ? 'is-feasible' : value === 'INFEASIBLE' ? 'is-infeasible' : 'is-conditional'}`}>{value === 'SUITABLE' ? 'Worth considering' : value === 'VERIFY_DETAILS' ? 'Verify details' : value === 'UNAVAILABLE' ? 'Unavailable at this departure' : value === 'FEASIBLE' ? 'Feasible' : value === 'CONDITIONAL' ? 'Conditional — verify' : 'Infeasible'}</span> : 'Not assessed';
 const reasons = values => values?.length ? <ul className="explore-comparison-reasons">{values.map(reason => <li key={reason.code}>{reason.detail}</li>)}</ul> : 'No identified uncertainty';
