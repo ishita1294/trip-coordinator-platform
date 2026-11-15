@@ -7,24 +7,24 @@ import ExploreComparisons from './ExploreComparisons';
 import ExploreRecommendationCard from './ExploreRecommendationCard';
 import LocalDateTimeInput from './LocalDateTimeInput';
 import ExploreActivityPlan from './ExploreActivityPlan';
+import { formatDay, formatDayTime, formatTime } from '../utils/dateFormat.js';
 
-// Format a recorded wall-clock boundary; the synthetic UTC suffix is display-only, never route evidence.
+/**
+ * Shows a recorded boundary (an exact moment, or a local clock value when only that is known) in the shared
+ * format. Passing `options.hour` without a month/day asks for the clock time alone, as the window list does.
+ */
 const calendarTime = (instant, local, zone, options = {}) =>
-  instant
-    ? time(instant, zone, options)
-    : local
-      ? new Date(`${local}Z`).toLocaleString(undefined, { timeZone: 'UTC', ...options })
-      : 'Unknown';
+  instant ? time(instant, zone, options) : local ? time(local, null, options) : 'Unknown';
 
-/** Formats an instant for display in the given time zone, or 'Unknown' when there is none. */
+/** Formats an instant for display in the given time zone ("Thu 12 Nov, 9:00 AM"), or 'Unknown' when there is none. */
 const time = (value, zone, options = {}) =>
-  value ? new Date(value).toLocaleString(undefined, { timeZone: zone || undefined, ...options }) : 'Unknown';
+  options.hour && !options.month && !options.day ? formatTime(value, { zone }) : formatDayTime(value, { zone });
 
 /** Builds the message for a failed request, adding the next time the request may be tried when the server gives one. */
 const problemMessage = (data, fallback) => {
   const message = data.detail || data.message || fallback;
   const retry = data.retryAt && new Date(data.retryAt);
-  return retry && !Number.isNaN(retry.getTime()) ? `${message} Next eligible time: ${retry.toLocaleString()}.` : message;
+  return retry && !Number.isNaN(retry.getTime()) ? `${message} Next eligible time: ${formatDayTime(retry.toISOString())}.` : message;
 };
 
 // Mirror interval validation for actionable feedback; the server remains authoritative.
@@ -126,6 +126,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [endpointSaving, setEndpointSaving] = useState(false);
   const [endpointFeedback, setEndpointFeedback] = useState(null);
   const [endpointChoiceStatus, setEndpointChoiceStatus] = useState('IDLE');
+  // Set after a reload when the booking already holds the answer "I do not know yet" (see rememberSavedUnknownAnswer).
+  const [savedUnknownAnswer, setSavedUnknownAnswer] = useState(null);
   const endpointPickerChoice = useRef(null);
   const endpointChoiceRequest = useRef(null);
   const savedEndpointChoice = useRef(null);
@@ -900,9 +902,17 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         : endpointConfirmed
           ? 'CONFIRMED_UNRESOLVED'
           : 'UNCONFIRMED';
+  // "I do not know yet" is a complete answer once it has been saved for this booking: there is no place to look up,
+  // so it must not block Find forever. Merely showing "unknown" because nothing was answered does not count.
+  const savedAnswer = savedEndpointChoice.current;
+  const sameBooking = answer => answer?.reservationId === endpointEvidence?.reservationId && answer?.version === endpointEvidence?.version;
+  const saidEndIsUnknown = Boolean((savedAnswer?.choice === 'UNKNOWN' && sameBooking(savedAnswer)) || sameBooking(savedUnknownAnswer));
   const endingNotReady = Boolean(
-    !openEnded && endpointEvidence?.reservationId && !endpointReady && !endpointIdentityKnown && !trustedUnderway
+    !openEnded && endpointEvidence?.reservationId && !endpointReady && !endpointIdentityKnown && !trustedUnderway && !saidEndIsUnknown
   );
+  // The option that names the real meeting place, e.g. "Same as Hotel lobby", so nobody has to guess what it refers to.
+  const meetingPlaceName = opportunity?.before?.locationName || endpointEvidence?.name;
+  const sameAsMeetingLabel = meetingPlaceName ? `Same as ${meetingPlaceName}` : 'Same as the meeting point';
   const sameMeetingEndpoint = endpointChoice === 'SAME_AS_MEETING_POINT';
   const sameMeetingPicker = Boolean(
     sameMeetingEndpoint &&
@@ -912,19 +922,19 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   );
   const endpointRequirement = endpointIdentityKnown
     ? endpointState === 'RESOLUTION_FAILED'
-      ? 'The saved activity location is still selected. Geographic verification failed; try planning again or change the map match.'
-      : 'Activity location saved with a map identity. Fresh travel evidence will be checked when you plan.'
+      ? 'We could not find the saved place on the map. Try again, or pick a different match.'
+      : 'Ending place saved. Travel times are checked when you search.'
     : sameMeetingEndpoint && endpointConfirmed && endpointState !== 'RESOLVING'
       ? endpointState === 'RESOLUTION_FAILED'
-        ? 'The booking meeting location is saved, but its map location is unresolved. Confirm a matching location before planning travel.'
-        : 'The booking meeting location is saved. A matching map location is needed before planning travel.'
+        ? 'We could not find the meeting place on the map. Pick the matching place to plan travel.'
+        : 'Pick the matching place on the map so we can work out travel time.'
       : endpointState === 'RESOLVING'
-        ? 'Verifying the activity ending location for routing…'
+        ? 'Finding where the activity ends on the map…'
         : endpointConfirmed
           ? endpointState === 'RESOLUTION_FAILED'
-            ? 'The activity ending location is saved, but its location could not be verified. Choose a matching place.'
-            : 'The activity ending location is saved. Resolve its location before planning travel.'
-          : 'Confirm where the activity ends before planning travel to your starting point.';
+            ? 'We could not find the ending place on the map. Please choose a matching place.'
+            : 'Ending place saved. Pick the matching place on the map to plan travel.'
+          : 'Tell us where the activity ends so we can plan travel to your starting point.';
   const sameOriginIdentity = Boolean(endpointIdentityKnown && selectedOriginPlaceId === endpointEvidence.placeId);
   const sameOriginCoordinates =
     endpointReady &&
@@ -943,6 +953,26 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     ...(applicableRepositioningMode ? { repositioningMode: applicableRepositioningMode } : {}),
     ...(applicableOnwardMode ? { onwardMode: applicableOnwardMode } : {}),
   };
+  /**
+   * After a page reload, finds out whether the traveller already answered "I do not know yet" for this booking.
+   * The booking keeps that answer as the word UNKNOWN (a booking never asked about has nothing saved), so a quick
+   * look at the booking is enough. A failed look is ignored: Find simply stays as it was.
+   */
+  function rememberSavedUnknownAnswer() {
+    const controller = new AbortController();
+    endpointChoiceRequest.current = controller;
+    const { reservationId, version } = endpointEvidence;
+    apiFetch(`/api/trips/${tripId}/itinerary/items`, { signal: controller.signal })
+      .then(response => (response.ok ? response.json() : []))
+      .then(items => {
+        const booking = items.find(item => item.id === opportunity.before.itineraryItemId)?.reservation;
+        const sameVersion = booking?.id === reservationId && booking.endingLocationVersion === version;
+        if (!controller.signal.aborted && sameVersion && booking.endingLocationSource === 'UNKNOWN') {
+          setSavedUnknownAnswer({ reservationId, version });
+        }
+      })
+      .catch(() => {});
+  }
   useEffect(() => {
     endpointChoiceRequest.current?.abort();
     const savedChoice = savedEndpointChoice.current;
@@ -953,8 +983,10 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           ? null
           : 'UNKNOWN'
     );
+    setSavedUnknownAnswer(null);
     if (openEnded || !endpointEvidence?.reservationId || !endpointEvidence.confirmed) {
       setEndpointChoiceStatus('IDLE');
+      if (!openEnded && endpointEvidence?.reservationId) rememberSavedUnknownAnswer();
       return;
     }
     setEndpointChoiceStatus('LOADING');
@@ -1318,7 +1350,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       }
       setOriginStatus(
         savedEndpointChoice.current?.choice === 'SAME_AS_MEETING_POINT'
-          ? 'Meeting location geographically verified.'
+          ? 'Meeting place found on the map.'
           : 'Confirmed activity endpoint verified.'
       );
     } catch (failure) {
@@ -2486,6 +2518,22 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       (!endingLocation ||
         Number(latitude) !== endingLocation.coordinates.latitude ||
         Number(longitude) !== endingLocation.coordinates.longitude));
+  /**
+   * One short sentence saying why the Find button cannot be pressed yet, or '' when it can (or when it is simply busy
+   * working). It checks the same things the button checks, most important first, so the person is never left guessing.
+   */
+  function reasonFindIsOff() {
+    if (!endpointDraft && endingNotReady) return endpointRequirement;
+    if (commitmentNotReady) return 'Confirm the next activity’s meeting point before finding places.';
+    if (!userId) return 'Choose who is exploring first.';
+    if (!openEnded && (!opportunity || !selectableWindow(opportunity))) return 'Choose a free-time window first.';
+    if (!originSelected) return 'Choose a starting place, or use your current location.';
+    if (!validRequestedStart) return requestedStartError;
+    if (needsAdjustedStart && !startTimeSupported) return 'Check travel and start time first.';
+    if (contextLoading || locating) return 'Just a moment, getting things ready…';
+    return '';
+  }
+  const whyFindIsOff = busy ? '' : reasonFindIsOff();
   const hasRecommendations = result && [...result.feasible, ...result.conditional, ...(result.openEnded || [])].length > 0;
   const contextStatus = result?.contextStatus || context?.status;
   const contextWarnings = result?.warnings || context?.warnings || [];
@@ -2835,7 +2883,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                           hour: 'numeric',
                           minute: '2-digit',
                         })}
-                        {windowCalendarDate(item) !== item.localDate ? ` · Continuation from ${item.localDate} exploration hours` : ''}
+                        {windowCalendarDate(item) !== item.localDate ? ` · Continuation from ${formatDay(item.localDate)} exploration hours` : ''}
                         {item.before ? ` · After ${shortActivity(item.before.title)}` : ''}
                         {windowCommitment(item)
                           ? `${item.before ? ' →' : ' · Before'} ${shortActivity(windowCommitment(item).title)}`
@@ -2856,7 +2904,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               )}
               {opportunity && windowCalendarDate(opportunity) !== opportunity.localDate && (
                 <p className="explore-muted">
-                  Continuation of the {opportunity.localDate} exploration period. Its original hours and planning boundaries still apply.
+                  Continuation of the {formatDay(opportunity.localDate)} exploration period. Its original hours and planning boundaries still apply.
                 </p>
               )}
               {schedule?.opportunities.some(
@@ -3121,8 +3169,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               <strong>{opportunity.before.title}</strong> · Ends{' '}
               {calendarTime(opportunity.before.end, opportunity.before.localEnd, opportunity.before.timeZone)}
             </p>
-            <p className="explore-muted">Shared booking information</p>
-            <p className="explore-muted">Current confirmed endpoint. Original document evidence is shown separately in Travel Documents.</p>
+            <p className="explore-muted">Where this activity finishes. The original booking stays in Travel Documents.</p>
             <p>
               Activity ends at:{' '}
               {endpointConfirmed
@@ -3132,11 +3179,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 : 'Not confirmed'}
             </p>
             <fieldset className="explore-endpoint-options">
-              <legend>Activity ending location</legend>
+              <legend>Where does this activity end?</legend>
               {[
-                ['UNKNOWN', 'Unknown / not confirmed'],
-                ['SAME_AS_MEETING_POINT', 'Same as booking meeting point'],
-                ['LOCATION', 'Different location'],
+                ['UNKNOWN', 'I do not know yet'],
+                ['SAME_AS_MEETING_POINT', sameAsMeetingLabel],
+                ['LOCATION', 'Somewhere else'],
               ].map(([choice, label]) => (
                 <label key={choice}>
                   <input
@@ -3176,7 +3223,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             )}
             {endpointChoiceStatus === 'LOADING' && <p role="status">Loading the saved ending-location choice…</p>}
             {!endpointDraft && endpointReady && sameMeetingEndpoint && (
-              <p className="explore-muted">Meeting location geographically verified.</p>
+              <p className="explore-muted">Meeting place found on the map.</p>
             )}
             {!endpointDraft && (endingNotReady || (endpointIdentityKnown && !endpointReady)) && <p role="status">{endpointRequirement}</p>}
             {originPurpose.current === 'ENDPOINT' &&
@@ -3373,7 +3420,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               {requestedStartInstant &&
                 localDateTime(requestedStartInstant, startZone).slice(0, 10) !==
                   localDateTime(openEnded ? new Date().toISOString() : opportunity?.earliestStart, startZone).slice(0, 10) && (
-                  <small>{localDateTime(requestedStartInstant, startZone).slice(0, 10)}</small>
+                  <small>{formatDay(requestedStartInstant, { zone: startZone })}</small>
                 )}
             </details>
             {needsAdjustedStart && !startTimeSupported && (
@@ -3760,8 +3807,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         )}
         <div className="explore-search">
           <h3>7. Find places that fit</h3>
-          {!endpointDraft && endingNotReady && <p role="status">{endpointRequirement}</p>}
-          {commitmentNotReady && <p role="status">Confirm the next activity’s meeting point before finding places.</p>}
           <button
             className="explore-primary"
             disabled={
@@ -3786,6 +3831,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 ? 'Discover places'
                 : 'Find places that fit'}
           </button>
+          {whyFindIsOff && <p className="explore-muted" role="status" data-testid="find-disabled-reason">{whyFindIsOff}</p>}
           <p className="explore-muted">
             {openEnded
               ? 'Outbound travel and opening-hours evidence; no arrival deadline.'
