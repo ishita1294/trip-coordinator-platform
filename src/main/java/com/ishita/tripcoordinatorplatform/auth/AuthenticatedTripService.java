@@ -17,8 +17,14 @@ import java.util.List;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuthenticatedTripService {
     public record CreatePersonalTrip(@NotBlank @Size(max = 255) String name,
-                                     @NotNull LocalDate startDate, @NotNull LocalDate endDate, TripType tripType) {
-        public CreatePersonalTrip(String name, LocalDate startDate, LocalDate endDate) { this(name,startDate,endDate,null); }
+                                     @NotNull LocalDate startDate, @NotNull LocalDate endDate, TripType tripType,
+                                     @Size(max = 2000) String tripNotes) {
+        /** A trip request without a trip type or notes. */
+        public CreatePersonalTrip(String name, LocalDate startDate, LocalDate endDate) { this(name,startDate,endDate,null,null); }
+        /** A trip request with a trip type but no notes. */
+        public CreatePersonalTrip(String name, LocalDate startDate, LocalDate endDate, TripType tripType) {
+            this(name, startDate, endDate, tripType, null);
+        }
         @JsonAnySetter
         public void rejectUnknownField(String field, Object value) {
             throw new IllegalArgumentException("Unsupported personal-trip field: " + field);
@@ -54,6 +60,7 @@ public class AuthenticatedTripService {
         trip.setEndDate(request.endDate());
         trip.setTripType(request.tripType() == null ? TripType.SOLO : request.tripType());
         trip.setStatus(TripStatus.PLANNING);
+        trip.setTripNotes(request.tripNotes());
         trips.save(trip);
         var owner = new TripMember();
         owner.setTrip(trip);
@@ -71,6 +78,8 @@ public class AuthenticatedTripService {
         Trip trip=trips.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Trip not found"));
         if(request.tripType()!=null && request.tripType()!=trip.getTripType())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Trip type cannot be changed through a planning update");
         trip.setName(request.name());trip.setStartDate(request.startDate());trip.setEndDate(request.endDate());
+        // Notes left out of the request stay as they are; blank notes clear them.
+        if(request.tripNotes()!=null)trip.setTripNotes(request.tripNotes());
         return trips.save(trip);
     }
     @Transactional

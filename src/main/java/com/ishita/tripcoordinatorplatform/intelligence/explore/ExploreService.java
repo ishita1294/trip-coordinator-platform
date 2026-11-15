@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.*;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 import static com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeasibility.*;
 
 /**
@@ -55,6 +57,30 @@ public class ExploreService {
         }
         this.radius = radius;
         this.locationMaxAge = locationMaxAge;
+    }
+
+    /** Where a trip's own notes are read from; left empty in unit tests that do not need it. */
+    @Autowired(required = false)
+    private TripRepository tripRepository;
+
+    /** The traveller's own notes for the trip, passed to the ranking as wishes; null when there are none. */
+    private String travellerNotes(Long tripId) {
+        if (tripRepository == null) return null;
+        return tripRepository.findById(tripId).map(t -> t.getTripNotes()).orElse(null);
+    }
+
+    /** Ranks the places; the trip's notes are passed only when it has some, so a trip without notes is ranked exactly as before. */
+    private GroundedExploreRanker.Ranking rankWithNotes(List<VisitFeasibility> places, ExploreRequest request, Long tripId) {
+        String notes = travellerNotes(tripId);
+        return notes == null ? ranker.rank(places, preference(request)) : ranker.rank(places, preference(request), notes);
+    }
+
+    /** Same as rankWithNotes, for open-ended discovery. */
+    private GroundedExploreRanker.OpenRanking rankOpenWithNotes(List<OpenEndedAssessment> places,
+            ExploreRequest request, Long tripId) {
+        String notes = travellerNotes(tripId);
+        return notes == null ? ranker.rankOpenEnded(places, preference(request))
+                : ranker.rankOpenEnded(places, preference(request), notes);
     }
 
     public CommitmentResolver.Resolution context(Long tripId, Long userId) { return context(tripId, userId, null); }
@@ -703,7 +729,7 @@ public class ExploreService {
             } else
                 break;
         }
-        var ranking = googleBudget.timed("aiRanking", () -> ranker.rank(assessed, preference(request)));
+        var ranking = googleBudget.timed("aiRanking", () -> rankWithNotes(assessed, request, tripId));
         if (ranking.status().equals("AI_UNAVAILABLE_DETERMINISTIC_ORDER"))
             warnings.add("AI ranking is unavailable; deterministic relevance/reputation/diversity order is shown.");
         if (!openEnded && resolution.next() != null && resolution.next().destination() == null)
@@ -734,7 +760,7 @@ public class ExploreService {
         if (canWiden)
             warnings.add("A wider " + request.mode().name().toLowerCase()
                     + " search is available after the shared local candidates. Wider places still require full route verification.");
-        var openRanking = openEnded ? googleBudget.timed("aiRanking", () -> ranker.rankOpenEnded(openAssessments, preference(request)))
+        var openRanking = openEnded ? googleBudget.timed("aiRanking", () -> rankOpenWithNotes(openAssessments, request, tripId))
                 : null;
         if (!googleBudget
                 .timed("scheduleRevalidation",

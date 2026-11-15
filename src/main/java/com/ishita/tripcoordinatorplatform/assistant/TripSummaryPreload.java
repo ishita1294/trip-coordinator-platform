@@ -21,6 +21,9 @@ public final class TripSummaryPreload {
             LocalDateTime start,LocalDateTime end,String timeZone,String phase,Boolean statusNotShown) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Trip(Long id,String name,LocalDate start,LocalDate end) {}
+    /** One destination the trip lists: its city name, country, arrival and departure dates and time zone (any may be missing). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Place(String city,String country,LocalDate arrival,LocalDate departure,String timeZone) {}
     /**
      * What the model is shown about one trip. tripName is the trip's own name (null if it is not in the trip list) so the
      * model can tell trips apart and name the right one. coversAllAccessibleBookings is true only when this one complete
