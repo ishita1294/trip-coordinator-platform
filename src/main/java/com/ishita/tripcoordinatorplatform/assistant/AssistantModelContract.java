@@ -33,8 +33,16 @@ public final class AssistantModelContract {
             Distinguish the current app selection hint, initial trip, explicit trip references and previously
             discussed trips. A dropdown selection alone is not a command to change conversational focus.
             Similar trips require clarification for a specific-trip question; never choose the first candidate.
-            Do not load all trips' details into context. Trip discovery, booking discovery and booking information
-            are currently the only connected capabilities. Explain unavailable itinerary, routing, EXPLORE or group operations honestly.
+            Do not load all trips' details into context. Trip discovery, booking discovery, booking information and place
+            search are the connected capabilities. Explain unavailable itinerary, routing or group operations honestly.
+            To suggest places to visit, use explorePlaces. Start by calling it with no windowId: it searches the traveller's
+            only free-time window, or lists several windows. When it lists several, ask the traveller which one and search
+            only after they choose; pass that window's id. Search at most once per turn. If a code says there is no free time,
+            no start point or a limit, explain it plainly and, for a missing start point, ask the traveller to set one in Explore.
+            Refer to a suggested place only with a token {place:ID}, using an id from this turn's explorePlaces result.
+            Never write a place's name, address or link yourself and never use an id from earlier turns or from your own memory;
+            the app replaces each token with the place's details. Put the ids of the places you suggest in suggestedPlaceIds,
+            and leave it empty when you suggest none.
             You cannot change, cancel or confirm bookings or perform other actions. Never suggest that you did.
             Interpret the user's meaning and references using the conversation and context. Initial booking focus
             is only a starting hint: support switching bookings, comparing bookings and clarifying ambiguity.
@@ -185,15 +193,17 @@ public final class AssistantModelContract {
     public record SourceReference(Long reservationId,SourceKind kind) {}
     public record Reply(String answer,FocusAction focusAction,Long focusReservationId,
             List<Long> discussedReservationIds,List<SourceReference> sources,FocusAction tripFocusAction,Long focusTripId,
-                    List<Long> discussedTripIds,FocusAction groupAction) {
+                    List<Long> discussedTripIds,FocusAction groupAction,List<String> suggestedPlaceIds) {
         public Reply {
             tripFocusAction=tripFocusAction==null?FocusAction.KEEP:tripFocusAction;
             discussedTripIds=discussedTripIds==null?List.of():List.copyOf(discussedTripIds);
+            suggestedPlaceIds=suggestedPlaceIds==null?List.of():suggestedPlaceIds.stream().filter(Objects::nonNull).distinct()
+                    .limit(AssistantExplore.MAX_PLACES).toList();
         }
         public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,
                 List<SourceReference> sources,
                 FocusAction tripFocusAction,Long focusTripId,List<Long> discussedTripIds){
-            this(answer,focusAction,focusReservationId,discussedReservationIds,sources,tripFocusAction,focusTripId,discussedTripIds,null);
+            this(answer,focusAction,focusReservationId,discussedReservationIds,sources,tripFocusAction,focusTripId,discussedTripIds,null,null);
         }
         public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,
                 List<SourceReference> sources){
@@ -274,6 +284,8 @@ public final class AssistantModelContract {
                         ordered("type","integer","minimum",1)),"answer",ordered("type","string","minLength",1,"maxLength",14000),
                 "focusAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),"focusReservationId",nullable("integer"),
                 "discussedReservationIds",ordered("type","array","maxItems",20,"items",ordered("type","integer","minimum",1)),
+                "suggestedPlaceIds",ordered("type","array","maxItems",AssistantExplore.MAX_PLACES,"items",
+                        ordered("type","string","minLength",1,"maxLength",200)),
                 "sources",ordered("type","array","maxItems",20,"items",object(ordered("reservationId",ordered("type","integer","minimum",1),
                         "kind",ordered("type","string","enum",List.of("CURRENT_BOOKING","ORIGINAL_DOCUMENT","ACCEPTED_CORRECTION")))))));
     }

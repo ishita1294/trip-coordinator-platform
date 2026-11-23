@@ -29,6 +29,7 @@ import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 public class AITravelAssistantService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AITravelAssistantService.class);
     public static final int MAX_TOOL_CALLS = 6;
+    private static final java.util.regex.Pattern PLACE_TOKEN = java.util.regex.Pattern.compile("\\{place:([^{}]*)\\}");
     private final CurrentUser current;
     private final AIConversationService conversations;
     private final AIConversationTurnService turns;
@@ -115,6 +116,9 @@ public class AITravelAssistantService {
         final Set<Long> identifiedTrips = new LinkedHashSet<>();
         final Map<Long, BookingInformation> information = new LinkedHashMap<>();
         final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
+        // Explore stays out of successfulReads: re-running it before saving would spend Google budget again.
+        final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
+        boolean exploreSearched;
         final Instant deadline = Instant.now().plusSeconds(240);
         // createdAt is persisted once; retries and recovery retain this temporal reference.
         final Instant asOf;
@@ -230,7 +234,11 @@ public class AITravelAssistantService {
                         try {
                             call = arguments(function);
                             report(AssistantProgress.Stage.CHECKING);
-                            result = executeTool(call, false);
+                            result = call instanceof ExploreSearch && exploreSearched
+                                    ? new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED, "Only one place search is allowed per turn.")
+                                    : executeTool(call, false);
+                            if (call instanceof ExploreSearch)
+                                exploreSearched |= searchRan(result);
                         } catch (BookingDaySearch.TimeZoneRequired missing) {
                             result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,
                                     "A valid IANA timezone is required for this day search. Ask the user which timezone to use; do not "
@@ -631,6 +639,14 @@ public class AITravelAssistantService {
             }
         }
 
+        private boolean searchRan(Result result) {
+            if (result instanceof ExploreOutcome outcome)
+                return outcome.status() != ExploreStatus.CHOOSE_WINDOW;
+            if (!(result instanceof Failure failure))
+                return false;
+            return failure.code() == ReadOnlyAssistantTool.Error.UNAVAILABLE || failure.code() == ReadOnlyAssistantTool.Error.CONFLICT;
+        }
+
         private void remember(ReadOnlyAssistantTool.Call call, Result result, String serialized) {
             if (result instanceof Trips t) {
                 if (t.value().status() != TripDiscoveryService.Status.INVALID_CRITERIA) {
@@ -679,6 +695,12 @@ public class AITravelAssistantService {
                 bookingTrips.put(i.value().reservationId(), i.tripId());
                 identifiedTrips.add(i.tripId());
                 successfulReads.put(call, serialized);
+            } else if (result instanceof ExploreOutcome outcome) {
+                var shown = new HashSet<String>();
+                outcome.places().forEach(place -> shown.add(place.placeId()));
+                for (var card : outcome.cards())
+                    if (shown.contains(card.placeId()))
+                        offeredPlaces.put(card.placeId(), card);
             }
         }
 
@@ -826,12 +848,13 @@ public class AITravelAssistantService {
                 }
                 if (!citations.isEmpty())
                     answer += "\n\nSources: " + String.join("; ", citations) + ".";
+                var shownPlaces = referencedPlaces(reply, answer);
                 checkAccess();
                 long persistenceStarted = System.nanoTime();
                 try {
                     var result = turns.finish(tripId, id, actor, claim.turn().requestId(), answer, context);
                     saved = true;
-                    return result;
+                    return result.withPlaces(shownPlaces);
                 } finally {
                     log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", claim.turn().requestId(),
                             elapsed(persistenceStarted), saved ? "saved" : "failed");
@@ -840,6 +863,31 @@ public class AITravelAssistantService {
                 log.info("Ask AI stage=finalization requestId={} durationMs={} outcome={}", claim.turn().requestId(), elapsed(started),
                         saved ? "saved" : "failed");
             }
+        }
+
+        // Places may only come from this turn's search, and the saved answer may name them only through tokens.
+        private List<ExploreCard> referencedPlaces(Reply reply, String answer) {
+            var ids = new LinkedHashSet<>(reply.suggestedPlaceIds());
+            var token = PLACE_TOKEN.matcher(answer);
+            while (token.find())
+                ids.add(token.group(1));
+            var cards = new ArrayList<ExploreCard>();
+            for (String placeId : ids) {
+                var card = offeredPlaces.get(placeId);
+                if (card == null)
+                    throw new TurnFailure("INVALID_PLACE_REFERENCE");
+                cards.add(card);
+            }
+            for (var card : offeredPlaces.values()) {
+                if (card.name() == null || card.name().isBlank())
+                    continue;
+                // Letter and digit lookarounds instead of \b, so a name that starts or ends with a symbol is still matched as a whole.
+                var name = java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(card.name().strip())
+                        + "(?![\\p{L}\\p{N}])", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+                if (name.matcher(answer).find())
+                    throw new TurnFailure("PLACE_NAME_IN_ANSWER");
+            }
+            return cards;
         }
 
         private WorkingSet workingSet(Reply reply, Map<Long, ResourceReference> references) {
