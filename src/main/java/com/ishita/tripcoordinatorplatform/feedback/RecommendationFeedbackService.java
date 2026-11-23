@@ -19,7 +19,6 @@ public class RecommendationFeedbackService {
         this.feedback = feedback;
     }
 
-    /** Checks and saves one piece of feedback. Saving the same place and action again updates it instead of adding a row. */
     @Transactional
     public RecommendationFeedbackView save(Long tripId, Long userId, RecommendationFeedbackRequest sent) {
         if (sent == null)
@@ -37,14 +36,12 @@ public class RecommendationFeedbackService {
         return RecommendationFeedbackView.of(feedback.save(row));
     }
 
-    /** Takes back a dismissal on this trip. Nothing happens if the place was not dismissed. */
     @Transactional
     public void undoDismissal(Long tripId, Long userId, String placeId) {
         feedback.findByUserIdAndTripIdAndPlaceIdAndAction(userId, tripId, placeId, RecommendationFeedback.Action.DISMISSED)
                 .ifPresent(feedback::delete);
     }
 
-    /** The place IDs to leave out of this trip's recommendations for this person. */
     @Transactional(readOnly = true)
     public List<String> placesToHide(Long tripId, Long userId) {
         return feedback.placesToHide(userId, tripId);

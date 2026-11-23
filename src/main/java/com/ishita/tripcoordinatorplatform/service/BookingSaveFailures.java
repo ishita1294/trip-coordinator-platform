@@ -16,7 +16,6 @@ final class BookingSaveFailures {
 
     private BookingSaveFailures() {}
 
-    /** Describes why saving one booking was refused; nothing has been saved because the whole confirmation is rolled back. */
     static TourCorrectionException explain(ResponseStatusException refusal, String bookingName, String confirmationNumber) {
         var name = bookingName == null || bookingName.isBlank() ? "This booking" : bookingName;
         var reason = refusal.getReason() == null ? "" : refusal.getReason();
@@ -35,14 +34,12 @@ final class BookingSaveFailures {
         };
     }
 
-    /** The sentence for a confirmation number that is already saved on the trip. */
     static String numberUsed(String confirmationNumber) {
         return confirmationNumber == null || confirmationNumber.isBlank()
                 ? "A booking with this confirmation number is already saved on this trip."
                 : "A booking with confirmation number " + confirmationNumber + " is already saved on this trip.";
     }
 
-    /** The catch-all sentence, used when the real cause is not one we can explain; the cause is written to the server log. */
     static TourCorrectionException notSaved() {
         return new TourCorrectionException(HttpStatus.INTERNAL_SERVER_ERROR, NOT_SAVED,
                 "We couldn't save these bookings. Nothing was changed. Please try again, and contact support if it keeps happening.");

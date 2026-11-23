@@ -56,7 +56,6 @@ public class TravellerPreferencesController {
         return preferences.effective(tripId, memberId(tripId));
     }
 
-    /** The signed-in person's id, after checking they belong to the trip. */
     private Long memberId(Long tripId) {
         Long userId = current.require().getId();
         access.requireMembership(tripId, userId);

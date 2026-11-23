@@ -48,10 +48,6 @@ public class ConflictResolutionService {
     }
 
 
-    /**
-     * Builds the verified conflict data that will later be provided
-     * to the AI resolver.
-     */
     public ConflictResolutionContext buildContext(Long conflictId) {
 
         ItineraryConflict conflict = conflictRepository.findById(conflictId)
@@ -72,10 +68,6 @@ public class ConflictResolutionService {
     }
 
 
-    /**
-     * Converts a database itinerary item into only the information
-     * needed by the AI resolver.
-     */
     private ConflictResolutionItemContext toItemContext(ItineraryItem item) {
 
         ConflictResolutionItemContext itemContext = new ConflictResolutionItemContext();
@@ -89,9 +81,6 @@ public class ConflictResolutionService {
         return itemContext;
     }
 
-    /**
-     * Builds the complete AI prompt for a stored itinerary conflict.
-     */
     public String buildPrompt(Long conflictId) {
 
         ConflictResolutionContext context = buildContext(conflictId);
@@ -100,9 +89,6 @@ public class ConflictResolutionService {
     }
 
 
-    /**
-     * Converts the AI's JSON response into a structured Java response.
-     */
     public ConflictResolutionResponse parseResponse(String responseJson) {
         try {
             return objectMapper.readValue(
@@ -117,10 +103,6 @@ public class ConflictResolutionService {
         }
     }
 
-    /**
-     * Validates that AI suggestions only modify items
-     * involved in the specified conflict.
-     */
     public void validateResponse(
             Long tripId,
             Long conflictId,
@@ -231,7 +213,9 @@ public class ConflictResolutionService {
             }
         }
         response.setOptions(valid);
-        if (valid.isEmpty()) response.setExplanation("No verified schedule move is available. Fixed items cannot move; time-constrained items need verified rescheduling bounds, and flexible moves must stay within trip dates without another participant conflict.");
+        if (valid.isEmpty()) response.setExplanation("No verified schedule move is available. Fixed items cannot move; time-constrained " +
+                "items need verified rescheduling bounds, and flexible moves must stay within trip dates without another participant " +
+                "conflict.");
         return response;
     }
 

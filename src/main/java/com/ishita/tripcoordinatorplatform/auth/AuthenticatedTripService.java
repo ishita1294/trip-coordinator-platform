@@ -12,16 +12,13 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.util.List;
 
-/** Lists and manages trips for the signed-in user. Creating a trip also creates its owner membership and itinerary in one transaction. */
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AuthenticatedTripService {
     public record CreatePersonalTrip(@NotBlank @Size(max = 255) String name,
                                      @NotNull LocalDate startDate, @NotNull LocalDate endDate, TripType tripType,
                                      @Size(max = 2000) String tripNotes) {
-        /** A trip request without a trip type or notes. */
         public CreatePersonalTrip(String name, LocalDate startDate, LocalDate endDate) { this(name,startDate,endDate,null,null); }
-        /** A trip request with a trip type but no notes. */
         public CreatePersonalTrip(String name, LocalDate startDate, LocalDate endDate, TripType tripType) {
             this(name, startDate, endDate, tripType, null);
         }
@@ -74,9 +71,11 @@ public class AuthenticatedTripService {
     }
 
     public Trip updatePlanningFields(Long id, CreatePersonalTrip request) {
-        if(request.endDate().isBefore(request.startDate()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"End date cannot precede start date");
+        if(request.endDate().isBefore(request.startDate()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "End date cannot precede start date");
         Trip trip=trips.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Trip not found"));
-        if(request.tripType()!=null && request.tripType()!=trip.getTripType())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Trip type cannot be changed through a planning update");
+        if(request.tripType()!=null && request.tripType()!=trip.getTripType())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Trip type cannot be changed through a planning update");
         trip.setName(request.name());trip.setStartDate(request.startDate());trip.setEndDate(request.endDate());
         // Notes left out of the request stay as they are; blank notes clear them.
         if(request.tripNotes()!=null)trip.setTripNotes(request.tripNotes());

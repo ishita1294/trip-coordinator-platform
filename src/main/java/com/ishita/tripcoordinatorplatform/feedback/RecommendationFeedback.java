@@ -10,7 +10,6 @@ import java.time.Instant;
 @Entity
 @Table(name = "recommendation_feedback")
 public class RecommendationFeedback {
-    /** What the traveller did. */
     public enum Action { ADDED, DISMISSED }
 
     /** Why a place was dismissed. ALREADY_BEEN also hides the place on the traveller's other trips. */
@@ -56,7 +55,6 @@ public class RecommendationFeedback {
     public Reason getReason() { return reason; }
     public Instant getCreatedAt() { return createdAt; }
 
-    /** Records the latest interest and reason for this action, and when it happened. */
     public void update(String interest, Reason reason) {
         this.interest = interest;
         this.reason = reason;

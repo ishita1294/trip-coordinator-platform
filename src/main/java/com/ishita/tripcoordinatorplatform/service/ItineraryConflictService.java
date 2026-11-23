@@ -109,10 +109,6 @@ public class ItineraryConflictService {
 
     }
 
-    /**
-     * Rechecks conflicts involving an itinerary item after the item's schedule changes.
-     * Existing conflicts that no longer overlap are marked RESOLVED.
-     */
     @Transactional
     public void reconcileConflictsForItem(Long tripId, Long itemId) {
 
@@ -160,10 +156,7 @@ public class ItineraryConflictService {
 
 
             for (ItineraryItem conflictingItem : conflictingItems) {
-                // Check whether this same participant already has a stored conflict
-                // between the updated item and the conflicting item.
 
-                // Look for an existing conflict for the same participant and item pair.
 // The item order may be reversed in the stored conflict.
                 Optional<ItineraryConflict> existingConflict = conflicts.stream()
                         .filter(conflict ->
@@ -189,8 +182,6 @@ public class ItineraryConflictService {
                         conflictRepository.save(conflict);
                     }
                 } else {
-                    // No conflict has ever been stored for this participant and item pair,
-                    // so persist a new OPEN conflict.
                     createMemberOverlapConflicts(
                             currentItem,
                             participant.getTripMember(),
@@ -221,11 +212,6 @@ public class ItineraryConflictService {
         return response;
     }
 
-    /**
-     * Checks whether moving an itinerary item to the proposed time
-     * would create a participant overlap with another itinerary item.
-     * The proposed time is only evaluated and is not saved.
-     */
     public boolean wouldCreateParticipantConflict(
             Long tripId,
             Long itineraryItemId,
@@ -286,7 +272,6 @@ public class ItineraryConflictService {
             LocalDateTime secondStart,
             LocalDateTime secondEnd
     ) {
-        // Keep the existing interval behavior when both ends are known.
         if (firstEnd != null && secondEnd != null) {
             return firstStart.isBefore(secondEnd) && firstEnd.isAfter(secondStart);
         }

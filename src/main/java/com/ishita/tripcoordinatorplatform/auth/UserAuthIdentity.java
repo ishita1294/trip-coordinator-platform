@@ -2,7 +2,6 @@ package com.ishita.tripcoordinatorplatform.auth;
 import com.ishita.tripcoordinatorplatform.model.User;
 import jakarta.persistence.*;
 import java.time.Instant;
-/** Stores the permanent link between an external identity and a local application user. */
 @Entity
 @Table(name="user_auth_identities",uniqueConstraints=@UniqueConstraint(name="uq_user_auth_identity",columnNames={"issuer","subject"}))
 public class UserAuthIdentity {
@@ -12,6 +11,7 @@ public class UserAuthIdentity {
  @ManyToOne(optional=false) @JoinColumn(name="user_id",nullable=false,updatable=false) private User user;
  @Column(nullable=false,updatable=false) private Instant linkedAt;
  protected UserAuthIdentity() {}
- public UserAuthIdentity(String issuer,String subject,User user){this.issuer=issuer;this.subject=subject;this.user=user;this.linkedAt=Instant.now();}
+ public UserAuthIdentity(String issuer,String subject,User user){this.issuer=issuer;this.subject=subject;this.user=user;
+ this.linkedAt=Instant.now();}
  public User getUser(){return user;}
 }

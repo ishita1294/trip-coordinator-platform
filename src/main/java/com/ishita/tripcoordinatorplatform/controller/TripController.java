@@ -9,7 +9,8 @@ import java.util.List;
 
 /** Manages trips for the signed-in user. Trip ownership comes from authentication, never a caller-supplied user ID. */
 @RestController
-@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
+        type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 public class TripController {
     private final AuthenticatedTripService trips;
     private final CurrentUser current;
@@ -25,7 +26,6 @@ public class TripController {
                           @RequestParam(required=false) Long userId) {
         if (userId != null) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Owner userId is not accepted; ownership comes from authentication");
-        // Resolve or create the local user before starting the trip-creation transaction.
         return trips.createForCurrent(request, current.require().getId());
     }
     @GetMapping("/trips")

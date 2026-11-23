@@ -2,9 +2,6 @@ package com.ishita.tripcoordinatorplatform.ai;
 
 import java.util.List;
 
-/**
- * Represents the AI resolver response for one itinerary conflict.
- */
 public class ConflictResolutionResponse {
 
     private List<ConflictResolutionOption> options;

@@ -23,7 +23,6 @@ public class TripHealthController {
         this.homeBase = homeBase;
     }
 
-    /** Where Explore can start from on this day when nothing is booked: that night's hotel, else the trip destination. */
     @GetMapping("/trips/{tripId}/home-base")
     public HomeBaseService.HomeBase homeBase(@PathVariable Long tripId,
             @org.springframework.web.bind.annotation.RequestParam @org.springframework.format.annotation.DateTimeFormat(
@@ -31,7 +30,6 @@ public class TripHealthController {
         return authorization.read(tripId, () -> homeBase.forDay(tripId, date));
     }
 
-    /** The problems found in this trip, each with a plain message and what to do about it. */
     @GetMapping("/trips/{tripId}/health")
     public TripHealthService.Report tripHealth(@PathVariable Long tripId) {
         return authorization.read(tripId, () -> health.report(tripId));

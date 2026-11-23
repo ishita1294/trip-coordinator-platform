@@ -28,7 +28,6 @@ public class DestinationController {
         this.suggestions = suggestions;
     }
 
-    /** Destinations the trip's confirmed bookings point to but the trip does not list yet; nothing is saved. */
     @GetMapping("/trips/{tripId}/destinations/suggestions")
     public List<DestinationSuggestions.Suggestion> suggestDestinations(@PathVariable Long tripId) {
         return authorization.read(tripId, () -> suggestions.suggest(tripId));

@@ -30,7 +30,6 @@ public class HomeBaseService {
         this.destinations = destinations;
     }
 
-    /** The starting point for this day of the trip; the caller has already checked trip access. */
     @Transactional(readOnly = true)
     public HomeBase forDay(Long tripId, LocalDate day) {
         var hotel = NightlyHomeBase.hotelForNight(day, reservations.findByTrip_Id(tripId));
@@ -43,7 +42,6 @@ public class HomeBaseService {
         return destinationOn(destinations.findByTrip_Id(tripId), day);
     }
 
-    /** The destination whose arrival-to-departure dates include the day, or NONE. */
     private HomeBase destinationOn(List<Destination> all, LocalDate day) {
         for (var destination : all) {
             var leaves = destination.getDepartureDate() == null ? destination.getArrivalDate() : destination.getDepartureDate();

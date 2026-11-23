@@ -31,7 +31,8 @@ public class ItineraryItemController {
         return authorization.write(tripId, () -> {
             authorization.activity(tripId, request.getActivityId());
             authorization.reservation(tripId, request.getReservationId());
-            if (request.getParticipantIds() != null) for (Long memberId : request.getParticipantIds()) authorization.member(tripId, memberId);
+            if (request.getParticipantIds() != null) for (Long memberId : request.getParticipantIds()) authorization.member(tripId,
+                    memberId);
             return itineraryItemService.createItineraryItem(tripId,request);
         });
     }

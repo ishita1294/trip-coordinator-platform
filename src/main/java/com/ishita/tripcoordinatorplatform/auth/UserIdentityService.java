@@ -12,7 +12,10 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Maps a verified JWT identity to a local user, creating the user when needed. Existing users are never linked automatically by matching email addresses. */
+/**
+ * Maps a verified JWT identity to a local user, creating the user when needed. Existing users are never linked automatically by matching
+ * email addresses.
+ */
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class UserIdentityService {

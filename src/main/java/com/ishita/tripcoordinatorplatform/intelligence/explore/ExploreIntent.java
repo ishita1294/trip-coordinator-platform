@@ -1,6 +1,5 @@
 package com.ishita.tripcoordinatorplatform.intelligence.explore;
 
-/** Optional intent within a broad preference; new preferences can add their own values later. */
 public enum ExploreIntent {
     MALLS(ExplorePreference.SHOPPING),
     LOCAL_MARKETS(ExplorePreference.SHOPPING),

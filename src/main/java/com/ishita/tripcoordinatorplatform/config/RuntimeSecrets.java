@@ -8,7 +8,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 
-/** Loads runtime secrets into memory before application clients are created. */
 public final class RuntimeSecrets {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RuntimeSecrets.class);
     private final SecretsManagerClient client;
@@ -38,7 +37,8 @@ public final class RuntimeSecrets {
         } catch (RuntimeException failure) {
             LOG.warn("Runtime secrets stage=client-init status=failed elapsedMs={}",
                     (System.nanoTime() - clientStarted) / 1_000_000);
-            throw new IllegalStateException("Runtime Secrets Manager client could not be initialized; verify region and credential configuration");
+            throw new IllegalStateException("Runtime Secrets Manager client could not be initialized; verify region and credential " +
+                    "configuration");
         }
         try (client) {
             var loader = new RuntimeSecrets(client);
@@ -64,7 +64,8 @@ public final class RuntimeSecrets {
             try {
                 json = client.getSecretValue(GetSecretValueRequest.builder().secretId(arn).build()).secretString();
             } catch (RuntimeException failure) {
-                throw new IllegalStateException("Failed to read " + label + " runtime secret; verify credentials, expiration, secret identifier and permissions");
+                throw new IllegalStateException("Failed to read " + label
+                        + " runtime secret; verify credentials, expiration, secret identifier and permissions");
             }
             try {
                 if (json != null) {

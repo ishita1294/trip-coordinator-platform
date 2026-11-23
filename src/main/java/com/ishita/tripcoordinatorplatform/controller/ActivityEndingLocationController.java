@@ -40,13 +40,8 @@ public class ActivityEndingLocationController {
         this.budget = budget;
     }
 
-    /** The ending place looked up by its place ID, together with the ending-location version it was looked up for. */
     public record Resolved(long version, com.ishita.tripcoordinatorplatform.intelligence.places.PlaceDestination place) {}
 
-    /**
-     * Looks up the activity's saved ending place by its place ID and returns it; refuses a stale version or a booking with no saved place
-     * ID.
-     */
     @GetMapping("/trips/{tripId}/reservations/{reservationId}/ending-location")
     public Resolved resolve(@PathVariable Long tripId, @PathVariable Long reservationId, @RequestParam long version) {
         Long actor = current.require().getId();
@@ -69,10 +64,6 @@ public class ActivityEndingLocationController {
         }
     }
 
-    /**
-     * Saves the user's chosen ending location for an activity. A place ID is verified first; the booking is then locked and rechecked, and
-     * an amendment is stored when the facts changed.
-     */
     @PutMapping("/trips/{tripId}/reservations/{reservationId}/ending-location")
     public Reservation update(@PathVariable Long tripId, @PathVariable Long reservationId,
             @jakarta.validation.Valid @RequestBody ActivityEndingLocationRequest request) {
@@ -173,13 +164,11 @@ public class ActivityEndingLocationController {
         });
     }
 
-    /** Turns a rejected request into a 400 response with the reason. */
     @ExceptionHandler(IllegalArgumentException.class)
     public org.springframework.http.ResponseEntity<java.util.Map<String, String>> invalid(IllegalArgumentException failure) {
         return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of("detail", failure.getMessage()));
     }
 
-    /** Works out the booking's current ending choice (unknown, same as meeting point or a location) from where it came from. */
     private static String choice(Reservation booking) {
         return "USER_CONFIRMED_SAME_AS_MEETING".equals(booking.getEndingLocationSource()) ? "SAME_AS_MEETING_POINT"
                 : booking.getEndingLocationSource() == null || "UNKNOWN".equals(booking.getEndingLocationSource()) ? "UNKNOWN" : "LOCATION";
@@ -206,12 +195,10 @@ public class ActivityEndingLocationController {
                 && java.util.Objects.equals(old.getAddress(), request.location().getAddress());
     }
 
-    /** Describes the booking's current ending as JSON, for the amendment history. */
     private static String snapshot(Reservation booking) {
         return snapshot(booking, choice(booking), booking.getEndingLocation(), booking.getEndingPlaceId());
     }
 
-    /** Describes the given ending choice, place and location as JSON, for the amendment history. */
     private static String snapshot(Reservation booking, String choice, com.ishita.tripcoordinatorplatform.model.Location location,
             String placeId) {
         var json = new tools.jackson.databind.json.JsonMapper().createObjectNode();

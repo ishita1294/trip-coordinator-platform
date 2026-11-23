@@ -114,7 +114,8 @@ public class ReservationService {
         }
 
         if(existingReservation.getConfirmedExtraction()!=null)
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Document-linked booking facts require the correction/amendment workflow; generic updates are not permitted.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Document-linked booking facts require the correction/amendment workflow; generic updates are not permitted.");
         existingReservation.setType(updatedReservation.getType());
         existingReservation.setName(updatedReservation.getName());
         existingReservation.setStartDateTime(updatedReservation.getStartDateTime());

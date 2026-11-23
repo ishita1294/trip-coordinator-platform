@@ -7,13 +7,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.Set;
 
-/** Checks whether a user belongs to a trip and has the required role. The acting user ID must come from CurrentUser, not a requested participant ID. */
+/**
+ * Checks whether a user belongs to a trip and has the required role. The acting user ID must come from CurrentUser, not a requested
+ * participant ID.
+ */
 @Service
 public class TripAccessService {
     private final TripMemberRepository members;
     public TripAccessService(TripMemberRepository members) { this.members = members; }
 
-    /** Checks trip membership without loading the trip, user or their related records. */
     public void requireMembership(Long tripId, Long actorId) {
         if (!members.existsByTrip_IdAndUser_Id(tripId, actorId))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found");

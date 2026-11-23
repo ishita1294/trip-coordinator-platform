@@ -36,7 +36,6 @@ public class SavedTripPreferences {
 
     public TravellerPreferences getPreferences() { return preferences; }
 
-    /** Swaps in the new choices and notes when. */
     public void replace(TravellerPreferences preferences) {
         this.preferences = preferences;
         this.updatedAt = Instant.now();

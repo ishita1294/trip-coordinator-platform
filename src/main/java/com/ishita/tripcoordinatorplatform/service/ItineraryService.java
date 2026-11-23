@@ -51,7 +51,7 @@ public class ItineraryService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Itinerary not found for this trip"));
     }
 
-    /** Repair a legacy trip only inside the authorized write transaction. The trip lock serializes concurrent confirmations. */
+    /** Repair an older trip only inside the authorized write transaction. The trip lock serializes concurrent confirmations. */
     @Transactional
     public Itinerary ensureItinerary(Long tripId) {
         Trip trip = tripRepository.lockForMembershipChange(tripId)

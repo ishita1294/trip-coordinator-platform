@@ -2,17 +2,9 @@ package com.ishita.tripcoordinatorplatform.ai;
 
 import org.springframework.stereotype.Component;
 
-/**
- * Builds the prompt sent to the AI using verified conflict data
- * from the application.
- */
 @Component
 public class ConflictResolutionPromptBuilder {
 
-    /**
-     * Converts conflict context into instructions and data
-     * that the AI can use to suggest resolution options.
-     */
     public String buildPrompt(ConflictResolutionContext context) {
 
         StringBuilder prompt = new StringBuilder();
@@ -65,9 +57,6 @@ public class ConflictResolutionPromptBuilder {
         return prompt.toString();
     }
 
-    /**
-     * Adds one itinerary item's verified information to the prompt.
-     */
     private void appendItem(
             StringBuilder prompt,
             String label,

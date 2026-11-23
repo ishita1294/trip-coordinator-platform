@@ -16,7 +16,6 @@ public final class NightlyHomeBase {
 
     private NightlyHomeBase() {}
 
-    /** Returns the hotel booked for the night that starts on this date, if there is one. */
     public static Optional<Reservation> hotelForNight(LocalDate night, List<Reservation> reservations) {
         for (var reservation : reservations)
             if (reservation.getType() == ReservationType.HOTEL && coversNight(reservation, night))
@@ -24,7 +23,6 @@ public final class NightlyHomeBase {
         return Optional.empty();
     }
 
-    /** Lists every night of the trip (the last day has no night) that has no hotel booked. */
     public static List<LocalDate> nightsWithoutAHotel(LocalDate tripStart, LocalDate tripEnd, List<Reservation> reservations) {
         var missing = new ArrayList<LocalDate>();
         for (var night = tripStart; night.isBefore(tripEnd); night = night.plusDays(1))
@@ -33,7 +31,6 @@ public final class NightlyHomeBase {
         return missing;
     }
 
-    /** True when the hotel's stay includes the night that starts on this date. */
     private static boolean coversNight(Reservation hotel, LocalDate night) {
         var checkIn = hotel.getStartDateTime().toLocalDate();
         var checkOut = hotel.getEndDateTime() == null ? checkIn.plusDays(1) : hotel.getEndDateTime().toLocalDate();

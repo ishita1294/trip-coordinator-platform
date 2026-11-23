@@ -17,7 +17,8 @@ public class TripDiscoveryService {
     }
     public enum Status { UNIQUE, AMBIGUOUS, NO_MATCH, INVALID_CRITERIA }
     public record Candidate(Long tripId,String name,LocalDate startDate,LocalDate endDate,TripType type,TripStatus status) {}
-    public record Result(Status status,List<Candidate> candidates,long totalMatches,int page,int pageSize,long totalPages,boolean hasMore) {}
+    public record Result(Status status,List<Candidate> candidates,long totalMatches,int page,int pageSize,long totalPages,
+            boolean hasMore) {}
     private final TripRepository trips;
     public TripDiscoveryService(TripRepository trips){this.trips=trips;}
     @Transactional(readOnly=true)
@@ -30,13 +31,16 @@ public class TripDiscoveryService {
         var from=c.date()!=null?c.date():c.fromDate();var to=c.date()!=null?c.date():c.toDate();
         var matches=trips.findForMember(actor).stream()
                 .filter(t->c.tripId()==null || c.tripId().equals(t.getId()))
-                .filter(t->c.name()==null || c.name().isBlank() || t.getName().toLowerCase(Locale.ROOT).contains(c.name().strip().toLowerCase(Locale.ROOT)))
+                .filter(t->c.name()==null || c.name().isBlank()
+                        || t.getName().toLowerCase(Locale.ROOT).contains(c.name().strip().toLowerCase(Locale.ROOT)))
                 .filter(t->from==null || t.getEndDate()!=null && !t.getEndDate().isBefore(from))
                 .filter(t->to==null || t.getStartDate()!=null && !t.getStartDate().isAfter(to))
                 .sorted(Comparator.comparing(Trip::getId)).toList();
         long offset=(long)c.page()*c.pageSize();
-        var candidates=matches.stream().skip(offset).limit(c.pageSize()).map(t->new Candidate(t.getId(),t.getName(),t.getStartDate(),t.getEndDate(),t.getTripType(),t.getStatus())).toList();
+        var candidates=matches.stream().skip(offset).limit(c.pageSize()).map(t->new Candidate(t.getId(),t.getName(),t.getStartDate(),
+                t.getEndDate(),t.getTripType(),t.getStatus())).toList();
         var status=matches.isEmpty()?Status.NO_MATCH:matches.size()==1?Status.UNIQUE:Status.AMBIGUOUS;
-        return new Result(status,candidates,matches.size(),c.page(),c.pageSize(),(matches.size()+(long)c.pageSize()-1)/c.pageSize(),offset+candidates.size()<matches.size());
+        return new Result(status,candidates,matches.size(),c.page(),c.pageSize(),(matches.size()+(long)c.pageSize()-1)/c.pageSize(),
+                offset+candidates.size()<matches.size());
     }
 }

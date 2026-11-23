@@ -23,7 +23,6 @@ import java.util.Set;
  */
 public final class TripHealthChecks {
 
-    /** One problem found: which check found it, what is wrong in plain words, and what the traveller can do about it. */
     public record Issue(String check, String message, String action, Long bookingId, Long documentId) {}
 
     private static final Set<ReservationType> NEED_AN_ADDRESS =
@@ -36,7 +35,6 @@ public final class TripHealthChecks {
 
     private TripHealthChecks() {}
 
-    /** Runs every check and returns all the problems found, in a fixed order. */
     public static List<Issue> all(Trip trip, List<Reservation> allBookings, List<TravelDocument> documents) {
         var bookings = allBookings.stream().filter(b -> b.getStatus() != ReservationStatus.CANCELLED).toList();
         var issues = new ArrayList<Issue>();
@@ -48,7 +46,6 @@ public final class TripHealthChecks {
         return issues;
     }
 
-    /** Bookings that start before the trip begins or after it ends. */
     static List<Issue> bookingsOutsideTripDates(Trip trip, List<Reservation> bookings) {
         var issues = new ArrayList<Issue>();
         if (trip.getStartDate() == null || trip.getEndDate() == null)
@@ -75,7 +72,6 @@ public final class TripHealthChecks {
         return issues;
     }
 
-    /** Nights of the trip that have no hotel booked. */
     static List<Issue> nightsWithoutAHotel(Trip trip, List<Reservation> bookings) {
         var issues = new ArrayList<Issue>();
         if (trip.getStartDate() == null || trip.getEndDate() == null)
@@ -87,7 +83,6 @@ public final class TripHealthChecks {
         return issues;
     }
 
-    /** Hotels, restaurants and activities that have no address or meeting point saved. */
     static List<Issue> bookingsWithoutAnAddress(List<Reservation> bookings) {
         var issues = new ArrayList<Issue>();
         for (var booking : bookings)
@@ -98,7 +93,6 @@ public final class TripHealthChecks {
         return issues;
     }
 
-    /** Uploaded documents whose readings have not been confirmed into bookings yet. */
     static List<Issue> documentsNotConfirmedYet(List<TravelDocument> documents) {
         var issues = new ArrayList<Issue>();
         for (var document : documents)
@@ -109,7 +103,6 @@ public final class TripHealthChecks {
         return issues;
     }
 
-    /** True when the place has an address, a name or coordinates. */
     private static boolean hasAPlace(Location place) {
         if (place == null)
             return false;
@@ -152,7 +145,6 @@ public final class TripHealthChecks {
         return Math.round(km / FASTEST_FLIGHT_KM_PER_HOUR * 60) + AIRPORT_MINUTES;
     }
 
-    /** Turns a local time and its time zone into a real moment; null if the zone is unknown or the local time is skipped or repeated. */
     private static Instant momentOf(LocalDateTime local, String timeZone) {
         if (timeZone == null)
             return null;
@@ -162,7 +154,6 @@ public final class TripHealthChecks {
         return local.atZone(zone).toInstant();
     }
 
-    /** Where the booking finishes: its saved ending place if it has one, otherwise its main place. */
     private static Location whereItEnds(Reservation booking) {
         var ending = booking.getEndingLocation();
         return hasCoordinates(ending) ? ending : booking.getStructuredLocation();
@@ -176,7 +167,6 @@ public final class TripHealthChecks {
         return place != null && place.getLatitude() != null && place.getLongitude() != null;
     }
 
-    /** Straight-line distance between two places in kilometres (haversine formula). */
     private static double kilometres(Location a, Location b) {
         double lat1 = Math.toRadians(a.getLatitude().doubleValue()), lat2 = Math.toRadians(b.getLatitude().doubleValue());
         double dLat = lat2 - lat1, dLon = Math.toRadians(b.getLongitude().doubleValue() - a.getLongitude().doubleValue());

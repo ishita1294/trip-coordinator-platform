@@ -5,7 +5,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
-/** Finds a traveller's feedback on recommended places. */
 public interface RecommendationFeedbackRepository extends JpaRepository<RecommendationFeedback, Long> {
     Optional<RecommendationFeedback> findByUserIdAndTripIdAndPlaceIdAndAction(
             Long userId, Long tripId, String placeId, RecommendationFeedback.Action action);

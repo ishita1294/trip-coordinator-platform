@@ -101,7 +101,6 @@ public class Trip {
         return tripNotes;
     }
 
-    /** Saves the traveller's notes; blank text is stored as "no notes". */
     public void setTripNotes(String tripNotes) {
         this.tripNotes = tripNotes == null || tripNotes.isBlank() ? null : tripNotes.strip();
     }

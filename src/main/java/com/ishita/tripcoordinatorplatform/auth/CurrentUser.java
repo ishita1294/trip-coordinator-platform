@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.*;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Provides the local application user for the verified JWT identity. Resolves the identity once per HTTP request. */
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class CurrentUser {

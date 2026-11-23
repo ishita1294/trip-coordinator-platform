@@ -13,7 +13,10 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Map;
 
-/** Retrieves a verified Cognito profile when a local user needs to be created. The profile must match the signed-in identity and have a verified email address. */
+/**
+ * Retrieves a verified Cognito profile when a local user needs to be created. The profile must match the signed-in identity and have a
+ * verified email address.
+ */
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class CognitoIdentityProfiles implements IdentityProfiles {
@@ -25,7 +28,6 @@ public class CognitoIdentityProfiles implements IdentityProfiles {
         this(endpoint, client());
     }
 
-    // Tests supply a mock HTTP client; runtime authentication still uses Cognito.
     CognitoIdentityProfiles(String endpoint, RestClient client) {
         SecurityConfig.requireHttps(endpoint);
         this.endpoint = endpoint;
