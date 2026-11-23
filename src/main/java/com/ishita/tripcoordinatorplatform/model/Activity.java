@@ -103,4 +103,15 @@ public class Activity {
     public void setStatus(ActivityStatus status) {
         this.status = status;
     }
+
+    /** The Google place this activity came from (the ID only), or null for an activity typed in by hand. */
+    @Column(name = "google_place_id")
+    private String googlePlaceId;
+
+    public String getGooglePlaceId() {
+        return googlePlaceId;
+    }
+    public void setGooglePlaceId(String googlePlaceId) {
+        this.googlePlaceId = googlePlaceId;
+    }
 }
