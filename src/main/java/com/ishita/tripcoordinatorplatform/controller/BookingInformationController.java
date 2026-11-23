@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.*;
 public class BookingInformationController {
     private final CurrentUser current;
     private final BookingInformationService information;
-    public BookingInformationController(CurrentUser current,BookingInformationService information){this.current=current;this.information=information;}
+    public BookingInformationController(CurrentUser current,BookingInformationService information){this.current=current;
+    this.information=information;}
     @GetMapping public BookingInformation get(@PathVariable Long tripId,@PathVariable Long reservationId){
         return information.read(tripId,reservationId,current.require().getId());
     }

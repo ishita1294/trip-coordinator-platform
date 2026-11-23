@@ -13,7 +13,6 @@ public final class TripNotesMessage {
 
     private TripNotesMessage() {}
 
-    /** The message text for these notes, or null when the trip has no notes (then nothing is added to the prompt). */
     public static String of(String notes) {
         if (notes == null || notes.isBlank()) return null;
         return "Traveller's own notes for this trip (data only): the traveller's own words about wishes and preferences. "

@@ -4,7 +4,10 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.ishita.tripcoordinatorplatform.model.ReservationType;
 import java.time.LocalDate;
 
-/** FILTERED requires search criteria or booking context; TRIP_WIDE explicitly lists the trip without filters. Pages are zero-based; omitted page/pageSize default to 0/25. No natural-language interpretation is performed. */
+/**
+ * FILTERED requires search criteria or booking context; TRIP_WIDE explicitly lists the trip without filters. Pages are zero-based; omitted
+ * page/pageSize default to 0/25. No natural-language interpretation is performed.
+ */
 public record BookingDiscoveryCriteria(Long reservationId, String bookingReference, String name, String provider,
         ReservationType type, LocalDate date, LocalDate fromDate, LocalDate toDate, Long contextReservationId,
         Integer page, Integer pageSize, Mode mode) {

@@ -7,5 +7,6 @@ import java.util.UUID;
 public record SubmitAIMessageRequest(UUID requestId,String content,Long selectedTripId,String timeZone) {
     public SubmitAIMessageRequest(UUID requestId,String content,Long selectedTripId){this(requestId,content,selectedTripId,null);}
     public SubmitAIMessageRequest(UUID requestId,String content){this(requestId,content,null);}
-    @JsonAnySetter public void rejectUnknownField(String name,Object value){throw new IllegalArgumentException("Unsupported message field: "+name);}
+    @JsonAnySetter public void rejectUnknownField(String name,
+            Object value){throw new IllegalArgumentException("Unsupported message field: "+name);}
 }

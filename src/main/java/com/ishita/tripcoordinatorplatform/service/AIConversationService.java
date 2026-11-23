@@ -24,7 +24,9 @@ import static com.ishita.tripcoordinatorplatform.response.AIConversationResponse
 @Service
 public class AIConversationService {
     public static final int MAX_MESSAGE_LENGTH=16_000;
-    private static final Pattern CREDENTIAL=Pattern.compile("(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+|\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b|\\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i:Bearer\\s+[A-Za-z0-9._~+/-]{16,}=*)");
+    private static final Pattern CREDENTIAL=Pattern.compile(
+            "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+|\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b"
+                    + "|\\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i:Bearer\\s+[A-Za-z0-9._~+/-]{16,}=*)");
     private final AIConversationRepository conversations;
     private final AIMessageRepository messages;
     private final AIConversationTurnRepository turns;
@@ -44,7 +46,8 @@ public class AIConversationService {
             UserRepository users,ReservationRepository reservations,TripAccessService access,AIConversationTurnRepository turns,
             long retentionSeconds,Clock clock){
         if(retentionSeconds<1)throw new IllegalArgumentException("Conversation retention must be positive.");
-        this.conversations=conversations;this.messages=messages;this.trips=trips;this.users=users;this.reservations=reservations;this.access=access;
+        this.conversations=conversations;this.messages=messages;this.trips=trips;this.users=users;this.reservations=reservations;
+        this.access=access;
         this.turns=turns;this.retention=Duration.ofSeconds(retentionSeconds);this.clock=clock;
     }
 
@@ -62,20 +65,18 @@ public class AIConversationService {
     @Transactional(readOnly=true)
     public ConversationPage list(Long tripId,Long actorId,int page,int pageSize){
         if(tripId!=null)access.requireMembership(tripId,actorId);pageSize(pageSize);if(page<0)throw invalid("Page cannot be negative.");
-        var result=conversations.findAvailable(tripId,actorId,clock.instant().minus(retention),clock.instant(),PageRequest.of(page,pageSize,Sort.by(Sort.Order.desc("updatedAt"),Sort.Order.desc("id"))));
+        var result=conversations.findAvailable(tripId,actorId,clock.instant().minus(retention),clock.instant(),
+                PageRequest.of(page,pageSize,Sort.by(Sort.Order.desc("updatedAt"),Sort.Order.desc("id"))));
         return new ConversationPage(result.stream().map(c->summary(c)).toList(),page,pageSize,result.getTotalElements(),result.hasNext());
     }
 
     @Transactional(readOnly=true)
     public Summary authorize(Long tripId,UUID id,Long actorId){return summary(owned(tripId,id,actorId,false));}
 
-    /**
-     * Returns messages after the given sequence number. New messages do not change the order of
-     * earlier ones.
-     */
     @Transactional(readOnly=true)
     public Detail read(Long tripId,UUID id,Long actorId,long afterSequence,int pageSize){
-        var conversation=owned(tripId,id,actorId,false);pageSize(pageSize);if(afterSequence<0)throw invalid("Message cursor cannot be negative.");
+        var conversation=owned(tripId,id,actorId,false);pageSize(pageSize);
+        if(afterSequence<0)throw invalid("Message cursor cannot be negative.");
         var rows=messages.findByConversation_IdAndSequenceGreaterThanOrderBySequenceAsc(id,afterSequence,PageRequest.of(0,pageSize+1));
         var visible=rows.stream().limit(pageSize).map(AIConversationService::message).toList();
         return new Detail(summary(conversation),visible,afterSequence,pageSize,
@@ -83,19 +84,20 @@ public class AIConversationService {
     }
 
     /** Used by server code to save user messages. Clients cannot choose a message role through the API. */
-    @Transactional public Message appendUserMessage(Long tripId,UUID id,Long actorId,String text){return append(tripId,id,actorId,AIMessage.Role.USER,text);}
-    @Transactional public Message appendAssistantMessage(Long tripId,UUID id,Long actorId,String text){return append(tripId,id,actorId,AIMessage.Role.ASSISTANT,text);}
+    @Transactional public Message appendUserMessage(Long tripId,UUID id,Long actorId,
+            String text){return append(tripId,id,actorId,AIMessage.Role.USER,text);}
+    @Transactional public Message appendAssistantMessage(Long tripId,UUID id,Long actorId,
+            String text){return append(tripId,id,actorId,AIMessage.Role.ASSISTANT,text);}
 
-    /**
-     * Updates context only when the supplied version is current. Retrieving a tool result does not
-     * change the selected resource.
-     */
     @Transactional public Summary updateContext(Long tripId,UUID id,Long actorId,long expectedVersion,ConversationContext context){
         var conversation=owned(tripId,id,actorId,true);
         requireIdle(conversation);
-        if(conversation.getVersion()!=expectedVersion)throw new ResponseStatusException(HttpStatus.CONFLICT,"Conversation changed; reload its current context.");
-        if(context!=null && context.historyAfterSequence()<conversation.getContext().historyAfterSequence())throw invalid("Conversation history cutoff cannot move backwards.");
-        validateContext(conversation.getInitialTripId(),actorId,context,conversation.getContext());conversation.changeContext(context);conversations.saveAndFlush(conversation);return summary(conversation);
+        if(conversation.getVersion()!=expectedVersion)throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Conversation changed; reload its current context.");
+        if(context!=null && context.historyAfterSequence()<conversation.getContext()
+                .historyAfterSequence())throw invalid("Conversation history cutoff cannot move backwards.");
+        validateContext(conversation.getInitialTripId(),actorId,context,conversation.getContext());conversation.changeContext(context);
+        conversations.saveAndFlush(conversation);return summary(conversation);
     }
 
     private Message append(Long tripId,UUID id,Long actorId,AIMessage.Role role,String text){
@@ -103,7 +105,6 @@ public class AIConversationService {
         requireIdle(conversation);
         return appendOwned(conversation,role,text);
     }
-    /** Adds a message to an already locked conversation within the caller's transaction. */
     Message appendOwned(AIConversation conversation,AIMessage.Role role,String text){
         validateMessage(text);
         var message=new AIMessage(conversation,conversation.allocateSequence(),role,text);
@@ -115,15 +116,17 @@ public class AIConversationService {
     }
     static boolean containsCredentials(String text){return CREDENTIAL.matcher(text).find();}
     private static void requireIdle(AIConversation conversation){
-        if(conversation.getActiveTurnId()!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,"A conversation turn is still running.");
+        if(conversation.getActiveTurnId()!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "A conversation turn is still running.");
     }
     AIConversation owned(Long tripId,UUID id,Long actorId,boolean write){
-        // Legacy trip routes retain their membership checks. User routes authorize conversation ownership independently.
+        // Trip-scoped routes keep their membership checks. User routes authorize conversation ownership independently.
         if(tripId!=null){
             if(write)trips.lockForMembershipChange(tripId).orElseThrow(AIConversationService::missing);
             access.requireMembership(tripId,actorId);
         }
-        var conversation=(write?conversations.lockOwner(id,actorId):conversations.findByIdAndOwner_Id(id,actorId)).orElseThrow(AIConversationService::missing);
+        var conversation=(write?conversations.lockOwner(id,actorId):conversations.findByIdAndOwner_Id(id,
+                actorId)).orElseThrow(AIConversationService::missing);
         if(tripId!=null && !tripId.equals(conversation.getInitialTripId()) || expired(conversation))throw missing();
         return conversation;
     }
@@ -136,9 +139,9 @@ public class AIConversationService {
 
     private boolean expired(AIConversation conversation){
         return !conversation.getUpdatedAt().isAfter(clock.instant().minus(retention))
-                && !turns.existsByConversation_IdAndStatusAndExpiresAtAfter(conversation.getId(),AIConversationTurn.Status.RUNNING,clock.instant());
+                && !turns.existsByConversation_IdAndStatusAndExpiresAtAfter(conversation.getId(),AIConversationTurn.Status.RUNNING,
+                        clock.instant());
     }
-    /** Rechecks each candidate under the submission lock before removing only its conversation history. */
     @Transactional
     public int deleteExpiredBatch(){
         var ids=conversations.findExpiredIds(clock.instant().minus(retention),clock.instant(),PageRequest.of(0,100));
@@ -156,36 +159,48 @@ public class AIConversationService {
         validateContext(tripId,actorId,context,null);
     }
     void validateContext(Long tripId,Long actorId,ConversationContext context,ConversationContext previous){
-        if(context==null || context.version()!=1 || context.historyAfterSequence()<0 || context.discussed().size()>ConversationContext.MAX_REFERENCES
+        if(context==null || context.version()!=1 || context.historyAfterSequence()<0
+                || context.discussed().size()>ConversationContext.MAX_REFERENCES
                 || new HashSet<>(context.discussed()).size()!=context.discussed().size()
                 || references(context).size()>ConversationContext.MAX_REFERENCES)throw invalid("Invalid conversation resource context.");
         var working=context.workingSet();
         if(working!=null){
-            if(working.group().size()>ConversationContext.MAX_REFERENCES || new HashSet<>(working.group()).size()!=working.group().size())throw invalid("Invalid booking group.");
+            if(working.group().size()>ConversationContext.MAX_REFERENCES
+                    || new HashSet<>(working.group()).size()!=working.group().size())throw invalid("Invalid booking group.");
             var search=working.search();
             if(search!=null){
                 var criteria=search.criteria();
                 if(criteria==null || criteria.page()<0 || criteria.pageSize()<1 || criteria.pageSize()>100
-                        || search.scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.ALL_ACCESSIBLE_TRIPS && search.tripId()!=null
-                        || search.scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.TRIP && (search.tripId()==null || search.tripId()<=0))throw invalid("Invalid working search.");
-                if(search.daySearch()!=null)try{search.daySearch().requireResolved();}catch(RuntimeException invalid){throw invalid("Invalid working search day.");}
-                if(search.tripId()!=null && !(previous!=null && previous.workingSet()!=null && search.equals(previous.workingSet().search())))access.requireMembership(search.tripId(),actorId);
+                        || search.scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.ALL_ACCESSIBLE_TRIPS
+                                && search.tripId()!=null
+                        || search.scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.TRIP
+                                && (search.tripId()==null || search.tripId()<=0))throw invalid("Invalid working search.");
+                if(search.daySearch()!=null)try{search.daySearch().requireResolved();
+                }catch(RuntimeException invalid){throw invalid("Invalid working search day.");}
+                if(search.tripId()!=null
+                        && !(previous!=null && previous.workingSet()!=null
+                        && search.equals(previous.workingSet().search())))access.requireMembership(search.tripId(),actorId);
             }
         }
         if(context.pendingSearch()!=null && context.pendingSearch().daySearch()!=null){
-            try{context.pendingSearch().daySearch().requireResolved();}catch(RuntimeException invalid){throw invalid("Invalid day search continuation.");}
+            try{context.pendingSearch().daySearch().requireResolved();
+            }catch(RuntimeException invalid){throw invalid("Invalid day search continuation.");}
         }
         if(context.pendingSearch()!=null && (context.pendingSearch().criteria()==null || context.pendingSearch().nextPage()<0
-                || context.pendingSearch().previousTotalMatches()<0 || context.pendingSearch().tripId()!=null && context.pendingSearch().tripId()<=0))throw invalid("Invalid search continuation.");
+                || context.pendingSearch().previousTotalMatches()<0 || context.pendingSearch().tripId()!=null
+                        && context.pendingSearch().tripId()<=0))throw invalid("Invalid search continuation.");
         if(context.pendingTripSearch()!=null && (context.pendingTripSearch().criteria()==null || context.pendingTripSearch().nextPage()<0
                 || context.pendingTripSearch().previousTotalMatches()<0))throw invalid("Invalid trip search continuation.");
         if(context.discussedTripIds().size()>ConversationContext.MAX_REFERENCES
-                || new HashSet<>(context.discussedTripIds()).size()!=context.discussedTripIds().size())throw invalid("Invalid trip references.");
+                || new HashSet<>(context.discussedTripIds()).size()!=context.discussedTripIds()
+                        .size())throw invalid("Invalid trip references.");
         var tripIds=new LinkedHashSet<>(context.discussedTripIds());if(context.focusTripId()!=null)tripIds.add(context.focusTripId());
         if(tripIds.size()>ConversationContext.MAX_REFERENCES)throw invalid("Too many trip references.");
-        for(var target:tripIds){if(target==null || target<=0)throw invalid("Invalid trip reference.");access.requireMembership(target,actorId);}
+        for(var target:tripIds){if(target==null || target<=0)throw invalid("Invalid trip reference.");
+        access.requireMembership(target,actorId);}
         for(var ref:references(context)){
-            if(ref==null || ref.type()!=ConversationContext.ResourceType.BOOKING || ref.id()==null || ref.id()<=0)throw invalid("Invalid conversation resource reference.");
+            if(ref==null || ref.type()!=ConversationContext.ResourceType.BOOKING || ref.id()==null
+                    || ref.id()<=0)throw invalid("Invalid conversation resource reference.");
             if(ref.tripId()!=null && ref.tripId()<=0)throw invalid("Invalid booking trip reference.");
             // Retain an already-established unavailable group identity so "both" never becomes a new subset.
             // It carries no facts, and every later read still checks current membership.
@@ -198,10 +213,12 @@ public class AIConversationService {
         Long initialTrip=c.getInitialTripId();
         var states=new ArrayList<>(references(c.getContext()).stream().map(ref->new ReferenceState(bookingReference(initialTrip,ref),
                 bookingAvailable(initialTrip,ref,c.getOwnerId())?Availability.AVAILABLE:Availability.UNAVAILABLE)).toList());
-        var tripIds=new LinkedHashSet<>(c.getContext().discussedTripIds());if(c.getContext().focusTripId()!=null)tripIds.add(c.getContext().focusTripId());
+        var tripIds=new LinkedHashSet<>(c.getContext().discussedTripIds());
+        if(c.getContext().focusTripId()!=null)tripIds.add(c.getContext().focusTripId());
         for(var target:tripIds)states.add(new ReferenceState(new ResourceReference(ConversationContext.ResourceType.TRIP,target),
                 canAccessTrip(target,c.getOwnerId())?Availability.AVAILABLE:Availability.UNAVAILABLE));
-        return new Summary(c.getId(),initialTrip,c.getCreatedAt(),c.getUpdatedAt(),c.getVersion(),c.getContext(),states,c.getActiveTurnId());
+        return new Summary(c.getId(),initialTrip,c.getCreatedAt(),c.getUpdatedAt(),c.getVersion(),c.getContext(),states,
+                c.getActiveTurnId());
     }
     /** Old references without a trip remain tied to their original initial trip; never guess another association. */
     ResourceReference bookingReference(Long initialTrip,ResourceReference ref){
@@ -221,6 +238,7 @@ public class AIConversationService {
     }
     private static Message message(AIMessage m){return new Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt());}
     private static void pageSize(int size){if(size<1 || size>100)throw invalid("Page size must be between 1 and 100.");}
-    private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"Conversation or resource is unavailable.");}
+    private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,
+            "Conversation or resource is unavailable.");}
     private static ResponseStatusException invalid(String text){return new ResponseStatusException(HttpStatus.BAD_REQUEST,text);}
 }

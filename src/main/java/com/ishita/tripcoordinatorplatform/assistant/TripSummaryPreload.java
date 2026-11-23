@@ -21,14 +21,8 @@ public final class TripSummaryPreload {
             LocalDateTime start,LocalDateTime end,String timeZone,String phase,Boolean statusNotShown) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Trip(Long id,String name,LocalDate start,LocalDate end) {}
-    /** One destination the trip lists: its city name, country, arrival and departure dates and time zone (any may be missing). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Place(String city,String country,LocalDate arrival,LocalDate departure,String timeZone) {}
-    /**
-     * What the model is shown about one trip. tripName is the trip's own name (null if it is not in the trip list) so the
-     * model can tell trips apart and name the right one. coversAllAccessibleBookings is true only when this one complete
-     * trip is the user's only accessible trip.
-     */
     public record View(Long tripId,String tripName,boolean complete,long totalBookings,boolean coversAllAccessibleBookings,
             long accessibleTrips,boolean tripsComplete,List<Booking> bookings,List<Trip> trips) {}
 
@@ -40,7 +34,6 @@ public final class TripSummaryPreload {
         return new View(tripId,name,complete,bookings.totalMatches(),complete && trips.totalMatches()==1 && !trips.hasMore(),
                 trips.totalMatches(),!trips.hasMore(),rows,tripRows);
     }
-    /** Why this trip was summarised: the conversation is about it, it is open on screen, or the chat started from it. */
     public enum Basis { CONVERSATION_TRIP, OPEN_ON_SCREEN, STARTING_TRIP }
     /**
      * The sentence placed in front of the summary. It says plainly which trip this is and why it was chosen, that it is a

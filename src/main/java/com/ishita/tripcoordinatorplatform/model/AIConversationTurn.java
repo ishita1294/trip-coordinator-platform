@@ -4,15 +4,12 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
-/**
- * Tracks a submission by its request ID, status and saved message references. Retries reuse its
- * recorded outcome; model requests and tool results are not stored.
- */
 @Entity @Table(name="ai_conversation_turns",uniqueConstraints=@UniqueConstraint(columnNames={"conversation_id","request_id"}))
 public class AIConversationTurn {
     public enum Status { RUNNING, COMPLETED, FAILED, INTERRUPTED }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
-    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="conversation_id",nullable=false,updatable=false) private AIConversation conversation;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="conversation_id",nullable=false,
+            updatable=false) private AIConversation conversation;
     @Column(name="request_id",nullable=false,updatable=false) private UUID requestId;
     @Column(nullable=false,updatable=false,length=64) private String contentSha256;
     @Enumerated(EnumType.STRING) @Column(nullable=false) private Status status;
@@ -42,5 +39,6 @@ public class AIConversationTurn {
     public Long getAssistantSequence(){return assistantSequence;}
     public String getErrorCode(){return errorCode;}
     public void complete(long sequence){status=Status.COMPLETED;assistantSequence=sequence;completedAt=Instant.now();}
-    public void fail(String code,boolean interrupted){status=interrupted?Status.INTERRUPTED:Status.FAILED;errorCode=code;completedAt=Instant.now();}
+    public void fail(String code,boolean interrupted){status=interrupted?Status.INTERRUPTED:Status.FAILED;errorCode=code;
+    completedAt=Instant.now();}
 }

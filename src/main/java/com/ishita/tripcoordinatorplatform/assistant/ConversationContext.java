@@ -6,24 +6,31 @@ import java.util.List;
  * Remembers resource references and search progress for follow-up questions. Each reference still
  * requires current authorization.
  */
-public record ConversationContext(int version, ResourceReference focus, List<ResourceReference> discussed, PendingSearch pendingSearch, Long focusTripId, List<Long> discussedTripIds, PendingTripSearch pendingTripSearch, Long historyAfterSequence, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) WorkingSet workingSet) {
+public record ConversationContext(int version, ResourceReference focus, List<ResourceReference> discussed, PendingSearch pendingSearch,
+        Long focusTripId, List<Long> discussedTripIds, PendingTripSearch pendingTripSearch, Long historyAfterSequence,
+        @com.fasterxml.jackson.annotation.JsonInclude(
+        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) WorkingSet workingSet) {
     public static final int MAX_REFERENCES=20;
     public static final int MAX_PRELOADED_GROUP=5;
     public enum ResourceType { BOOKING, TRIP }
     public record ResourceReference(ResourceType type, Long id, Long tripId) {
         public ResourceReference(ResourceType type,Long id){this(type,id,null);}
     }
-    /**
-     * Remembers where to continue a search. Counts may be stale, so results and permissions must
-     * be checked again.
-     */
-    public record PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,long previousTotalMatches,Long tripId,ReadOnlyAssistantTool.BookingScope scope,com.ishita.tripcoordinatorplatform.request.BookingDaySearch daySearch) {
-        public PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,long previousTotalMatches,Long tripId,ReadOnlyAssistantTool.BookingScope scope){this(criteria,nextPage,previousTotalMatches,tripId,scope,null);}
+    public record PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,
+            long previousTotalMatches,Long tripId,ReadOnlyAssistantTool.BookingScope scope,
+            com.ishita.tripcoordinatorplatform.request.BookingDaySearch daySearch) {
+        public PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,
+                long previousTotalMatches,Long tripId,
+                ReadOnlyAssistantTool.BookingScope scope){this(criteria,nextPage,previousTotalMatches,tripId,scope,null);}
         public PendingSearch { scope=scope==null?ReadOnlyAssistantTool.BookingScope.TRIP:scope; }
-        public PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,long previousTotalMatches,Long tripId){this(criteria,nextPage,previousTotalMatches,tripId,ReadOnlyAssistantTool.BookingScope.TRIP);}
-        public PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,long previousTotalMatches){this(criteria,nextPage,previousTotalMatches,null);}
+        public PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,
+                long previousTotalMatches,
+                Long tripId){this(criteria,nextPage,previousTotalMatches,tripId,ReadOnlyAssistantTool.BookingScope.TRIP);}
+        public PendingSearch(com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria criteria,int nextPage,
+                long previousTotalMatches){this(criteria,nextPage,previousTotalMatches,null);}
     }
-    public record PendingTripSearch(com.ishita.tripcoordinatorplatform.service.TripDiscoveryService.Criteria criteria,int nextPage,long previousTotalMatches) {}
+    public record PendingTripSearch(com.ishita.tripcoordinatorplatform.service.TripDiscoveryService.Criteria criteria,int nextPage,
+            long previousTotalMatches) {}
     /** Historical identities, not cached facts or an authorization grant. Search membership is separate. */
     public record WorkingSet(List<ResourceReference> group, BookingSearch search) {
         public WorkingSet { group=group==null?List.of():List.copyOf(group); }
@@ -42,7 +49,8 @@ public record ConversationContext(int version, ResourceReference focus, List<Res
         this(version,focus,discussed,pendingSearch,focusTripId,discussedTripIds,pendingTripSearch,0L);
     }
     public ConversationContext withHistoryAfter(long sequence){
-        return new ConversationContext(version,focus,discussed,pendingSearch,focusTripId,discussedTripIds,pendingTripSearch,sequence,workingSet);
+        return new ConversationContext(version,focus,discussed,pendingSearch,focusTripId,discussedTripIds,pendingTripSearch,sequence,
+                workingSet);
     }
     public ConversationContext(int version,ResourceReference focus,List<ResourceReference> discussed,PendingSearch pendingSearch,
             Long focusTripId,List<Long> discussedTripIds){this(version,focus,discussed,pendingSearch,focusTripId,discussedTripIds,null);}

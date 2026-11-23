@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.*;
 import tools.jackson.databind.json.JsonMapper;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 
 /** Handles user messages, runs authorized read-only tool requests and saves replies. Limits each turn
@@ -36,29 +36,17 @@ public class AITravelAssistantService {
     private final ObjectProvider<AssistantModel> model;
     private final JsonMapper json;
     private final boolean enabled;
-    /** The step each question in progress has reached, shown to the user while they wait. */
     private final AssistantProgress progress;
+    private final DestinationRepository destinationRepository;
+    private final TripRepository tripRepository;
 
-    /** Where the trip's destinations are read from for the chat's opening summary; left empty in unit tests that do not need it. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.ishita.tripcoordinatorplatform.repository.DestinationRepository destinationRepository;
-
-    /** Where a trip's own notes are read from; left empty in unit tests that do not need it. */
-    @Autowired(required = false)
-    private TripRepository tripRepository;
-
-    /** Same as the full constructor with its own private progress tracker; kept for tests that do not look at progress. */
-    public AITravelAssistantService(CurrentUser current, AIConversationService conversations, AIConversationTurnService turns,
-            AssistantReadOnlyTools tools, ObjectProvider<AssistantModel> model, JsonMapper json, boolean enabled) {
-        this(current, conversations, turns, tools, model, json, enabled, new AssistantProgress());
-    }
-
-    /** Creates the service with the conversation, turn, tool, model and progress helpers it needs. */
-    @org.springframework.beans.factory.annotation.Autowired
     public AITravelAssistantService(CurrentUser current, AIConversationService conversations, AIConversationTurnService turns,
             AssistantReadOnlyTools tools, ObjectProvider<AssistantModel> model, JsonMapper json,
-            @Value("${app.ai.assistant.enabled:false}") boolean enabled, AssistantProgress progress) {
+            @Value("${app.ai.assistant.enabled:false}") boolean enabled, AssistantProgress progress,
+            DestinationRepository destinationRepository, TripRepository tripRepository) {
         this.progress = progress;
+        this.destinationRepository = destinationRepository;
+        this.tripRepository = tripRepository;
         this.current = current;
         this.conversations = conversations;
         this.turns = turns;
@@ -68,20 +56,6 @@ public class AITravelAssistantService {
         this.enabled = enabled;
     }
 
-    /** Submits a user message with no selected trip and no device time zone. */
-    public AIConversationTurnResponse submit(Long tripId, UUID conversationId, UUID requestId, String content) {
-        return submit(tripId, conversationId, requestId, content, null);
-    }
-
-    /** Submits a user message with a selected trip but no device time zone. */
-    public AIConversationTurnResponse submit(Long tripId, UUID conversationId, UUID requestId, String content, Long selectedTripId) {
-        return submit(tripId, conversationId, requestId, content, selectedTripId, null);
-    }
-
-    /**
-     * Submits a user message. Checks the user may use the conversation and that the assistant is on; a repeated request ID returns the
-     * saved turn instead of calling the model again.
-     */
     public AIConversationTurnResponse submit(Long tripId, UUID conversationId, UUID requestId, String content, Long selectedTripId,
             String deviceTimeZone) {
         Long actor = current.require().getId();
@@ -124,15 +98,11 @@ public class AITravelAssistantService {
         return progress.read(requestId, actor, conversationId);
     }
 
-    /** Returns the stored turn for a request ID, for the person who asked it. */
     public AIConversationTurnResponse read(Long tripId, UUID id, UUID requestId) {
         return turns.read(tripId, id, current.require().getId(), requestId);
     }
 
-    /**
-     * Keeps one turn's tool calls and results in memory. Tool payloads are not saved to
-     * conversation history.
-     */
+    /** One turn's tool calls and results, kept in memory only. */
     private final class Execution {
         final Long tripId, actor;
         final Long initialTripId, selectedTripId;
@@ -156,7 +126,6 @@ public class AITravelAssistantService {
         final Map<BookingSearch, Set<Long>> searchedGroups = new LinkedHashMap<>();
         final Map<DiscoverBookings, Integer> discoveryArguments = new LinkedHashMap<>();
 
-        /** Starts one turn for the user and loads the saved context of the conversation. */
         Execution(Long tripId, UUID id, Long actor, AIConversationTurnService.Claim claim, Long selectedTripId, String deviceTimeZone) {
             this.tripId = tripId;
             this.id = id;
@@ -181,10 +150,6 @@ public class AITravelAssistantService {
                 identifiedTrips.add(this.selectedTripId);
         }
 
-        /**
-         * Runs the whole turn: preloads the trip summary, replays the conversation, lets the model call read-only tools (at most six,
-         * within the time limit) and saves the checked reply.
-         */
         AIConversationTurnResponse run(String content) {
             long started = System.nanoTime();
             try {
@@ -299,12 +264,10 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Tells the waiting user which step this question has reached (a short friendly phrase only, never any content). */
         private void report(AssistantProgress.Stage stage) {
             progress.report(claim.turn().requestId(), actor, id, stage);
         }
 
-        /** Builds the context sent to the model; a saved search on a trip the user can no longer access is left out. */
         private ConversationContext modelContext() {
             var context = claim.context();
             var working = context.workingSet();
@@ -325,10 +288,6 @@ public class AITravelAssistantService {
             return conversationTrip == null || bookingTripId == null || conversationTrip.equals(bookingTripId);
         }
 
-        /**
-         * True when the saved search should be run again this turn. A search over all trips is replayed only when the conversation
-         * has no trip focus; a single-trip search is replayed unless the conversation has since moved to a different trip.
-         */
         private boolean replaysSearch(BookingSearch search, Long conversationTrip) {
             if (conversationTrip == null)
                 return true;
@@ -337,7 +296,6 @@ public class AITravelAssistantService {
             return search.tripId() == null || conversationTrip.equals(search.tripId());
         }
 
-        /** Refreshes the explicit focus/group and its query; it never chooses a group from search results. */
         private void preloadFocus() {
             var references = new LinkedHashSet<ResourceReference>();
             var focus = claim.context().focus();
@@ -376,11 +334,6 @@ public class AITravelAssistantService {
             }
         }
 
-        /**
-         * Chooses which trip to summarise: the trip the conversation is about wins (for example after the user switched to
-         * another trip by naming it), then the trip open on screen, then the trip the chat started from. Returns null when
-         * the conversation has no usable trip context at all.
-         */
         private TripSummaryPreload.Basis summaryBasis() {
             Long focus = claim.context().focusTripId();
             if (focus != null && conversations.canAccessTrip(focus, actor))
@@ -390,12 +343,6 @@ public class AITravelAssistantService {
             return initialTripId != null ? TripSummaryPreload.Basis.STARTING_TRIP : null;
         }
 
-        /**
-         * Supplies the compact bookings of the trip in scope (see summaryBasis) and the accessible trip list so common
-         * questions need no lookup. Both reads run as the user, are rechecked before the reply is saved and do not
-         * touch pending searches, the working set or focus. The log line names the trip that was summarised so slow or
-         * odd turns can be traced to it.
-         */
         private void preloadTripSummary() {
             var basis = summaryBasis();
             Long target = basis == null ? null : switch (basis) {
@@ -441,10 +388,7 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Tells the model which destinations (city, country, dates, time zone) the trip lists, so it can answer "where are we going". */
         private void addDestinations(Long tripId) {
-            if (destinationRepository == null)
-                return;
             var places = destinationRepository.findByTrip_Id(tripId).stream()
                     .map(d -> new TripSummaryPreload.Place(d.getName(), d.getCountry(), d.getArrivalDate(), d.getDepartureDate(),
                             d.getTimezone()))
@@ -458,13 +402,8 @@ public class AITravelAssistantService {
             input.add(text("user", text));
         }
 
-        /**
-         * Shows the model the traveller's own notes for the trip, labelled as wishes and not facts. Nothing is added when
-         * the trip has no notes, so the prompt stays exactly as it was.
-         */
+        /** Gives the model the traveller's trip notes, labelled as wishes, not facts. */
         private void addTripNotes(Long tripId) {
-            if (tripRepository == null)
-                return;
             String text = tripRepository.findById(tripId).map(t -> TripNotesMessage.of(t.getTripNotes())).orElse(null);
             if (text == null || preloadCharacters + text.length() > 128_000)
                 return;
@@ -472,10 +411,6 @@ public class AITravelAssistantService {
             input.add(text("user", text));
         }
 
-        /**
-         * Records what the trip summary showed (which trips and bookings the model has now seen) so replies can cite them
-         * and the server can recheck them before saving. It deliberately leaves searches and focus untouched.
-         */
         private void rememberSummary(DiscoverTrips tripsCall, Trips trips, String tripsFull, DiscoverBookings bookingsCall,
                 Discovery bookings, String bookingsFull) {
             if (trips.value().status() != TripDiscoveryService.Status.INVALID_CRITERIA) {
@@ -519,7 +454,6 @@ public class AITravelAssistantService {
                     result instanceof Failure failure ? failure.code().name() : oversized ? "too_large" : "returned");
         }
 
-        /** Adds to a tool result, for each booking, what the booking's time means relative to when the question was asked. */
         private String withTemporalContext(Result result, String payload) {
             var timing = new LinkedHashMap<Long, BookingTemporalContext>();
             if (result instanceof Discovery discovery)
@@ -539,7 +473,6 @@ public class AITravelAssistantService {
             return json.writeValueAsString(node);
         }
 
-        /** Runs one read-only tool and logs which tool ran, how long it took and the outcome. */
         private Result executeTool(ReadOnlyAssistantTool.Call call, boolean revalidation) {
             long started = System.nanoTime();
             Result result = null;
@@ -557,7 +490,7 @@ public class AITravelAssistantService {
         }
 
         private void logDiscovery(DiscoverBookings search, Result result, boolean revalidation, long durationMs) {
-            // Keep argument values only in this turn's memory. Log field names and counters, never values or hashes.
+            // Argument values stay in memory; only field names and counters are logged.
             try {
                 var c = search.criteria();
                 var normalized = c == null ? null
@@ -625,18 +558,12 @@ public class AITravelAssistantService {
                 /* Optional diagnostics must not change execution or failure handling. */}
         }
 
-        /** Trims and lower-cases a filter text; blank becomes null. */
         private String normalizedFilter(String value) {
             return value == null || value.isBlank() ? null : value.strip().toLowerCase(Locale.ROOT);
         }
 
-        /**
-         * Writes one log line per model call with the tokens used, how many were served from OpenAI's prompt cache, the speed tier
-         * OpenAI actually used (which can differ from the one asked for) and any cache explanation OpenAI returned. Why: slow
-         * answers are mostly OpenAI time, so we need to see tier and cache behaviour in production, not only locally.
-         */
         private void logUsage(Response response) {
-            // Optional telemetry must never change a turn's success/failure behavior.
+            // Telemetry failures must not fail the turn.
             try {
                 response.usage().ifPresent(usage -> log.info(
                         "Ask AI usage requestId={} round={} model={} serviceTier={} inputTokens={} cachedInputTokens={} outputTokens={} "
@@ -650,7 +577,6 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Reads the model's tool call into one of the allowed read-only tool calls; oversized or malformed arguments are refused. */
         private ReadOnlyAssistantTool.Call arguments(ResponseFunctionToolCall call) {
             if (call.arguments() == null || call.arguments().length() > 20_000)
                 throw new IllegalArgumentException("Invalid tool argument size");
@@ -687,7 +613,6 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Moves a null-by-default argument group's fields up to the flat search criteria; duplicates are invalid. */
         private void flattenGroup(tools.jackson.databind.node.ObjectNode object, String group) {
             var node = object.remove(group);
             if (node == null || node.isNull())
@@ -701,7 +626,6 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Keeps a successful tool result for later rechecking and tracks whether a search still has more pages. */
         private void remember(ReadOnlyAssistantTool.Call call, Result result, String serialized) {
             if (result instanceof Trips t) {
                 if (t.value().status() != TripDiscoveryService.Status.INVALID_CRITERIA) {
@@ -753,7 +677,6 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Logs why a reply named an unknown trip (without trip text) and returns the failure for it. */
         private TurnFailure invalidTripReference(String reason, Reply reply, Set<Long> knownTrips) {
             log.info(
                     "Ask AI stage=reply_trip_validation requestId={} reason={} discussedTripsKnown={} tripFocusSet={} focusTripPresent={} "
@@ -764,10 +687,6 @@ public class AITravelAssistantService {
             return new TurnFailure("INVALID_TRIP_REFERENCE");
         }
 
-        /**
-         * Checks the model's reply (non-empty, size limits, known trips and bookings), rechecks that the data it used and the user's
-         * access are unchanged, and saves it as the turn's answer.
-         */
         private AIConversationTurnResponse complete(Reply reply) {
             long started = System.nanoTime();
             boolean saved = false;
@@ -918,7 +837,6 @@ public class AITravelAssistantService {
             }
         }
 
-        /** Works out the working set of bookings for the next turn: keep, clear or replace the previous one as the reply asks. */
         private WorkingSet workingSet(Reply reply, Map<Long, ResourceReference> references) {
             var previous = claim.context().workingSet();
             List<ResourceReference> group;
@@ -957,7 +875,6 @@ public class AITravelAssistantService {
             return group.isEmpty() && search == null ? null : new WorkingSet(group, search);
         }
 
-        /** The reply used when the turn hits its read limit: says so and gives the next page of any unfinished search. */
         private AIConversationTurnResponse budgetReached() {
             String message = "This turn reached its read limit. I haven't completed the remaining checks. You can ask me to continue.";
             if (pending != null)
@@ -967,7 +884,6 @@ public class AITravelAssistantService {
             return complete(new Reply(message, FocusAction.KEEP, null, List.of(), List.of()));
         }
 
-        /** Stops the turn when its time limit has passed or the turn is no longer active. */
         private void checkAccess() {
             if (!Instant.now().isBefore(deadline))
                 throw new TurnFailure("TURN_TIME_LIMIT");
@@ -987,13 +903,11 @@ public class AITravelAssistantService {
                 .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT).readValue(value);
     }
 
-    /** True when two trip searches differ only by page. */
     private boolean sameTripSearch(TripDiscoveryService.Criteria a, TripDiscoveryService.Criteria b) {
         return new TripDiscoveryService.Criteria(a.tripId(), a.name(), a.date(), a.fromDate(), a.toDate(), 0, a.pageSize())
                 .equals(new TripDiscoveryService.Criteria(b.tripId(), b.name(), b.date(), b.fromDate(), b.toDate(), 0, b.pageSize()));
     }
 
-    /** True when two booking searches differ only by page. */
     private boolean sameSearch(BookingDiscoveryCriteria a, BookingDiscoveryCriteria b) {
         // Pages belong to the same search only when their mode, filters and page size match.
         return new BookingDiscoveryCriteria(a.reservationId(), a.bookingReference(), a.name(), a.provider(), a.type(), a.date(),
@@ -1002,15 +916,12 @@ public class AITravelAssistantService {
                         b.fromDate(), b.toDate(), b.contextReservationId(), 0, b.pageSize(), b.mode()));
     }
 
-    /** Wraps text as a message for the model with the given role. */
     private static ResponseInputItem text(String role, String value) {
         return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder().role(EasyInputMessage.Role.of(role)).content(value).build());
     }
 
-    /** Milliseconds since the given start time in nanoseconds. */
     private static long elapsed(long started) { return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started); }
 
-    /** A failure that ends the turn with a short error code. */
     private static final class TurnFailure extends RuntimeException {
         final String code;
 

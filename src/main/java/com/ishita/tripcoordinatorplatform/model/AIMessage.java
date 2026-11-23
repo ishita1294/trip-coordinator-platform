@@ -9,7 +9,8 @@ import java.time.Instant;
 public class AIMessage {
     public enum Role { USER, ASSISTANT }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
-    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="conversation_id",nullable=false,updatable=false) private AIConversation conversation;
+    @ManyToOne(fetch=FetchType.LAZY,optional=false) @JoinColumn(name="conversation_id",nullable=false,
+            updatable=false) private AIConversation conversation;
     @Column(name="sequence_number",nullable=false,updatable=false) private long sequence;
     @Enumerated(EnumType.STRING) @Column(nullable=false,updatable=false) private Role role;
     @Column(nullable=false,updatable=false,columnDefinition="text") private String content;

@@ -25,11 +25,13 @@ public final class AssistantModelFailureDiagnostics {
                     providerRequestId=service.headers().values("x-request-id").stream().findFirst().orElse(null);
                     break;
                 }
-                if(cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException || cause instanceof java.util.concurrent.TimeoutException){category="TIMEOUT";break;}
+                if(cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException
+                        || cause instanceof java.util.concurrent.TimeoutException){category="TIMEOUT";break;}
                 if(cause instanceof OpenAIInvalidDataException){category="RESPONSE_HANDLING";break;}
                 if(cause instanceof IOException || cause instanceof OpenAIIoException)category="TRANSPORT";
             }
-            log.warn("Ask AI stage=model_failure requestId={} model={} exceptionClass={} category={} upstreamStatus={} providerRequestId={}",
+            log.warn("Ask AI stage=model_failure requestId={} model={} exceptionClass={} category={} upstreamStatus={} " +
+                    "providerRequestId={}",
                     requestId,safe(model),failure.getClass().getName(),category,status,safe(providerRequestId));
         }catch(RuntimeException diagnosticFailure){
             log.warn("Ask AI stage=model_failure requestId={} category=UNKNOWN diagnosticMetadataUnavailable=true",requestId);

@@ -20,7 +20,8 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class AIConversationTurnService {
-    public record Claim(boolean execute,AIConversationTurnResponse turn,ConversationContext context,List<AIConversationResponse.Message> history,boolean historyOmitted) {}
+    public record Claim(boolean execute,AIConversationTurnResponse turn,ConversationContext context,
+            List<AIConversationResponse.Message> history,boolean historyOmitted) {}
     private final AIConversationService conversations;
     private final AIConversationTurnRepository turns;
     private final AIMessageRepository messages;
@@ -33,14 +34,11 @@ public class AIConversationTurnService {
             org.springframework.beans.factory.ObjectProvider<Clock> clocks){
         this(conversations,turns,messages,clocks.getIfAvailable(Clock::systemUTC));
     }
-    AIConversationTurnService(AIConversationService conversations,AIConversationTurnRepository turns,AIMessageRepository messages,Clock clock){
+    AIConversationTurnService(AIConversationService conversations,AIConversationTurnRepository turns,AIMessageRepository messages,
+            Clock clock){
         this.conversations=conversations;this.turns=turns;this.messages=messages;
         this.clock=clock;
     }
-    /**
-     * Saves a new user message and reserves the conversation for this request, or returns the
-     * existing turn.
-     */
     @Transactional
     public Claim begin(Long tripId,UUID id,Long actor,UUID requestId,String content){
         var c=conversations.owned(tripId,id,actor,true);
@@ -53,24 +51,32 @@ public class AIConversationTurnService {
             return new Claim(false,response(id,existing),c.getContext(),List.of(),false);
         }
         if(c.getActiveTurnId()!=null){
-            var active=turns.findByConversation_IdAndRequestId(id,c.getActiveTurnId()).orElseThrow(()->conflict("Conversation turn state is inconsistent."));
+            var active=turns.findByConversation_IdAndRequestId(id,
+                    c.getActiveTurnId()).orElseThrow(()->conflict("Conversation turn state is inconsistent."));
             expire(c,active);
             if(c.getActiveTurnId()!=null)throw conflict("Another turn is running; retrieve its state before submitting again.");
         }
         // History helps interpret follow-up questions, but current booking facts must come from fresh tool reads.
         var recent=messages.findByConversation_IdOrderBySequenceDesc(id,PageRequest.of(0,21));
         var history=new ArrayList<AIConversationResponse.Message>();int length=0;
-        for(var m:recent){if(m.getSequence()<=c.getContext().historyAfterSequence())continue;if(history.size()==20 || length+m.getContent().length()>48_000)break;
-            history.addFirst(new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt()));length+=m.getContent().length();}
+        for(var m:recent){if(m.getSequence()<=c.getContext().historyAfterSequence())continue;
+        if(history.size()==20 || length+m.getContent().length()>48_000)break;
+            history.addFirst(new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt()));
+            length+=m.getContent().length();}
         boolean omitted=recent.size()>history.size();
         // Do not pass old trip facts back to the model after access to a referenced trip is revoked.
         boolean accessChanged=c.getInitialTripId()!=null && !conversations.canAccessTrip(c.getInitialTripId(),actor)
                 || c.getContext().workingSet()!=null && c.getContext().workingSet().search()!=null
-                    && c.getContext().workingSet().search().tripId()!=null && !conversations.canAccessTrip(c.getContext().workingSet().search().tripId(),actor)
+                    && c.getContext().workingSet().search().tripId()!=null
+                            && !conversations.canAccessTrip(c.getContext().workingSet().search().tripId(),actor)
                 || c.getContext().focusTripId()!=null && !conversations.canAccessTrip(c.getContext().focusTripId(),actor)
                 || c.getContext().discussedTripIds().stream().anyMatch(t->!conversations.canAccessTrip(t,actor))
-                || conversations.authorize(tripId,id,actor).references().stream().anyMatch(r->r.availability()==AIConversationResponse.Availability.UNAVAILABLE)
-                || c.getContext().pendingSearch()!=null && c.getContext().pendingSearch().scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.TRIP && !conversations.canAccessTrip(
+                || conversations.authorize(tripId,id,
+                        actor).references().stream().anyMatch(r->r.availability()==AIConversationResponse.Availability.UNAVAILABLE)
+                || c.getContext().pendingSearch()!=null
+                        && c.getContext().pendingSearch()
+                        .scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.TRIP
+                        && !conversations.canAccessTrip(
                         c.getContext().pendingSearch().tripId()!=null?c.getContext().pendingSearch().tripId():c.getInitialTripId(),actor);
         if(accessChanged){history.clear();omitted=true;}
         var user=conversations.appendOwned(c,AIMessage.Role.USER,content);
@@ -80,12 +86,12 @@ public class AIConversationTurnService {
         turns.saveAndFlush(turn);c.setActiveTurnId(requestId);
         return new Claim(true,response(id,turn),c.getContext(),List.copyOf(history),omitted);
     }
-    /** Saves the reply, updated context and completed turn together. Rejects expired or replaced requests. */
     @Transactional
     public AIConversationTurnResponse finish(Long tripId,UUID id,Long actor,UUID requestId,String answer,ConversationContext context){
         var c=conversations.owned(tripId,id,actor,true);var turn=turns.findByConversation_IdAndRequestId(id,requestId).orElseThrow();
         requireRunning(c,turn);
-        if(context.historyAfterSequence()<c.getContext().historyAfterSequence())throw conflict("Conversation history changed; no answer was saved.");
+        if(context.historyAfterSequence()<c.getContext()
+                .historyAfterSequence())throw conflict("Conversation history changed; no answer was saved.");
         conversations.validateContext(c.getInitialTripId(),actor,context,c.getContext());
         var assistant=conversations.appendOwned(c,AIMessage.Role.ASSISTANT,answer);
         c.changeContext(context);c.setActiveTurnId(null);turn.complete(assistant.sequence());turns.saveAndFlush(turn);
@@ -103,7 +109,8 @@ public class AIConversationTurnService {
     @Transactional
     public AIConversationTurnResponse read(Long tripId,UUID id,Long actor,UUID requestId){
         var c=conversations.owned(tripId,id,actor,true);
-        var turn=turns.findByConversation_IdAndRequestId(id,requestId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Turn is unavailable."));
+        var turn=turns.findByConversation_IdAndRequestId(id,
+                requestId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Turn is unavailable."));
         expire(c,turn);return response(id,turn);
     }
     @Transactional(readOnly=true)
@@ -113,22 +120,26 @@ public class AIConversationTurnService {
     }
     private void expire(AIConversation c,AIConversationTurn turn){
         if(turn.getStatus()==AIConversationTurn.Status.RUNNING && !turn.getExpiresAt().isAfter(clock.instant())){
-            turn.fail("TURN_INTERRUPTED",true);if(turn.getRequestId().equals(c.getActiveTurnId()))c.setActiveTurnId(null);turns.saveAndFlush(turn);
+            turn.fail("TURN_INTERRUPTED",true);if(turn.getRequestId().equals(c.getActiveTurnId()))c.setActiveTurnId(null);
+            turns.saveAndFlush(turn);
         }
     }
     private void requireRunning(AIConversation c,AIConversationTurn turn){
-        if(!turn.getRequestId().equals(c.getActiveTurnId()) || turn.getStatus()!=AIConversationTurn.Status.RUNNING || !turn.getExpiresAt().isAfter(clock.instant()))
+        if(!turn.getRequestId().equals(c.getActiveTurnId()) || turn.getStatus()!=AIConversationTurn.Status.RUNNING
+                || !turn.getExpiresAt().isAfter(clock.instant()))
             throw conflict("Turn has expired or was replaced; no answer was saved.");
     }
     private AIConversationTurnResponse response(UUID id,AIConversationTurn turn){
         return new AIConversationTurnResponse(turn.getRequestId(),turn.getStatus(),message(id,turn.getUserSequence()),
-                turn.getAssistantSequence()==null?null:message(id,turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt());
+                turn.getAssistantSequence()==null?null:message(id,
+                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt());
     }
     private AIConversationResponse.Message message(UUID id,long sequence){
         var m=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow();
         return new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt());
     }
-    private static String hash(String value){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
+    private static String hash(String value){
+            try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
         catch(NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
     private static ResponseStatusException conflict(String text){return new ResponseStatusException(HttpStatus.CONFLICT,text);}
 }

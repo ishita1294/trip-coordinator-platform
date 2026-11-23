@@ -15,14 +15,14 @@ import java.util.List;
  * leading messages stayed the same, without writing any traveller or trip text to the log.
  */
 public record AssistantPromptFingerprint(String instructions,String tools,List<String> items,int inputChars) {
-    /** Builds the fingerprint of a request that is about to be sent. */
     public static AssistantPromptFingerprint of(ResponseCreateParams params){
-        var input=params.input().filter(ResponseCreateParams.Input::isResponse).map(ResponseCreateParams.Input::asResponse).orElse(List.of());
+        var input=params.input().filter(ResponseCreateParams.Input::isResponse).map(ResponseCreateParams.Input::asResponse)
+                .orElse(List.of());
         return new AssistantPromptFingerprint(hash(params.instructions().orElse("")),hash(String.valueOf(params.tools().orElse(List.of()))),
-                input.stream().map(item->hash(String.valueOf(item))).toList(),input.stream().mapToInt(item->String.valueOf(item).length()).sum());
+                input.stream().map(item->hash(String.valueOf(item))).toList(),input.stream().mapToInt(item->String.valueOf(item).length())
+                        .sum());
     }
 
-    /** How many input messages, counted from the first, are identical to the earlier request's (0 if there was none). */
     public int sharedLeadingItems(AssistantPromptFingerprint earlier){
         if(earlier==null || !instructions.equals(earlier.instructions) || !tools.equals(earlier.tools))return 0;
         int shared=0;
@@ -30,7 +30,6 @@ public record AssistantPromptFingerprint(String instructions,String tools,List<S
         return shared;
     }
 
-    /** One log-friendly line: the part fingerprints, the message count and how much of the front matched the earlier request. */
     public String describe(AssistantPromptFingerprint earlier){
         return "instructions="+instructions+" tools="+tools+" items="+items.size()+" sharedLeadingItems="+sharedLeadingItems(earlier)
                 +" sameInstructions="+(earlier!=null && instructions.equals(earlier.instructions))

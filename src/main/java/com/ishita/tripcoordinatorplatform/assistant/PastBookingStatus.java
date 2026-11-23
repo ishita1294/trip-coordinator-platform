@@ -18,16 +18,10 @@ import tools.jackson.databind.node.ObjectNode;
 public final class PastBookingStatus {
     private PastBookingStatus() {}
 
-    /** True when a booking's status should stay quiet: its schedule is over and it was not cancelled. */
     public static boolean quiet(String phase,ReservationStatus status){
         return "PAST".equals(phase) && status!=ReservationStatus.CANCELLED;
     }
 
-    /**
-     * Walks a tool result and marks every booking whose id is in {@code pastIds} (bookings whose schedule phase is PAST).
-     * A list row (it carries its own status) loses the status and gets {@code statusNotShown}; a detailed read (it carries
-     * a "current" section) keeps its status and gets {@code statusOnlyIfAsked}.
-     */
     public static void mark(JsonNode node,Set<Long> pastIds){
         if(pastIds.isEmpty() || node==null)return;
         if(node instanceof ObjectNode object){
@@ -49,7 +43,6 @@ public final class PastBookingStatus {
         }
     }
 
-    /** The reservation ids whose schedule phase is PAST. */
     public static Set<Long> pastIds(Map<Long,BookingTemporalContext> timing){
         var ids=new java.util.HashSet<Long>();
         timing.forEach((id,context)->{if(context.phase()==BookingTemporalContext.Phase.PAST)ids.add(id);});

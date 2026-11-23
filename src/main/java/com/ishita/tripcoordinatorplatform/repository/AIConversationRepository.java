@@ -14,11 +14,14 @@ public interface AIConversationRepository extends JpaRepository<AIConversation,U
     Optional<AIConversation> findByIdAndTrip_IdAndOwner_Id(UUID id,Long tripId,Long ownerId);
     Page<AIConversation> findByTrip_IdAndOwner_Id(Long tripId,Long ownerId,Pageable page);
     @Query("select c from AIConversation c where (:tripId is null or c.trip.id=:tripId) and c.owner.id=:ownerId and "
-            + "(c.updatedAt>:cutoff or exists (select t.id from AIConversationTurn t where t.conversation=c and t.status=com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING and t.expiresAt>:now))")
+            + "(c.updatedAt>:cutoff or exists (select t.id from AIConversationTurn t where t.conversation=c and " +
+                    "t.status=com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING and t.expiresAt>:now))")
     Page<AIConversation> findAvailable(@Param("tripId") Long tripId,@Param("ownerId") Long ownerId,
             @Param("cutoff") java.time.Instant cutoff,@Param("now") java.time.Instant now,Pageable page);
     @Query("select c.id from AIConversation c where c.updatedAt<=:cutoff and not exists "
-            + "(select t.id from AIConversationTurn t where t.conversation=c and t.status=com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING and t.expiresAt>:now) order by c.id")
+            + "(select t.id from AIConversationTurn t where t.conversation=c and " +
+                    "t.status=com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING and t.expiresAt>:now) order by " +
+                    "c.id")
     List<UUID> findExpiredIds(@Param("cutoff") java.time.Instant cutoff,@Param("now") java.time.Instant now,Pageable page);
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from AIConversation c where c.id=:id")

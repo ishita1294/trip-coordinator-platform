@@ -13,6 +13,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 public class AIConversationCleanup {
     private final AIConversationService conversations;
     public AIConversationCleanup(AIConversationService conversations){this.conversations=conversations;}
-    @Scheduled(fixedDelayString="${app.ai.assistant.cleanup-delay-ms:60000}",initialDelayString="${app.ai.assistant.cleanup-delay-ms:60000}")
+    @Scheduled(fixedDelayString="${app.ai.assistant.cleanup-delay-ms:60000}",
+            initialDelayString="${app.ai.assistant.cleanup-delay-ms:60000}")
     public void deleteExpired(){conversations.deleteExpiredBatch();}
 }

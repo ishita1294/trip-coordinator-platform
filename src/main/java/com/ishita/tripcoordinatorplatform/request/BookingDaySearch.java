@@ -19,7 +19,8 @@ public record BookingDaySearch(LocalDate date,String timeZone) {
         resolved.requireResolved();return resolved;
     }
     public void requireResolved(){
-        if(date==null || validTimeZone(timeZone)==null)throw new IllegalArgumentException("A resolved local date and IANA timezone are required.");
+        if(date==null || validTimeZone(timeZone)==null)throw new IllegalArgumentException("A resolved local date and IANA timezone are " +
+                "required.");
         if(!start().isBefore(end()))throw new IllegalArgumentException("The local day does not exist in this timezone.");
     }
     public Instant start(){return date.atStartOfDay(ZoneId.of(timeZone)).toInstant();}

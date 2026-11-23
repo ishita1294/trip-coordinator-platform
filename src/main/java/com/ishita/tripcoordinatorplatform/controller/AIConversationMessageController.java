@@ -19,19 +19,20 @@ import org.springframework.web.bind.annotation.*;
 public class AIConversationMessageController {
     private final AITravelAssistantService assistant;
     public AIConversationMessageController(AITravelAssistantService assistant){this.assistant=assistant;}
-    @PostMapping("/messages") public ResponseEntity<AIConversationTurnResponse> submit(@PathVariable(required=false) Long tripId,@PathVariable UUID conversationId,
+    @PostMapping("/messages") public ResponseEntity<AIConversationTurnResponse> submit(@PathVariable(required=false) Long tripId,
+            @PathVariable UUID conversationId,
             @RequestBody SubmitAIMessageRequest request,jakarta.servlet.http.HttpServletRequest servletRequest){
-        servletRequest.setAttribute(com.ishita.tripcoordinatorplatform.assistant.AssistantRequestTimingFilter.REQUEST_ID_ATTRIBUTE,request.requestId());
-        var response=assistant.submit(tripId,conversationId,request.requestId(),request.content(),request.selectedTripId(),request.timeZone());
-        return ResponseEntity.status(response.status()==com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING?HttpStatus.ACCEPTED:HttpStatus.OK).body(response);
+        servletRequest.setAttribute(com.ishita.tripcoordinatorplatform.assistant.AssistantRequestTimingFilter.REQUEST_ID_ATTRIBUTE,
+                request.requestId());
+        var response=assistant.submit(tripId,conversationId,request.requestId(),request.content(),request.selectedTripId(),
+                request.timeZone());
+        return ResponseEntity.status(response.status()==com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING
+                ?HttpStatus.ACCEPTED:HttpStatus.OK).body(response);
     }
-    @GetMapping("/turns/{requestId}") public AIConversationTurnResponse read(@PathVariable(required=false) Long tripId,@PathVariable UUID conversationId,@PathVariable UUID requestId){
+    @GetMapping("/turns/{requestId}") public AIConversationTurnResponse read(@PathVariable(required=false) Long tripId,
+            @PathVariable UUID conversationId,@PathVariable UUID requestId){
         return assistant.read(tripId,conversationId,requestId);
     }
-    /**
-     * Tells the person who asked a question which step Ask AI is on right now, so the screen can show real progress while
-     * they wait. It answers 404 for an unknown, finished or expired question and for anyone but the asker.
-     */
     @GetMapping("/turns/{requestId}/stage") public AssistantStageResponse stage(@PathVariable(required=false) Long tripId,
             @PathVariable UUID conversationId,@PathVariable UUID requestId){
         return assistant.stage(tripId,conversationId,requestId).map(AssistantStageResponse::new)

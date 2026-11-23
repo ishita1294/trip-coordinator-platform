@@ -21,16 +21,12 @@ public final class AssistantAnswerSanitizer {
             Pattern.CASE_INSENSITIVE);
     /** An internal number such as "Booking #30", "document #59, booking 3" or "reservationId 30". */
     private static final Pattern INTERNAL_ID=Pattern.compile(
-            "\\b(?:booking|reservation|document|trip|source)s?\\s*(?:id\\s*[:=]?\\s*\\d+|#\\s*\\d+(?:\\s*,\\s*(?:booking|reservation)\\s+\\d+)?)",
+            "\\b(?:booking|reservation|document|trip|source)s?\\s*"
+                    + "(?:id\\s*[:=]?\\s*\\d+|#\\s*\\d+(?:\\s*,\\s*(?:booking|reservation)\\s+\\d+)?)",
             Pattern.CASE_INSENSITIVE);
     /** Dangling separators left behind after a removal, such as " —" or "()" at the end of a line. */
     private static final Pattern LEFTOVER=Pattern.compile("(?m)[ \\t]*(?:[—–-]\\s*)+$|\\(\\s*\\)|\\[\\s*\\]");
 
-    /**
-     * Returns the answer without internal numbers or a model-written "Sources:" line, or {@code null} when nothing
-     * useful would be left (empty, or more than 60% of the real sentence text, not counting a "Sources:" line, had to be removed), so the caller can fail the turn
-     * instead of showing a broken sentence.
-     */
     public static String clean(String answer){
         if(answer==null || answer.isBlank())return null;
         String text=SOURCES_LINE.matcher(answer).replaceAll("");
@@ -52,7 +48,6 @@ public final class AssistantAnswerSanitizer {
         return earlierAnswer==null?null:SOURCES_LINE.matcher(earlierAnswer).replaceAll("").strip();
     }
 
-    /** True when the text still contains a database number or a "Sources:" line; used by tests and the evaluation. */
     public static boolean containsInternalReferences(String answer){
         return answer!=null && (SOURCES_LINE.matcher(answer).find() || INTERNAL_ID.matcher(answer).find());
     }

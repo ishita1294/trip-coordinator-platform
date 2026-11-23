@@ -7,7 +7,6 @@ import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** A private conversation belonging to one user, with an optional initial trip. */
 @Entity @Table(name="ai_conversations")
 public class AIConversation {
     @Id private UUID id;

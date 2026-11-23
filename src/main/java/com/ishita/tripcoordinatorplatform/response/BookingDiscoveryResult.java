@@ -8,7 +8,8 @@ import java.util.List;
 public record BookingDiscoveryResult(Status status, Long resolvedReservationId, List<Candidate> candidates,
         boolean hasMoreCandidates, String explanation, int page, int pageSize, long totalMatches, long totalPages,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) DayCoverage daySearch,
-        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) NameMatching nameMatching) {
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                NameMatching nameMatching) {
     public enum NameMatching { WHOLE_TOKEN_FALLBACK }
     public BookingDiscoveryResult(Status status,Long resolvedReservationId,List<Candidate> candidates,boolean hasMoreCandidates,
             String explanation,int page,int pageSize,long totalMatches,long totalPages,DayCoverage daySearch){
@@ -28,7 +29,8 @@ public record BookingDiscoveryResult(Status status, Long resolvedReservationId, 
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Long tripId,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String tripName,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) DayMatch dayMatch,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String daySearchUncertainty) {
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                    String daySearchUncertainty) {
         public Candidate(Long reservationId,ReservationType type,String name,String provider,String bookingReference,
                 ReservationStatus status,LocalDateTime start,LocalDateTime end,String timeZone,Long tripId,String tripName){
             this(reservationId,type,name,provider,bookingReference,status,start,end,timeZone,tripId,tripName,null,null);

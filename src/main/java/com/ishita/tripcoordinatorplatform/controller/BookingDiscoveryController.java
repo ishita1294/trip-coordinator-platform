@@ -15,7 +15,8 @@ public class BookingDiscoveryController {
     private final CurrentUser current;
     private final BookingDiscoveryService discovery;
     public BookingDiscoveryController(CurrentUser current,BookingDiscoveryService discovery){this.current=current;this.discovery=discovery;}
-    @PostMapping public BookingDiscoveryResult search(@PathVariable Long tripId,@RequestBody(required=false) BookingDiscoveryCriteria criteria){
+    @PostMapping public BookingDiscoveryResult search(@PathVariable Long tripId,
+            @RequestBody(required=false) BookingDiscoveryCriteria criteria){
         return discovery.search(tripId,criteria,current.require().getId());
     }
 }

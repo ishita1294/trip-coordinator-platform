@@ -33,7 +33,6 @@ public class AssistantProgress {
         Stage(String text){this.text=text;}
         public String text(){return text;}
     }
-    /** How long an unfinished entry is kept. */
     static final Duration LIFETIME=Duration.ofMinutes(5);
     /** A safety limit so abandoned entries can never grow without bound. */
     static final int MAX_ENTRIES=2000;
@@ -43,7 +42,6 @@ public class AssistantProgress {
     public AssistantProgress(){this(Clock.systemUTC());}
     AssistantProgress(Clock clock){this.clock=clock;}
 
-    /** Records the step a question has reached, replacing the previous one. */
     public void report(UUID requestId,Long actor,UUID conversation,Stage stage){
         if(requestId==null || actor==null)return;
         Instant now=clock.instant();
@@ -52,7 +50,6 @@ public class AssistantProgress {
         entries.put(requestId,new Entry(actor,conversation,stage,now));
     }
 
-    /** Returns the step's wording only for the user and conversation that asked, and only while it is still fresh. */
     public Optional<String> read(UUID requestId,Long actor,UUID conversation){
         var entry=requestId==null?null:entries.get(requestId);
         if(entry==null)return Optional.empty();
@@ -61,7 +58,6 @@ public class AssistantProgress {
         return Optional.of(entry.stage().text());
     }
 
-    /** Forgets a question once its answer is saved (or has failed). */
     public void finish(UUID requestId){if(requestId!=null)entries.remove(requestId);}
 
     private static boolean expired(Entry entry,Instant now){return entry.updated().plus(LIFETIME).isBefore(now);}
@@ -70,18 +66,15 @@ public class AssistantProgress {
     // what to do if it has to try a call again.
     private static final ThreadLocal<Runnable> RETRY_NOTICE=new ThreadLocal<>();
 
-    /** While the returned handle is open, a model retry on this thread calls {@code notice}. */
     public static Handle onModelRetry(Runnable notice){
         RETRY_NOTICE.set(notice);
         return RETRY_NOTICE::remove;
     }
 
-    /** Closing the handle stops the retry notice; it never throws. */
     public interface Handle extends AutoCloseable {
         @Override void close();
     }
 
-    /** Called by the model client when it is about to try a call again. */
     public static void modelRetrying(){
         var notice=RETRY_NOTICE.get();
         if(notice!=null)notice.run();

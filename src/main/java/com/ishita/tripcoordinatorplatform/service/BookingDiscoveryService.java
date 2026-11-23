@@ -19,7 +19,10 @@ import java.time.LocalDate;
 import java.util.*;
 import static com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult.*;
 
-/** Finds saved reservations within one trip or across current trip memberships. It never searches source documents or chooses among multiple matches. */
+/**
+ * Finds saved reservations within one trip or across current trip memberships. It never searches source documents or chooses among multiple
+ * matches.
+ */
 @Service
 @ConditionalOnWebApplication(type=ConditionalOnWebApplication.Type.SERVLET)
 public class BookingDiscoveryService {
@@ -31,7 +34,6 @@ public class BookingDiscoveryService {
         this.reservations=reservations;this.access=access;this.information=information;
     }
 
-    /** Filtered searches combine all filters and use context only as a fallback. Trip-wide retrieval requires neither. */
     @Transactional(readOnly=true)
     public BookingDiscoveryResult search(Long tripId,BookingDiscoveryCriteria criteria,Long actorId){
         access.requireMembership(tripId,actorId);
@@ -43,7 +45,8 @@ public class BookingDiscoveryService {
                 // Keep this check even though the repository query is trip-scoped.
                 .filter(r->r.getTrip()!=null && Objects.equals(r.getTrip().getId(),tripId))
                 .filter(r->id==null || id.equals(r.getId()))
-                .filter(r->text(criteria.bookingReference())==null || text(criteria.bookingReference()).equals(text(r.getConfirmationNumber())))
+                .filter(r->text(criteria.bookingReference())==null
+                        || text(criteria.bookingReference()).equals(text(r.getConfirmationNumber())))
                 .filter(r->contains(r.getProvider(),criteria.provider()))
                 .filter(r->criteria.type()==null || criteria.type()==r.getType())
                 .filter(r->matchesDates(r,criteria))
@@ -55,14 +58,17 @@ public class BookingDiscoveryService {
                 "No accessible saved booking matches these criteria.",criteria.page(),criteria.pageSize(),0,0),fallback);
         Status status=matches.size()==1?Status.UNIQUE:Status.AMBIGUOUS;
         long offset=(long)criteria.page()*criteria.pageSize();
-        var candidates=matches.stream().skip(offset).limit(criteria.pageSize()).map(r->new Candidate(r.getId(),r.getType(),r.getName(),r.getProvider(),
+        var candidates=matches.stream().skip(offset).limit(criteria.pageSize()).map(r->new Candidate(r.getId(),r.getType(),r.getName(),
+                r.getProvider(),
                 r.getConfirmationNumber(),r.getStatus(),r.getStartDateTime(),r.getEndDateTime(),r.getScheduleTimeZone())).toList();
         return matching(new BookingDiscoveryResult(status,status==Status.UNIQUE?matches.getFirst().getId():null,candidates,
-                offset+candidates.size()<matches.size(),status==Status.UNIQUE?"One saved booking matches.":tripWide?"Multiple saved bookings exist in this trip. Use pagination for listing or filters to identify a specific booking.":"Ask the traveler to identify a booking or provide narrower criteria.",
-                criteria.page(),criteria.pageSize(),matches.size(),(matches.size()+(long)criteria.pageSize()-1)/criteria.pageSize()),fallback);
+                offset+candidates.size()<matches.size(),status==Status.UNIQUE?"One saved booking matches.":tripWide?"Multiple saved " +
+                        "bookings exist in this trip. Use pagination for listing or filters to identify a specific booking.":"Ask the " +
+                        "traveler to identify a booking or provide narrower criteria.",
+                criteria.page(),criteria.pageSize(),matches.size(),(matches.size()+(long)criteria.pageSize()-1)/criteria.pageSize()),
+                        fallback);
     }
 
-    /** Searches current memberships directly, so trip count does not consume model tool calls. */
     @Transactional(readOnly=true)
     public BookingDiscoveryResult searchAccessible(BookingDiscoveryCriteria criteria,Long actorId){
         if(actorId==null || actorId<=0)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -84,16 +90,14 @@ public class BookingDiscoveryService {
                 criteria.page(),criteria.pageSize(),total,page.getTotalPages());
     }
 
-    /**
-     * Compares a resolved day with each authorized booking's actual scheduled interval. Batches are
-     * database slices, not model calls. Unknown schedules remain visible as uncertain candidates.
-     */
     @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public BookingDiscoveryResult searchDay(Long tripId,BookingDiscoveryCriteria criteria,Long actorId,BookingDaySearch day){
         if(actorId==null || actorId<=0)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if(tripId!=null)access.requireMembership(tripId,actorId);
         if(criteria==null || day==null)return empty(Status.INVALID_CRITERIA,"Supply a resolved day search and booking criteria.");
-        try{day.requireResolved();}catch(RuntimeException invalid){return empty(Status.INVALID_CRITERIA,"A valid resolved local day and IANA timezone are required.");}
+        try{day.requireResolved();
+        }catch(RuntimeException invalid){return empty(Status.INVALID_CRITERIA,"A valid resolved local day and IANA timezone are required.");
+        }
         String invalid=invalid(criteria);
         if(invalid!=null)return empty(Status.INVALID_CRITERIA,invalid);
         if(criteria.mode()!=BookingDiscoveryCriteria.Mode.FILTERED || criteria.date()!=null || criteria.fromDate()!=null
@@ -103,7 +107,8 @@ public class BookingDiscoveryService {
         return literal.daySearch().totalCandidates()==0 && !nameTokens(criteria.name()).isEmpty()
                 ?dayMatches(tripId,criteria,actorId,day,true):literal;
     }
-    private BookingDiscoveryResult dayMatches(Long tripId,BookingDiscoveryCriteria criteria,Long actorId,BookingDaySearch day,boolean fallback){
+    private BookingDiscoveryResult dayMatches(Long tripId,BookingDiscoveryCriteria criteria,Long actorId,BookingDaySearch day,
+            boolean fallback){
         var specification=authorizedSearch(criteria,actorId,tripId,fallback);
         var candidates=new ArrayList<Candidate>();
         long matches=0,uncertain=0,seen=0,offset=(long)criteria.page()*criteria.pageSize();
@@ -133,7 +138,8 @@ public class BookingDiscoveryService {
         var coverage=new DayCoverage(day.date(),day.timeZone(),day.start(),day.end(),uncertain==0,uncertain,seen);
         return matching(new BookingDiscoveryResult(status,status==Status.UNIQUE?uniqueId:null,candidates,
                 offset+candidates.size()<seen,
-                "totalMatches counts definite day matches. Pages include matches and uncertain candidates; coverageComplete is false when any schedule cannot be compared reliably.",
+                "totalMatches counts definite day matches. Pages include matches and uncertain candidates; coverageComplete is false " +
+                        "when any schedule cannot be compared reliably.",
                 criteria.page(),criteria.pageSize(),matches,(seen+criteria.pageSize()-1)/criteria.pageSize(),coverage),fallback);
     }
 
@@ -142,7 +148,8 @@ public class BookingDiscoveryService {
         var start=booking.getStartDateTime();var end=booking.getEndDateTime();
         if(scheduleCannotOverlap(start,end,day))return new DayComparison(null,null);
         String zone=BookingDaySearch.validTimeZone(booking.getScheduleTimeZone());
-        if(start==null || zone==null)return new DayComparison(DayMatch.UNDETERMINED,"Scheduled start or authoritative IANA timezone is missing or invalid.");
+        if(start==null || zone==null)return new DayComparison(DayMatch.UNDETERMINED,
+                "Scheduled start or authoritative IANA timezone is missing or invalid.");
         if(booking.getType()==com.ishita.tripcoordinatorplatform.model.ReservationType.FLIGHT
                 || booking.getType()==com.ishita.tripcoordinatorplatform.model.ReservationType.TRAIN)
             return new DayComparison(DayMatch.UNDETERMINED,"Separate departure and arrival timezone evidence is not established.");
@@ -152,13 +159,16 @@ public class BookingDiscoveryService {
             var startAt=start.toInstant(offsets.getFirst());
             if(end==null){
                 if(!startAt.isBefore(day.end()))return new DayComparison(null,null);
-                if(!startAt.isBefore(day.start()))return new DayComparison(DayMatch.MATCH,"End is not established; the scheduled start falls within the requested day.");
-                return new DayComparison(DayMatch.UNDETERMINED,"Start precedes the requested day; a missing end prevents ruling out an overlap.");
+                if(!startAt.isBefore(day.start()))return new DayComparison(DayMatch.MATCH,
+                        "End is not established; the scheduled start falls within the requested day.");
+                return new DayComparison(DayMatch.UNDETERMINED,
+                        "Start precedes the requested day; a missing end prevents ruling out an overlap.");
             }
             var endOffsets=rules.getValidOffsets(end);
             if(endOffsets.size()!=1)return new DayComparison(DayMatch.UNDETERMINED,"Scheduled end falls in a DST gap or overlap.");
             var endAt=end.toInstant(endOffsets.getFirst());
-            if(!endAt.isAfter(startAt))return new DayComparison(DayMatch.UNDETERMINED,"Scheduled end does not follow start; no overnight date is inferred.");
+            if(!endAt.isAfter(startAt))return new DayComparison(DayMatch.UNDETERMINED,
+                    "Scheduled end does not follow start; no overnight date is inferred.");
             return new DayComparison(startAt.isBefore(day.end()) && endAt.isAfter(day.start())?DayMatch.MATCH:null,null);
         }catch(DateTimeException invalid){return new DayComparison(DayMatch.UNDETERMINED,"Scheduled interval cannot be resolved.");}
     }
@@ -189,16 +199,21 @@ public class BookingDiscoveryService {
             predicates.add(cb.exists(membership));
             if(tripId!=null)predicates.add(cb.equal(root.get("trip").get("id"),tripId));
             if(id!=null)predicates.add(cb.equal(root.get("id"),id));
-            if(text(criteria.bookingReference())!=null)predicates.add(cb.equal(cb.lower(cb.trim(root.get("confirmationNumber"))),text(criteria.bookingReference())));
-            if(!omitName && text(criteria.name())!=null)predicates.add(cb.gt(cb.locate(cb.lower(cb.trim(root.get("name"))),text(criteria.name())),0));
-            if(text(criteria.provider())!=null)predicates.add(cb.gt(cb.locate(cb.lower(cb.trim(root.get("provider"))),text(criteria.provider())),0));
+            if(text(criteria.bookingReference())!=null)predicates.add(cb.equal(cb.lower(cb.trim(root.get("confirmationNumber"))),
+                    text(criteria.bookingReference())));
+            if(!omitName && text(criteria.name())!=null)predicates.add(cb.gt(cb.locate(cb.lower(cb.trim(root.get("name"))),
+                    text(criteria.name())),0));
+            if(text(criteria.provider())!=null)predicates.add(cb.gt(cb.locate(cb.lower(cb.trim(root.get("provider"))),
+                    text(criteria.provider())),0));
             if(criteria.type()!=null)predicates.add(cb.equal(root.get("type"),criteria.type()));
-            LocalDate from=criteria.date()!=null?criteria.date():criteria.fromDate(),to=criteria.date()!=null?criteria.date():criteria.toDate();
+            LocalDate from=criteria.date()!=null?criteria.date():criteria.fromDate(),to=criteria.date()!=null?criteria.date()
+                    :criteria.toDate();
             if(from!=null || to!=null){
                 predicates.add(cb.isNotNull(root.get("startDateTime")));
                 if(from!=null)predicates.add(cb.or(cb.greaterThanOrEqualTo(root.get("startDateTime"),from.atStartOfDay()),
                         cb.greaterThanOrEqualTo(root.get("endDateTime"),from.atStartOfDay())));
-                if(to!=null && !to.equals(LocalDate.MAX))predicates.add(cb.or(cb.lessThan(root.get("startDateTime"),to.plusDays(1).atStartOfDay()),
+                if(to!=null && !to.equals(LocalDate.MAX))predicates.add(cb.or(cb.lessThan(root.get("startDateTime"),
+                        to.plusDays(1).atStartOfDay()),
                         cb.lessThan(root.get("endDateTime"),to.plusDays(1).atStartOfDay())));
             }
             // Fetch names with the page, without changing the separate full-set count query.
@@ -222,15 +237,18 @@ public class BookingDiscoveryService {
                 lastTrip=booking.getTrip().getId();lastId=booking.getId();
                 if(!matchesNameTokens(booking.getName(),criteria.name()))continue;
                 if(total>=offset && candidates.size()<criteria.pageSize())candidates.add(new Candidate(booking.getId(),booking.getType(),
-                        booking.getName(),booking.getProvider(),booking.getConfirmationNumber(),booking.getStatus(),booking.getStartDateTime(),
+                        booking.getName(),booking.getProvider(),booking.getConfirmationNumber(),booking.getStatus(),
+                                booking.getStartDateTime(),
                         booking.getEndDateTime(),booking.getScheduleTimeZone(),booking.getTrip().getId(),booking.getTrip().getName()));
                 total++;unique=booking.getId();
             }
             if(!batch.hasNext())break;
         }
         var status=total==0?Status.NO_MATCH:total==1?Status.UNIQUE:Status.AMBIGUOUS;
-        return matching(new BookingDiscoveryResult(status,total==1 && !candidates.isEmpty()?unique:null,candidates,offset+candidates.size()<total,
-                "Searched all currently accessible trips.",criteria.page(),criteria.pageSize(),total,(total+criteria.pageSize()-1)/criteria.pageSize()),true);
+        return matching(new BookingDiscoveryResult(status,total==1 && !candidates.isEmpty()?unique:null,candidates,
+                offset+candidates.size()<total,
+                "Searched all currently accessible " +
+                        "trips.",criteria.page(),criteria.pageSize(),total,(total+criteria.pageSize()-1)/criteria.pageSize()),true);
     }
     private static List<String> nameTokens(String value){
         if(value==null || value.isBlank())return List.of();
@@ -247,8 +265,10 @@ public class BookingDiscoveryService {
     private static BookingDiscoveryResult matching(BookingDiscoveryResult result,boolean fallback){
         if(!fallback)return result;
         return new BookingDiscoveryResult(result.status(),result.resolvedReservationId(),result.candidates(),result.hasMoreCandidates(),
-                result.explanation()+" Name fallback used case/whitespace/punctuation normalization and required every supplied whole token in any order; no other filters were relaxed.",
-                result.page(),result.pageSize(),result.totalMatches(),result.totalPages(),result.daySearch(),NameMatching.WHOLE_TOKEN_FALLBACK);
+                result.explanation()+" Name fallback used case/whitespace/punctuation normalization and required every supplied whole " +
+                        "token in any order; no other filters were relaxed.",
+                result.page(),result.pageSize(),result.totalMatches(),result.totalPages(),result.daySearch(),
+                        NameMatching.WHOLE_TOKEN_FALLBACK);
     }
 
     private static boolean explicit(BookingDiscoveryCriteria c){
@@ -264,11 +284,11 @@ public class BookingDiscoveryService {
         if(tripWide && (explicit(criteria) || criteria.contextReservationId()!=null))
             return empty(Status.INVALID_CRITERIA,"TRIP_WIDE cannot be combined with filters or booking context; use FILTERED instead.");
         if(!tripWide && !explicit(criteria) && searchId(criteria)==null)
-            return empty(Status.INSUFFICIENT_CRITERIA,"Identify a booking using a reference, name, provider, type, date or reservation ID.");
+            return empty(Status.INSUFFICIENT_CRITERIA,
+                    "Identify a booking using a reference, name, provider, type, date or reservation ID.");
         return null;
     }
 
-    /** Re-runs discovery and delegates to Slice A, which rechecks membership and source-document privacy. */
     @Transactional(readOnly=true)
     public BookingInformation informationForUnique(Long tripId,BookingDiscoveryCriteria criteria,Long actorId){
         var result=search(tripId,criteria,actorId);
@@ -304,7 +324,8 @@ public class BookingDiscoveryService {
         LocalDate lower=first.isBefore(last)?first:last,upper=first.isAfter(last)?first:last;
         return (from==null || !upper.isBefore(from)) && (to==null || !lower.isAfter(to));
     }
-    private static boolean contains(String value,String query){return text(query)==null || text(value)!=null && text(value).contains(text(query));}
+    private static boolean contains(String value,String query){return text(query)==null || text(value)!=null
+            && text(value).contains(text(query));}
     private static String text(String value){return value==null || value.isBlank()?null:value.strip().toLowerCase(Locale.ROOT);}
     private static BookingDiscoveryResult empty(Status status,String explanation){
         return new BookingDiscoveryResult(status,null,List.of(),false,explanation,0,BookingDiscoveryCriteria.DEFAULT_PAGE_SIZE,0,0);

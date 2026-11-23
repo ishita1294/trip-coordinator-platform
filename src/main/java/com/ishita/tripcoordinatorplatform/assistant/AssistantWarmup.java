@@ -31,11 +31,9 @@ public class AssistantWarmup {
     }
     AssistantWarmup(ObjectProvider<AssistantModel> model,Executor background){this.model=model;this.background=background;}
 
-    /** Starts the warm-up in the background once the application is ready; returns at once. */
     @EventListener(ApplicationReadyEvent.class)
     public void onReady(){background.execute(this::warmUp);}
 
-    /** Sends the one warm-up request and logs the outcome; nothing it does can fail the application. */
     void warmUp(){
         long started=System.nanoTime();
         try {

@@ -15,9 +15,9 @@ import java.time.Instant;
 import java.util.*;
 import static com.ishita.tripcoordinatorplatform.response.BookingInformation.*;
 
-/** Reads one saved booking and its exact source without exposing another uploader's private document. */
 @Service
-@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
+        type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 public class BookingInformationService {
     private final ReservationRepository reservations;
     private final BookingConfirmationReceiptRepository receipts;
@@ -50,7 +50,8 @@ public class BookingInformationService {
         }
         if(extraction==null){
             if(reservation==null)throw missing();
-            return result(reservationId,reservation,SourceStatus.UNAVAILABLE,"No confirmed source association is available; no association was inferred.");
+            return result(reservationId,reservation,SourceStatus.UNAVAILABLE,
+                    "No confirmed source association is available; no association was inferred.");
         }
         var document=extraction.getTravelDocument();
         if(document==null || !Objects.equals(document.getTrip().getId(),tripId)){
@@ -67,11 +68,13 @@ public class BookingInformationService {
                 || receipt.getOriginalBookingIndex()!=index))
             return result(reservationId,reservation,SourceStatus.INCONSISTENT,"Confirmation provenance is inconsistent.");
         if(reservation!=null && reservation.getType()!=ReservationType.ACTIVITY)
-            return result(reservationId,reservation,SourceStatus.UNSUPPORTED_CONTRACT,"Semantic booking details currently support tours and attractions only.");
+            return result(reservationId,reservation,SourceStatus.UNSUPPORTED_CONTRACT,
+                    "Semantic booking details currently support tours and attractions only.");
         try {
             var decoded=new TourExtractionCodec(mapper).decode(extraction.getExtractedData());
             var v3=decoded.reading();
-            if(v3==null)return result(reservationId,reservation,SourceStatus.UNSUPPORTED_CONTRACT,"This extraction remains readable through document review; this API requires V3 semantic facts.");
+            if(v3==null)return result(reservationId,reservation,SourceStatus.UNSUPPORTED_CONTRACT,
+                    "This extraction remains readable through document review; this API requires V3 semantic facts.");
             if(index>=v3.bookings().size() || v3.bookings().get(index).bookingIndex()!=index)throw inconsistent();
             var hash=TourCorrectionService.hash(extraction.getExtractedData());
             if(receipt!=null && (!hash.equals(receipt.getExtractionSha256()) || receipt.getSchemaVersion()!=3
@@ -84,7 +87,8 @@ public class BookingInformationService {
             for(var fact:v3.supplementalFacts()){
                 var scope=fact.applicability();
                 if(scope.status()!=BookingFact.Status.CLEAR){
-                    if(scope.alternatives().isEmpty() || scope.alternatives().stream().anyMatch(s->couldApply(s,bookingIndex)))unresolved.add(fact);
+                    if(scope.alternatives().isEmpty()
+                            || scope.alternatives().stream().anyMatch(s->couldApply(s,bookingIndex)))unresolved.add(fact);
                 }else if(scope.value().kind()==SupplementalReadingFact.ScopeKind.DOCUMENT)notices.add(fact);
                 else if(couldApply(scope.value(),index))applicable.add(fact);
             }
@@ -107,7 +111,8 @@ public class BookingInformationService {
             Reservation reservation,BookingConfirmationReceipt receipt,TourReading v3){
         Long lastId=receipt==null?reservation.getCorrectionReviewId():receipt.getAcceptedReviewId();
         var history=bookingState.accepted(document,extraction);
-        var last=lastId==null?null:history.stream().filter(r->r.id.equals(lastId)).findFirst().orElseThrow(BookingInformationService::inconsistent);
+        var last=lastId==null?null:history.stream().filter(r->r.id.equals(lastId)).findFirst()
+                .orElseThrow(BookingInformationService::inconsistent);
         if(last!=null && receipt!=null && !Objects.equals(receipt.getAcceptedReviewVersion(),last.version))throw inconsistent();
         Instant cutoff=receipt!=null?receipt.getConfirmedAt():last==null?Instant.MIN:last.acceptedAt;
         var result=new ArrayList<AcceptedReview>();
@@ -135,13 +140,16 @@ public class BookingInformationService {
         return scope.kind()!=SupplementalReadingFact.ScopeKind.BOOKINGS || scope.bookingIndexes().contains(index);
     }
     private static CurrentBooking current(Reservation r){
-        return r==null?null:new CurrentBooking(r.getType(),r.getName(),r.getProvider(),r.getConfirmationNumber(),r.getConfirmationNumberType(),
+        return r==null?null:new CurrentBooking(r.getType(),r.getName(),r.getProvider(),r.getConfirmationNumber(),
+                r.getConfirmationNumberType(),
                 r.getStatus(),r.getStartDateTime(),r.getEndDateTime(),r.getScheduleTimeZone(),r.getRequiredArrivalAt(),r.getLocation(),
-                r.getStructuredLocation(),r.getEndingLocation(),r.getEndingPlaceId(),r.getEndingLocationSource(),r.getEndingLocationVersion(),
+                r.getStructuredLocation(),r.getEndingLocation(),r.getEndingPlaceId(),r.getEndingLocationSource(),
+                        r.getEndingLocationVersion(),
                 r.getEndpointClarification(),r.getEndpointUpdate());
     }
     private static BookingInformation result(Long id,Reservation reservation,SourceStatus status,String reason){
-        return new BookingInformation(id,reservation==null?Presence.RESERVATION_DELETED:Presence.SAVED,current(reservation),new Source(status,reason,null));
+        return new BookingInformation(id,reservation==null?Presence.RESERVATION_DELETED:Presence.SAVED,current(reservation),
+                new Source(status,reason,null));
     }
     private static IllegalArgumentException inconsistent(){return new IllegalArgumentException("Inconsistent booking provenance");}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"Reservation not found");}

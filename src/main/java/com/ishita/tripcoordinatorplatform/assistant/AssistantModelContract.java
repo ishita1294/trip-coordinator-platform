@@ -5,7 +5,6 @@ import com.openai.models.responses.FunctionTool;
 import com.ishita.tripcoordinatorplatform.model.ReservationType;
 import java.util.*;
 
-/** Defines the assistant instructions, supported read-only tools and required reply format. */
 public final class AssistantModelContract {
     private AssistantModelContract() {}
     /**
@@ -123,7 +122,7 @@ public final class AssistantModelContract {
             Never present an answer from one trip as if it covered all trips,
             and do not say a booking is the only one overall unless every trip was searched.
             When the user asks about a place, topic or kind of booking across "any", "all" or "every" trip, or about all
-            their bookings (for example "anything booked in Boston in any of my trips"), list every booking with
+            their bookings (for example "anything booked in a given city in any of my trips"), list every booking with
             scope ALL_ACCESSIBLE_TRIPS and mode TRIP_WIDE, with no name filter, then pick the ones that fit from each
             booking's name, place, trip, dates and type. A name filter only matches words in a booking's own name, so
             a tour or flight that does not contain the place name would be missed; never answer from name matches alone.
@@ -185,16 +184,19 @@ public final class AssistantModelContract {
     public enum SourceKind { CURRENT_BOOKING, ORIGINAL_DOCUMENT, ACCEPTED_CORRECTION }
     public record SourceReference(Long reservationId,SourceKind kind) {}
     public record Reply(String answer,FocusAction focusAction,Long focusReservationId,
-            List<Long> discussedReservationIds,List<SourceReference> sources,FocusAction tripFocusAction,Long focusTripId,List<Long> discussedTripIds,FocusAction groupAction) {
+            List<Long> discussedReservationIds,List<SourceReference> sources,FocusAction tripFocusAction,Long focusTripId,
+                    List<Long> discussedTripIds,FocusAction groupAction) {
         public Reply {
             tripFocusAction=tripFocusAction==null?FocusAction.KEEP:tripFocusAction;
             discussedTripIds=discussedTripIds==null?List.of():List.copyOf(discussedTripIds);
         }
-        public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,List<SourceReference> sources,
+        public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,
+                List<SourceReference> sources,
                 FocusAction tripFocusAction,Long focusTripId,List<Long> discussedTripIds){
             this(answer,focusAction,focusReservationId,discussedReservationIds,sources,tripFocusAction,focusTripId,discussedTripIds,null);
         }
-        public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,List<SourceReference> sources){
+        public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,
+                List<SourceReference> sources){
             this(answer,focusAction,focusReservationId,discussedReservationIds,sources,FocusAction.KEEP,null,List.of());
         }
     }
@@ -207,15 +209,23 @@ public final class AssistantModelContract {
     public static List<FunctionTool> tools(){
         var criteria=new LinkedHashMap<String,Object>();
         criteria.put("tripId",ordered("type",List.of("integer","null"),"minimum",1));
-        criteria.put("includeDetails",ordered("type","boolean","description","Explicitly request current and permitted source information for each booking on this page. False keeps summary/count searches lightweight. Does not resolve ambiguity."));
+        criteria.put("includeDetails",
+                ordered("type","boolean","description",
+                "Explicitly request current and permitted source information for each booking on this page. False keeps summary/count " +
+                "searches lightweight. Does not resolve ambiguity."));
         criteria.put("scope",ordered("type","string","enum",List.of("TRIP","ALL_ACCESSIBLE_TRIPS"),
-                "description","ALL_ACCESSIBLE_TRIPS searches every currently authorized trip in one query; tripId must be null. TRIP requires tripId."));
+                "description","ALL_ACCESSIBLE_TRIPS searches every currently authorized trip in one query; tripId must be null. TRIP " +
+                        "requires tripId."));
         criteria.put("daySearch",ordered("anyOf",List.of(object(ordered(
-                "date",ordered("type",List.of("string","null"),"format","date","description","Null means today at the turn's asOf; otherwise an explicit local day."),
-                "timeZone",ordered("type",List.of("string","null"),"description","Explicit reliably established IANA timezone, or null to use validated device timezone. Ask for clarification if neither is available."))),ordered("type","null")),
+                "date",ordered("type",List.of("string","null"),"format","date","description",
+                        "Null means today at the turn's asOf; otherwise an explicit local day."),
+                "timeZone",ordered("type",List.of("string","null"),"description",
+                        "Explicit reliably established IANA timezone, or null to use validated device timezone. Ask for clarification if " +
+                        "neither is available."))),ordered("type","null")),
                 "description","Distinct timezone-aware day search. Null preserves ordinary saved-local-date filters."));
         criteria.put("mode",ordered("type","string","enum",List.of("FILTERED","TRIP_WIDE"),
-                "description","FILTERED identifies matching bookings using filters or context. TRIP_WIDE lists and counts all reservations in the selected scope without filters or context."));
+                "description","FILTERED identifies matching bookings using filters or context. TRIP_WIDE lists and counts all " +
+                        "reservations in the selected scope without filters or context."));
         criteria.put("name",nullable("string"));
         var types=new ArrayList<Object>();for(var t:ReservationType.values())types.add(t.name());types.add(null);
         criteria.put("type",ordered("type",List.of("string","null"),"enum",types));
@@ -236,15 +246,24 @@ public final class AssistantModelContract {
         for(String key:List.of("date","fromDate","toDate"))tripCriteria.put(key,ordered("type",List.of("string","null"),"format","date"));
         tripCriteria.put("page",ordered("type",List.of("integer","null"),"minimum",0));
         tripCriteria.put("pageSize",ordered("type",List.of("integer","null"),"minimum",1,"maximum",100));
-        return List.of(tool("findTrips","Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
-                tool("findBookings","Find, list or count saved bookings across ALL_ACCESSIBLE_TRIPS or in one explicitly targeted TRIP. All-trip candidates include their trip for subsequent reads. Select FILTERED for criteria/context or TRIP_WIDE for unfiltered retrieval. Preserve ambiguity and pagination. Request includeDetails for factual questions needing information beyond the summary.",object(criteria)),
-                tool("getBookingInformation","Read one authorized booking's current values, original claims, accepted changes and permitted evidence.",
-                        object(ordered("reservationId",ordered("type","integer","minimum",1),"tripId",ordered("type","integer","minimum",1)))));
+        return List.of(tool("findTrips",
+                "Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. " +
+                "Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
+                tool("findBookings",
+                        "Find, list or count saved bookings across ALL_ACCESSIBLE_TRIPS or in one explicitly targeted TRIP. All-trip " +
+                        "candidates include their trip for subsequent reads. Select FILTERED for criteria/context or TRIP_WIDE for " +
+                        "unfiltered retrieval. Preserve ambiguity and pagination. Request includeDetails for factual questions needing " +
+                        "information beyond the summary.",object(criteria)),
+                tool("getBookingInformation",
+                        "Read one authorized booking's current values, original claims, accepted changes and permitted evidence.",
+                        object(ordered("reservationId",ordered("type","integer","minimum",1),"tripId",
+                                ordered("type","integer","minimum",1)))));
     }
     public static Map<String,Object> replySchema(){
         return object(ordered("tripFocusAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),
                 "groupAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),
-                "focusTripId",nullable("integer"),"discussedTripIds",ordered("type","array","maxItems",20,"items",ordered("type","integer","minimum",1)),"answer",ordered("type","string","minLength",1,"maxLength",14000),
+                "focusTripId",nullable("integer"),"discussedTripIds",ordered("type","array","maxItems",20,"items",
+                        ordered("type","integer","minimum",1)),"answer",ordered("type","string","minLength",1,"maxLength",14000),
                 "focusAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),"focusReservationId",nullable("integer"),
                 "discussedReservationIds",ordered("type","array","maxItems",20,"items",ordered("type","integer","minimum",1)),
                 "sources",ordered("type","array","maxItems",20,"items",object(ordered("reservationId",ordered("type","integer","minimum",1),
@@ -268,6 +287,7 @@ public final class AssistantModelContract {
     private static Map<String,Object> object(Map<String,Object> properties){
         return ordered("type","object","properties",properties,"required",List.copyOf(properties.keySet()),"additionalProperties",false);
     }
-    private static FunctionTool tool(String name,String description,Map<String,Object> parameters){return FunctionTool.builder().name(name).description(description)
+    private static FunctionTool tool(String name,String description,Map<String,
+            Object> parameters){return FunctionTool.builder().name(name).description(description)
             .parameters(JsonValue.from(parameters).convert(FunctionTool.Parameters.class)).strict(true).build();}
 }

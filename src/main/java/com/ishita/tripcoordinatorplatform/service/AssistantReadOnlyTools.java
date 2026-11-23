@@ -9,10 +9,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * Checks conversation access and runs supported booking reads as the signed-in user. Results are
- * returned without being saved or changing context.
- */
 @Service
 @ConditionalOnWebApplication(type=ConditionalOnWebApplication.Type.SERVLET)
 public class AssistantReadOnlyTools {
@@ -44,7 +40,8 @@ public class AssistantReadOnlyTools {
             if(target==null || target<=0)return new Failure(Error.INVALID_ARGUMENT,"Booking tools require an explicit trip ID.");
             return switch(call){
                 case DiscoverTrips ignored -> throw new IllegalStateException("Trip discovery was already handled.");
-                case DiscoverBookings search -> discover(tripId,conversationId,search,search.daySearch()==null?discovery.search(target,search.criteria(),actor)
+                case DiscoverBookings search -> discover(tripId,conversationId,search,
+                        search.daySearch()==null?discovery.search(target,search.criteria(),actor)
                         :discovery.searchDay(target,search.criteria(),actor,search.daySearch()),target);
                 case ReadBooking read -> {
                     if(read.reservationId()==null || read.reservationId()<=0)
