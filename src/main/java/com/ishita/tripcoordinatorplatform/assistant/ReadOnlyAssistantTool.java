@@ -1,5 +1,6 @@
 package com.ishita.tripcoordinatorplatform.assistant;
 
+import com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeasibility;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
 import com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult;
@@ -43,8 +44,8 @@ public final class ReadOnlyAssistantTool {
     public record ExploreWindow(String id, LocalDate date, String timeZone, LocalDateTime localStart, LocalDateTime localEnd,
             Long minutes) {}
     /** What the model sees of one place: its ID and facts about the visit, never a name, address or route. */
-    public record ExplorePlace(String placeId, String whyItFits, Long travelMinutes, Instant visitStartsAt, Instant visitEndsAt,
-            String hours) {}
+    public record ExplorePlace(String placeId, String whyItFits, VisitFeasibility.Status status, Long travelMinutes,
+            Instant visitStartsAt, Instant visitEndsAt, Instant opensAt, Instant closesAt, boolean usualHours) {}
     public record ExploreOutcome(ExploreStatus status, List<ExploreWindow> windows, List<ExplorePlace> places,
             List<String> warnings) implements Result {
         public ExploreOutcome {
