@@ -18,21 +18,12 @@ public record TravellerPreferences(
         List<String> avoid,
         String travellingWith) {
 
-    /** Preferences with nothing filled in. */
+    /** Reads an older budget word (low, medium, high) as its current level so every reader sees only the four current ones. */
+    public TravellerPreferences {
+        budget = Budgets.current(budget);
+    }
+
     public static TravellerPreferences empty() {
         return new TravellerPreferences(null, null, null, null, null, null, null, null, null);
-    }
-
-    /** Puts this trip's choices on top of the person's defaults, field by field: a filled-in trip field wins. */
-    public TravellerPreferences withOverride(TravellerPreferences trip) {
-        return new TravellerPreferences(
-                pick(trip.interests, interests), pick(trip.cuisines, cuisines),
-                pick(trip.diet, diet), pick(trip.pace, pace), pick(trip.budget, budget),
-                pick(trip.maxWalkingMinutes, maxWalkingMinutes), pick(trip.travelModes, travelModes),
-                pick(trip.avoid, avoid), pick(trip.travellingWith, travellingWith));
-    }
-
-    private static <T> T pick(T tripValue, T personalValue) {
-        return tripValue != null ? tripValue : personalValue;
     }
 }

@@ -17,13 +17,11 @@ public class TravellerPreferencesService {
         this.perTrip = perTrip;
     }
 
-    /** The person's own preferences; empty if they have not saved any. */
     @Transactional(readOnly = true)
     public TravellerPreferences mine(Long userId) {
         return personal.findById(userId).map(SavedTravellerPreferences::getPreferences).orElse(TravellerPreferences.empty());
     }
 
-    /** Replaces the person's own preferences with the checked ones. */
     @Transactional
     public TravellerPreferences saveMine(Long userId, TravellerPreferences sent) {
         TravellerPreferences checked = PreferenceChecks.check(sent, false);
@@ -33,14 +31,12 @@ public class TravellerPreferencesService {
         return checked;
     }
 
-    /** The person's changes for one trip; empty if they have none. */
     @Transactional(readOnly = true)
     public TravellerPreferences tripOverride(Long tripId, Long userId) {
         return perTrip.findByTripIdAndUserId(tripId, userId).map(SavedTripPreferences::getPreferences)
                 .orElse(TravellerPreferences.empty());
     }
 
-    /** Replaces the person's changes for one trip with the checked ones. */
     @Transactional
     public TravellerPreferences saveTripOverride(Long tripId, Long userId, TravellerPreferences sent) {
         TravellerPreferences checked = PreferenceChecks.check(sent, true);
@@ -50,15 +46,18 @@ public class TravellerPreferencesService {
         return checked;
     }
 
-    /** Removes the person's changes for one trip, so their own preferences apply again. Nothing happens if there are none. */
     @Transactional
     public void deleteTripOverride(Long tripId, Long userId) {
         perTrip.findByTripIdAndUserId(tripId, userId).ifPresent(perTrip::delete);
     }
 
-    /** What applies on this trip: the person's own preferences with their trip changes on top, field by field. */
+    /**
+     * What applies on this trip: when the person has saved preferences for this trip, exactly those (a field left empty means
+     * "none", it does not fall back to their everyday ones); otherwise their own everyday preferences.
+     */
     @Transactional(readOnly = true)
     public TravellerPreferences effective(Long tripId, Long userId) {
-        return mine(userId).withOverride(tripOverride(tripId, userId));
+        return perTrip.findByTripIdAndUserId(tripId, userId).map(SavedTripPreferences::getPreferences)
+                .orElseGet(() -> mine(userId));
     }
 }
