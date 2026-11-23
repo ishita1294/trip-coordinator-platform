@@ -1,11 +1,6 @@
 import { useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
 
-/**
- * Keeps track of the "suggest a fix" and "apply this fix" steps for itinerary clashes: which suggestions have come
- * back, what is loading, and any error to show. The itinerary screen uses it so the clash logic stays in one place.
- * `reloadItinerary` refreshes the schedule after a fix; `updateSelectedItem` keeps the open item in step with it.
- */
 export default function useConflictResolution({ tripId, memberId, reloadItinerary, updateSelectedItem }) {
   const [resolutionSuggestions, setResolutionSuggestions] = useState({});
   const [suggestionLoadingId, setSuggestionLoadingId] = useState(null);
@@ -16,7 +11,6 @@ export default function useConflictResolution({ tripId, memberId, reloadItinerar
   const conflictUrl = conflictId => `/api/trips/${tripId}/members/${memberId}/itinerary/conflicts/${conflictId}`;
   const clearOne = (setter, conflictId) => setter(current => ({ ...current, [conflictId]: null }));
 
-  /** Asks the server for ways to fix one clash and keeps the answer (or a plain reason there is none). */
   async function suggestResolutions(conflictId) {
     setVisibleSuggestionConflictId(conflictId);
     setSuggestionLoadingId(conflictId);
@@ -40,7 +34,6 @@ export default function useConflictResolution({ tripId, memberId, reloadItinerar
     }
   }
 
-  /** Applies one suggested fix, then reloads the schedule; a refusal is shown beside the clash. */
   async function applyConflictResolution(conflictId, suggestion) {
     setApplyLoadingId(conflictId);
     clearOne(setApplyErrors, conflictId);
@@ -71,13 +64,11 @@ export default function useConflictResolution({ tripId, memberId, reloadItinerar
     }
   }
 
-  /** Forgets old suggestion messages, for when a different item is opened. */
   function clearMessages() {
     setSuggestionErrors({});
     setApplyErrors({});
   }
 
-  /** Forgets everything shown for the open item, for when its pop-up closes. */
   function reset() {
     setVisibleSuggestionConflictId(null);
     clearMessages();

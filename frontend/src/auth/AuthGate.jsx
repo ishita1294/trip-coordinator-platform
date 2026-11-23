@@ -28,19 +28,23 @@ export default function AuthGate({ children }) {
             : 'Unable to initialize your account.');
           const me = await response.json();
           if (active && request === generation.current) {verifiedIdentity.current=identity;setActor(me);}
-        } catch (failure) { if (active && request === generation.current) {verifiedIdentity.current=null;setActor(null);setError(failure.message);} }
+        } catch (failure) { if (active && request === generation.current) {verifiedIdentity.current=null;setActor(null);
+        setError(failure.message);} }
       }
       if (active && request === generation.current) setLoading(false);
     }
     const initialGeneration=generation.current;
-    initializeSession().then(user => { if (generation.current === initialGeneration) return load(user); }).catch(() => { if(active) {setError('Sign-in could not be completed. Please try again.');setLoading(false);} });
+    initializeSession().then(user => { if (generation.current === initialGeneration) return load(user); }).catch(() =>
+      { if(active) {setError('Sign-in could not be completed. Please try again.');setLoading(false);} });
     const loaded = user => { setError(''); load(user); };
-    const unloaded = () => { if(!active)return;clearUiSession();++generation.current; if(active) {verifiedIdentity.current=null;setSession(null);setActor(null);setLoading(false);} };
+    const unloaded = () => { if(!active)return;clearUiSession();++generation.current;
+    if(active) {verifiedIdentity.current=null;setSession(null);setActor(null);setLoading(false);} };
     const expired = () => { unloaded(); setError('Your session has expired. Please sign in again.'); };
     manager?.events.addUserLoaded(loaded);
     manager?.events.addUserUnloaded(unloaded);
     manager?.events.addSilentRenewError(expired);
-    return () => { active=false; manager?.events.removeUserLoaded(loaded);manager?.events.removeUserUnloaded(unloaded);manager?.events.removeSilentRenewError(expired); };
+    return () => { active=false; manager?.events.removeUserLoaded(loaded);manager?.events.removeUserUnloaded(unloaded);
+    manager?.events.removeSilentRenewError(expired); };
   }, []);
   if (actor && session) return <div key={`${session.profile.sub}:${actor.id}`}>
     <div className="account-bar"><span>{actor.name}</span><button type="button" onClick={logout}>Sign out / switch account</button></div>
@@ -50,7 +54,8 @@ export default function AuthGate({ children }) {
     <h1>Travel Intelligence</h1><p>Sign in to access your trips and shared travel plans.</p>
     {loading ? <p role="status">Restoring your session…</p> : <>
       {error && <p role="alert" className="status-message error">{error}</p>}
-      {!configurationError && <button type="button" onClick={() => manager.signinRedirect().catch(() => setError('Unable to start sign-in.'))}>Sign in</button>}
+      {!configurationError && <button type="button"
+        onClick={() => manager.signinRedirect().catch(() => setError('Unable to start sign-in.'))}>Sign in</button>}
       {session && <button type="button" onClick={logout}>Sign out / switch account</button>}
     </>}
   </section></main>;

@@ -62,6 +62,7 @@ export async function logout() {
   try { await manager.revokeTokens(['refresh_token']); }
   finally {
     try {await manager.removeUser();} finally {clearUiSession();}
-    window.location.assign(`${domain}/logout?client_id=${encodeURIComponent(clientId)}&logout_uri=${encodeURIComponent(window.location.origin + '/')}`);
+    window.location.assign(
+      `${domain}/logout?client_id=${encodeURIComponent(clientId)}&logout_uri=${encodeURIComponent(window.location.origin + '/')}`);
   }
 }

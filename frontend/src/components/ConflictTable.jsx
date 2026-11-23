@@ -1,6 +1,5 @@
 import { conflictTypeLabel } from '../utils/itineraryFormatting.js';
 
-/** A word such as OPEN shown the way people read it (the clash type uses conflictTypeLabel instead). */
 function formatLabel(value) {
   return String(value || 'Unknown').replaceAll('_', ' ');
 }

@@ -21,16 +21,18 @@ async function request(url, signal, options = {}) {
 
 export const createConversation = (tripId, initialBookingId, signal) => request(base(), signal, {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ ...(tripId == null ? {} : { initialTripId: tripId }), ...(initialBookingId == null ? {} : { initialReservationId: initialBookingId }) }),
+  body: JSON.stringify({ ...(tripId == null ? {} : { initialTripId: tripId }),
+    ...(initialBookingId == null ? {} : { initialReservationId: initialBookingId }) }),
 });
 export const readConversation = (id, afterSequence, signal) => request(
   `${conversation(id)}?afterSequence=${afterSequence}&pageSize=50`, signal);
-export const submitMessage = (id, requestId, content, signal, selectedTripId = null, timeZone = null) => request(`${conversation(id)}/messages`, signal, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, content, ...(selectedTripId == null ? {} : { selectedTripId }), ...(timeZone == null ? {} : { timeZone }) }),
+export const submitMessage =
+  (id, requestId, content, signal, selectedTripId = null, timeZone = null) => request(`${conversation(id)}/messages`, signal, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, content,
+    ...(selectedTripId == null ? {} : { selectedTripId }), ...(timeZone == null ? {} : { timeZone }) }),
 });
 export const readTurn = (id, requestId, signal) => request(
   `${conversation(id)}/turns/${encodeURIComponent(requestId)}`, signal);
 
-// The short step Ask AI is on ("Checking your bookings") while a reply is being written. It is optional: callers ignore failures.
 export const readStage = (id, requestId, signal) => request(
   `${conversation(id)}/turns/${encodeURIComponent(requestId)}/stage`, signal);

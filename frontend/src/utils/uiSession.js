@@ -1,6 +1,7 @@
 // Clear only disposable UI choices, never OIDC state, saved preferences or domain data.
 export function clearUiSession() {
-  try {for(const key of Object.keys(window.sessionStorage))if(key.startsWith('travel-ui:'))window.sessionStorage.removeItem(key);}catch{/* Storage may be unavailable. */}
+  try {for(const key of Object.keys(window.sessionStorage))if(key.startsWith('travel-ui:'))window.sessionStorage.removeItem(key);
+  }catch{/* Storage may be unavailable. */}
 }
 export function synchronizeUiPrincipal(identity) {
   if(!identity){clearUiSession();return;}
@@ -14,7 +15,8 @@ export function synchronizeUiPrincipal(identity) {
 export const uiKey=(actorId,section,tripId='')=>actorId==null?null:`travel-ui:v1:${actorId}:${section}:${tripId}`;
 export function readUiSession(key) {
   if(!key)return null;
-  try {const value=JSON.parse(window.sessionStorage.getItem(key));return value && typeof value==='object' && !Array.isArray(value)?value:null;}catch{return null;}
+  try {const value=JSON.parse(window.sessionStorage.getItem(key));return value && typeof value==='object'
+    && !Array.isArray(value)?value:null;}catch{return null;}
 }
 export function writeUiSession(key,value) {
   if(!key)return;

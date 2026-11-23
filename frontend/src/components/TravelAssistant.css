@@ -1,6 +1,7 @@
 .travel-assistant { border: 1px solid #dce3ed; border-radius: 16px; background: #fff; overflow: hidden; }
 .assistant-chat { display: flex; flex-direction: column; max-width: 860px; margin: 0 auto; min-width: 0; }
-.assistant-chat header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; border-bottom: 1px solid #e8edf4; }
+.assistant-chat header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px;
+  border-bottom: 1px solid #e8edf4; }
 .assistant-chat h2 { font-size: 1.15rem; margin: 0 0 4px; }
 .assistant-caption { color: #5b677a; font-size: .9rem; line-height: 1.55; margin: 0; }
 .assistant-new { flex-shrink: 0; padding: 8px 14px; background: #fff; color: #203e71; border: 1px solid #c8d3e2; border-radius: 8px; }
@@ -16,9 +17,11 @@
 .assistant-message-text li { margin: .25em 0; }
 .assistant-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .assistant-sources span { border: 1px solid #d9e0eb; border-radius: 12px; padding: 3px 9px; font-size: .78rem; color: #435a77; }
-.assistant-composer { border-top: 1px solid #e8edf4; padding: 16px 24px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: end; }
+.assistant-composer { border-top: 1px solid #e8edf4; padding: 16px 24px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px; align-items: end; }
 .assistant-composer label { grid-column: 1 / -1; font-weight: 600; font-size: .88rem; }
-.assistant-composer textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 72px; max-height: 220px; padding: 11px 12px; font: inherit; line-height: 1.5; border: 1px solid #c8d3e2; border-radius: 10px; }
+.assistant-composer textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 72px; max-height: 220px;
+  padding: 11px 12px; font: inherit; line-height: 1.5; border: 1px solid #c8d3e2; border-radius: 10px; }
 .assistant-composer button { background: #203e71; color: #fff; padding: 11px 18px; border-radius: 8px; }
 .assistant-error { margin: 0 24px 14px; padding: 12px; border: 1px solid #e3b9b3; background: #fff7f5; border-radius: 10px; }
 .assistant-error p { margin: 0 0 8px; }
