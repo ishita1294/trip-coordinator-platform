@@ -9,8 +9,6 @@ import java.util.Set;
 public class FlightExtractionValidator {
     public void validate(FlightExtractionResult result) {
 
-        // AI extraction must contain at least one reservation
-        // before it can move forward to user review.
         if (result == null
                 || result.reservations() == null
                 || result.reservations().isEmpty()) {

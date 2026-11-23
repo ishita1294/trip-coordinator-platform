@@ -24,7 +24,8 @@ public final class UnstructuredTimeNotes {
             "(?<![\\d:.])(\\d{1,2})(?::([0-5]\\d))?\\s*([AaPp])\\.?[Mm]\\.?(?![A-Za-z])"
                     + "|(?<![\\d:.])([01]?\\d|2[0-3]):([0-5]\\d)(?![\\d:])");
     /** A UTC or GMT offset such as "UTC+05:30" or a bare "+05:30" is a time-zone label, not a clock time. */
-    private static final Pattern OFFSET = Pattern.compile("(?i)(?:UTC|GMT)\\s*[+\\-\u2212]\\s*\\d{1,2}(?::?[0-5]\\d)?|\\+\\d{1,2}:[0-5]\\d");
+    private static final Pattern OFFSET =
+            Pattern.compile("(?i)(?:UTC|GMT)\\s*[+\\-\u2212]\\s*\\d{1,2}(?::?[0-5]\\d)?|\\+\\d{1,2}:[0-5]\\d");
     /** Facts that only name something (the tour, its operator, reference, zone, status, links); their quotes are not scanned. */
     private static final Set<String> LABEL_FIELDS = Set.of("name", "provider", "bookingReference", "timezone", "lifecycle", "replaces");
     private static final int EXCERPT_REACH = 45;
@@ -32,7 +33,6 @@ public final class UnstructuredTimeNotes {
 
     private UnstructuredTimeNotes() {}
 
-    /** One plain-language note per distinct time that appears in the free text but in no time field. */
     public static List<String> notes(TourReading.Booking booking) {
         if (booking == null || isHistorical(booking)) return List.of();
         Set<Integer> structured = structuredMinutes(booking);
@@ -60,7 +60,6 @@ public final class UnstructuredTimeNotes {
         }
     }
 
-    /** Blanks out UTC offsets (keeping the text length, so the excerpt still lines up) before looking for clock times. */
     private static String maskOffsets(String text) {
         return OFFSET.matcher(text).replaceAll(found -> " ".repeat(found.group().length()));
     }
@@ -80,7 +79,6 @@ public final class UnstructuredTimeNotes {
         return Integer.parseInt(match.group(4)) * 60 + Integer.parseInt(match.group(5));
     }
 
-    /** A short stretch of the original wording around the time, so the reader can see where it came from. */
     private static String excerpt(String text, int from, int to) {
         int start = Math.max(0, from - EXCERPT_REACH);
         int end = Math.min(text.length(), to + EXCERPT_REACH);
@@ -88,7 +86,6 @@ public final class UnstructuredTimeNotes {
         return (start > 0 ? "…" : "") + piece + (end < text.length() ? "…" : "");
     }
 
-    /** Every time of day held by the start, end, required arrival or any time rule, including competing readings. */
     private static Set<Integer> structuredMinutes(TourReading.Booking b) {
         var minutes = new LinkedHashSet<Integer>();
         for (var fact : List.of(b.start(), b.end(), b.requiredArrival())) addMoments(fact, minutes);
@@ -119,17 +116,12 @@ public final class UnstructuredTimeNotes {
         if (moment != null && moment.time() != null) minutes.add(moment.time().getHour() * 60 + moment.time().getMinute());
     }
 
-    /**
-     * The text of every clear fact on the booking, keyed by the readable name of the field it belongs to. Nothing is
-     * picked from a fixed list: any fact the model filled in, now or in a future contract, is read the same way.
-     */
     private static Map<String, List<String>> freeText(TourReading.Booking b) {
         var texts = new LinkedHashMap<String, List<String>>();
         collectFacts(MAPPER.valueToTree(b), null, texts);
         return texts;
     }
 
-    /** Walks the booking's data and, at every fact (an object with status, value and evidence), gathers its text. */
     private static void collectFacts(JsonNode node, String field, Map<String, List<String>> texts) {
         if (node.isArray()) {
             node.forEach(child -> collectFacts(child, field, texts));
@@ -167,7 +159,6 @@ public final class UnstructuredTimeNotes {
         } else node.forEach(child -> textValues(child, into));
     }
 
-    /** "endingPoint" becomes "ending location" and any other field name is spelled out in lower-case words. */
     private static String readable(String field) {
         if (field == null) return "details";
         return switch (field) {

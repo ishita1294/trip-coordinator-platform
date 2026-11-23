@@ -9,25 +9,17 @@ import tools.jackson.databind.json.JsonMapper;
 import static com.ishita.tripcoordinatorplatform.ai.document.SourceBookingExtraction.*;
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Status.*;
 
-/** Explicit reader only. Does not select a worker route, emit V3, persist, or authorize confirmation. */
 public final class SourceBookingReader {
-    /** One schedule field (start, end or required arrival) worked out as a local time, with whether it resolves to one exact instant. */
     public record Projected(Target field, TourBookingFacts.LocalMoment moment,
             ReadingTimeRule.Relation relation, boolean inclusive,
             TemporalResolution temporalResolution, Instant instant) {}
 
-    /**
-     * Whether a local time maps to exactly one instant, or cannot because the time zone is unknown or the time falls in a daylight-saving
-     * gap or overlap.
-     */
     public enum TemporalResolution {
         UNIQUE_INSTANT, UNRESOLVED_TIMEZONE, DST_GAP, DST_OVERLAP
     }
 
-    /** A number worked out from the document's rules (such as lead minutes) and how it was derived. */
     public record ComputedQuantity(QuantityKind kind, Integer clauseIndex, int value, ReadingFact.TemporalBasis basis) {}
 
-    /** The checked schedule details of one booking: its computed times and quantities. */
     public record BookingView(int index, List<Projected> projections, List<ComputedQuantity> quantities,
             List<String> equivalentScheduleIds) {
         public BookingView {
@@ -41,16 +33,11 @@ public final class SourceBookingReader {
         }
     }
 
-    /** The result of reading a response: the validated facts, the source file hash and a view of each booking. */
     public record Read(SourceBookingExtraction facts, String sourceSha256, List<BookingView> bookings,
             int textMatchedSources, int unverifiedSources) {
         public Read { bookings = List.copyOf(bookings); }
     }
 
-    /**
-     * Reads the model's source-facts JSON strictly (no unknown or duplicate keys, no coerced types), checks it against the original
-     * document and returns the validated facts.
-     */
     public Read read(String json, JsonMapper mapper, DocumentAiInput original) {
         require(json != null && json.length() <= 100_000, "Source-fact response exceeds existing storage bound");
         require(original != null && original.content() != null && original.content().length > 0, "Original source is required");
@@ -83,7 +70,6 @@ public final class SourceBookingReader {
         return copy;
     }
 
-    /** Fails the read with the given reason when the condition is false. */
     private static void require(boolean valid, String reason) {
         if (!valid)
             throw new InvalidDocumentExtractionException(reason);
@@ -93,7 +79,6 @@ public final class SourceBookingReader {
 
     private static void bounded(List<?> list, int max) { require(list != null && list.size() <= max, "Missing or oversized collection"); }
 
-    /** Checks one extraction: sources, clauses, bookings and their schedules must be consistent and fit within size limits. */
     private static final class Validation {
         final SourceBookingExtraction extraction;
         final DocumentAiInput original;
@@ -106,7 +91,6 @@ public final class SourceBookingReader {
             this.original = original;
         }
 
-        /** Checks a list of source references: bounded, no duplicates, all known, and non-empty when evidence is required. */
         void refs(List<Integer> refs, boolean required) {
             bounded(refs, 32);
             require(!required || !refs.isEmpty(), "Established claim requires source evidence");
@@ -119,10 +103,6 @@ public final class SourceBookingReader {
 
         <T> void fact(Fact<T> f, Consumer<T> value) { fact(f, value, false); }
 
-        /**
-         * Checks one stated fact: its status, evidence and alternatives must agree (a clear fact has one value, an unresolved one has
-         * none).
-         */
         <T> void fact(Fact<T> f, Consumer<T> value, boolean calculated) {
             require(f != null && f.status() != null, "Explicit fact status is required");
             bounded(f.alternatives(), 16);
@@ -144,7 +124,6 @@ public final class SourceBookingReader {
             }
         }
 
-        /** Checks which bookings a statement applies to: the list must match the kind of scope and point at real bookings. */
         void scope(Scope s) {
             require(s != null && s.kind() != null, "Scope is required");
             bounded(s.bookings(), 12);
@@ -154,7 +133,6 @@ public final class SourceBookingReader {
                 require(i != null && i >= 0 && i < extraction.bookings().size(), "Unknown applicability target");
         }
 
-        /** Checks whether a statement is conditional: a condition needs its source passage, and an unresolved condition cannot be clear. */
         void condition(ReadingAssertion.Conditionality c, List<Integer> refs, boolean clear) {
             require(c != null, "Condition decision required");
             refs(refs, c == ReadingAssertion.Conditionality.CONDITIONAL);
@@ -162,7 +140,6 @@ public final class SourceBookingReader {
             require(!clear || c != ReadingAssertion.Conditionality.UNRESOLVED, "Unresolved condition cannot be clear");
         }
 
-        /** Runs all the checks on the extraction and builds the Read result. */
         Read read() {
             require(extraction != null && extraction.schemaVersion() == SCHEMA_VERSION && CONTRACT.equals(extraction.contract()),
                     "Wrong source-facts contract");
@@ -244,7 +221,6 @@ public final class SourceBookingReader {
             return new Read(extraction, TourExtractionCodec.sourceSha256(original.content()), views, matched, unverified);
         }
 
-        /** Follows replacement links between bookings and fails if they form a cycle. */
         void visit(int i, Set<Integer> path, Set<Integer> done) {
             if (done.contains(i))
                 return;
@@ -262,7 +238,6 @@ public final class SourceBookingReader {
             done.add(i);
         }
 
-        /** Checks a location has a name or address and, if it has coordinates, a valid latitude and longitude pair. */
         void location(TourBookingFacts.DocumentLocation l) {
             require(l != null && (text(l.name()) || text(l.address())), "Location needs a source-supported name/address");
             require((l.latitude() == null) == (l.longitude() == null), "Incomplete coordinate pair");

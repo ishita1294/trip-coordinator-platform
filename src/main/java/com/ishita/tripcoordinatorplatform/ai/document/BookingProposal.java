@@ -5,7 +5,6 @@ import java.time.LocalDateTime;
 import java.util.*;
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Status.*;
 
-/** Explicit boundary into existing booking fields. Full source facts remain in the immutable envelope. */
 public record BookingProposal(AttractionTourBookingExtraction booking, LocalDateTime requiredArrivalLocal,
                                       String endingLocationChoice, List<String> unresolvedFields) {
     public static BookingProposal fromReading(TourReading.Booking b,
@@ -27,11 +26,16 @@ public record BookingProposal(AttractionTourBookingExtraction booking, LocalDate
     private static TourBookingFacts.Booking authoritativeReading(TourReading.Booking b,
             Map<ReadingFact.Reference,TourReadingValidator.Verification> checks) {
         return new TourBookingFacts.Booking(b.bookingIndex(),safe(b.name(),b,BookingFact.Field.NAME,checks),
-                safe(b.provider(),b,BookingFact.Field.PROVIDER,checks),safe(b.bookingReference(),b,BookingFact.Field.BOOKING_REFERENCE,checks),
-                safe(b.start(),b,BookingFact.Field.START,checks),safe(b.end(),b,BookingFact.Field.END,checks),safe(b.timezone(),b,BookingFact.Field.TIMEZONE,checks),
-                safe(b.durationMinutes(),b,BookingFact.Field.DURATION_MINUTES,checks),safe(b.requiredArrival(),b,BookingFact.Field.REQUIRED_ARRIVAL,checks),
-                safe(b.arrivalLeadMinutes(),b,BookingFact.Field.ARRIVAL_LEAD_MINUTES,checks),safe(b.meetingPoint(),b,BookingFact.Field.MEETING_POINT,checks),
-                safe(b.endingPoint(),b,BookingFact.Field.ENDING_POINT,checks),safe(b.instructions(),b,BookingFact.Field.INSTRUCTIONS,checks),List.of());
+                safe(b.provider(),b,BookingFact.Field.PROVIDER,checks),safe(b.bookingReference(),b,BookingFact.Field.BOOKING_REFERENCE,
+                        checks),
+                safe(b.start(),b,BookingFact.Field.START,checks),safe(b.end(),b,BookingFact.Field.END,checks),safe(b.timezone(),b,
+                        BookingFact.Field.TIMEZONE,checks),
+                safe(b.durationMinutes(),b,BookingFact.Field.DURATION_MINUTES,checks),safe(b.requiredArrival(),b,
+                        BookingFact.Field.REQUIRED_ARRIVAL,checks),
+                safe(b.arrivalLeadMinutes(),b,BookingFact.Field.ARRIVAL_LEAD_MINUTES,checks),safe(b.meetingPoint(),b,
+                        BookingFact.Field.MEETING_POINT,checks),
+                safe(b.endingPoint(),b,BookingFact.Field.ENDING_POINT,checks),safe(b.instructions(),b,BookingFact.Field.INSTRUCTIONS,
+                        checks),List.of());
     }
     private static boolean usable(ReadingFact<?> f,int index,BookingFact.Field field,
             Map<ReadingFact.Reference,TourReadingValidator.Verification> checks) {
@@ -41,7 +45,8 @@ public record BookingProposal(AttractionTourBookingExtraction booking, LocalDate
     private static <T> BookingFact<T> safe(ReadingFact<T> f,TourReading.Booking b,BookingFact.Field field,
             Map<ReadingFact.Reference,TourReadingValidator.Verification> checks) {
         return usable(f,b.bookingIndex(),field,checks)?f.shape():new BookingFact<>(BookingFact.Status.MISSING,null,List.of(),List.of(),
-                "Provisional calculation excluded from authoritative mapping",new BookingFact.Derivation(BookingFact.Basis.NOT_ESTABLISHED,List.of()));
+                "Provisional calculation excluded from authoritative mapping",new BookingFact.Derivation(BookingFact.Basis.NOT_ESTABLISHED,
+                        List.of()));
     }
     private static BookingProposal from(TourBookingFacts.Booking b) {
         var start=clear(b.start());var end=clear(b.end());var ending=clear(b.endingPoint());
@@ -63,7 +68,8 @@ public record BookingProposal(AttractionTourBookingExtraction booking, LocalDate
         material.forEach((key,f)->{if(f.status()==AMBIGUOUS || f.status()==CONFLICTING)issues.add(key);});
         return new BookingProposal(new AttractionTourBookingExtraction(clear(b.name()),clear(b.bookingReference()),clear(b.provider()),
                 start==null?null:start.date(),start==null?null:start.time(),end==null?null:end.date(),end==null?null:end.time(),
-                clear(b.durationMinutes()),location(clear(b.meetingPoint())),clear(b.timezone()),instructions(b),clear(b.arrivalLeadMinutes()),
+                clear(b.durationMinutes()),location(clear(b.meetingPoint())),clear(b.timezone()),instructions(b),
+                        clear(b.arrivalLeadMinutes()),
                 ending==null?null:location(ending.location())),
                 clear(b.requiredArrival())==null?null:clear(b.requiredArrival()).toLocalDateTime(),choice,List.copyOf(issues));
     }

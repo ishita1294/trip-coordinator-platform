@@ -13,6 +13,5 @@ public interface DocumentStorage {
             InputStream inputStream
     );
 
-    // Opens a previously stored document so processing code can read its contents.
     InputStream open(String storageKey);
 }

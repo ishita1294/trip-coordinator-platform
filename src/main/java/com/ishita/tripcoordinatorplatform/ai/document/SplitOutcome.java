@@ -1,9 +1,5 @@
 package com.ishita.tripcoordinatorplatform.ai.document;
 
-/**
- * The content result of one split call: either a validated {@link PartialExtraction} or a short, fixed-text reason why
- * the content was unusable. Provider failures and timeouts are not outcomes; they fail the whole job before any merge.
- */
 public record SplitOutcome(SplitCallTarget target, PartialExtraction result, String failureReason) {
     public SplitOutcome {
         if ((result == null) == (failureReason == null))

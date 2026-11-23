@@ -35,7 +35,6 @@ public final class TourReadingValidator {
         return new Validation(verified);
     }
 
-    /** Facts and verified calculations of one booking that passed its own (non cross-booking) rules. */
     record CheckedBooking(Map<Reference, ReadingFact<?>> facts, Map<Reference, Verification> verified) {}
 
     /**
@@ -57,7 +56,7 @@ public final class TourReadingValidator {
         }
         for (var ref : facts.keySet()) visit(ref, facts, new HashSet<>(), new HashSet<>());
         assertions.validateBookingConditions(b);
-        // Reuse only unchanged typed/status/evidence/location/condition rules, not v2 derivation or timing semantics.
+        // Reuse only unchanged typed/status/evidence/location/condition rules, not the derivation or timing rules of the earlier format.
         new TourBookingFactsValidator().validateBooking(b.shape(), false);
         if (b.timezone().value() != null) canonicalZone(b.timezone().value());
         b.timezone().alternatives().forEach(this::canonicalZone);
@@ -206,7 +205,8 @@ public final class TourReadingValidator {
                 || c != null && c.operands().stream().anyMatch(r -> hasLocalCalculation(r, facts));
     }
     private void canonicalZone(String value) {
-        require(ZoneId.getAvailableZoneIds().contains(value), "Timezone must be a supported IANA identifier, not a raw expression or offset");
+        require(ZoneId.getAvailableZoneIds().contains(value),
+                "Timezone must be a supported IANA identifier, not a raw expression or offset");
     }
     private void consistency(TourReading.Booking b) {
         var start = local(b.start()); var end = local(b.end()); var arrival = local(b.requiredArrival());

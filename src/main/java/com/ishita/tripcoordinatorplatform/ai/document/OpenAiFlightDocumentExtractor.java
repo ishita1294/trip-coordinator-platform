@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-// Extracts proposed flight-booking data from the original uploaded document.
 @Component
 public class OpenAiFlightDocumentExtractor implements FlightDocumentExtractor {
 
@@ -125,13 +124,17 @@ public class OpenAiFlightDocumentExtractor implements FlightDocumentExtractor {
         long started = System.nanoTime();
         com.openai.models.responses.Response response;
         try {
-            response = client.responses().create(params, DocumentProcessingBudget.requestOptions(DocumentProcessingBudget.Stage.EXTRACTION));
+            response = client.responses().create(params,
+                    DocumentProcessingBudget.requestOptions(DocumentProcessingBudget.Stage.EXTRACTION));
         } catch (RuntimeException failure) {
-            org.slf4j.LoggerFactory.getLogger(getClass()).warn("Document provider stage=extraction status=failed elapsedMs={} timeout={} causeClass={}",
-                    (System.nanoTime() - started) / 1_000_000, DocumentProcessingBudget.isTimeout(failure), failure.getClass().getSimpleName());
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                    .warn("Document provider stage=extraction status=failed elapsedMs={} timeout={} causeClass={}",
+                    (System.nanoTime() - started) / 1_000_000, DocumentProcessingBudget.isTimeout(failure), failure.getClass()
+                            .getSimpleName());
             throw DocumentProcessingBudget.providerFailure(DocumentProcessingBudget.Stage.EXTRACTION, failure);
         }
-        org.slf4j.LoggerFactory.getLogger(getClass()).info("Document provider stage=extraction status=completed elapsedMs={}", (System.nanoTime() - started) / 1_000_000);
+        org.slf4j.LoggerFactory.getLogger(getClass()).info("Document provider stage=extraction status=completed elapsedMs={}",
+                (System.nanoTime() - started) / 1_000_000);
         String rawExtraction = response.output().stream()
                 .flatMap(item -> item.message().stream())
                 .flatMap(outputMessage -> outputMessage.content().stream())

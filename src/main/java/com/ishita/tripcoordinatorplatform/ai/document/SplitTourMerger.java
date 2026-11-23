@@ -14,7 +14,7 @@ import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Basis;
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Status;
 
 /**
- * Combines the outcomes of a split extraction into one ordinary V3.4 extraction. A booking whose content was unusable
+ * Combines the outcomes of a split extraction into one ordinary tour extraction. A booking whose content was unusable
  * becomes an unresolved stub; anything that cannot be judged booking by booking (duplicates, replacement links,
  * lifecycle, supplemental scope, size limits) fails the merged document with a {@code split-fallback} reason, so the
  * job's retry, which has no inventory, runs the single call instead. Nothing is repaired.
@@ -117,7 +117,6 @@ public final class SplitTourMerger {
         return booking.bookingReference().status() == Status.CLEAR ? normalize(booking.bookingReference().value()) : null;
     }
 
-    /** Refuses a printed booking reference shared by bookings that are not an original and its documented updates. */
     private static void requireNoUndocumentedRepeatedReference(List<TourReading.Booking> bookings, List<Integer> unresolved) {
         var byReference = new HashMap<String, List<TourReading.Booking>>();
         for (var booking : bookings) {
@@ -129,10 +128,6 @@ public final class SplitTourMerger {
                 throw fallback("two bookings carry the same booking reference");
     }
 
-    /**
-     * True when the bookings sharing one reference are an original and its updates: exactly one of them is still active, and
-     * every other one is cancelled or superseded and is named as replaced by another booking of the group.
-     */
     private static boolean isDocumentedUpdateChain(List<TourReading.Booking> group) {
         var replaced = new HashSet<Integer>();
         for (var booking : group)

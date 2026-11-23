@@ -31,15 +31,18 @@ public class MockConflictResolutionResolver implements ConflictResolutionResolve
                 || other.getStartDateTime()==null) return;
         Duration duration=item.getEndDateTime()==null ? null : Duration.between(item.getStartDateTime(),item.getEndDateTime());
         if (duration!=null && (duration.isZero() || duration.isNegative())) return;
-        if (other.getEndDateTime()!=null) add(item,other.getEndDateTime(),duration,options,"Move after the overlapping item, keeping the recorded duration.");
-        if (duration!=null) add(item,other.getStartDateTime().minus(duration),duration,options,"Move before the overlapping item, keeping the recorded duration.");
+        if (other.getEndDateTime()!=null) add(item,other.getEndDateTime(),duration,options,
+                "Move after the overlapping item, keeping the recorded duration.");
+        if (duration!=null) add(item,other.getStartDateTime().minus(duration),duration,options,
+                "Move before the overlapping item, keeping the recorded duration.");
     }
     private void add(ConflictResolutionItemContext item,LocalDateTime start,Duration duration,
                      ArrayList<ConflictResolutionOption> options,String reason) {
         var option=new ConflictResolutionOption();option.setItemId(item.getItemId());option.setProposedStartDateTime(start);
         option.setProposedEndDateTime(duration==null ? null : start.plus(duration));
         option.setReason(duration==null ? "Move after the overlapping item; the end time remains unknown." : reason);
-        option.setVerificationRequired(true);option.setVerificationReason("Check venue availability and travel time before applying this schedule change.");
+        option.setVerificationRequired(true);
+        option.setVerificationReason("Check venue availability and travel time before applying this schedule change.");
         options.add(option);
     }
 }

@@ -2,10 +2,6 @@ package com.ishita.tripcoordinatorplatform.ai.document;
 
 import java.util.Base64;
 
-/**
- * One document prepared once for all calls of a split extraction: a private copy of the bytes, their digest, the
- * base64 data URL and the optional PDF text used to check quotations. Calls only read it, so threads can share it.
- */
 public final class SplitSource {
     private final DocumentAiInput input;
     private final String sha256;

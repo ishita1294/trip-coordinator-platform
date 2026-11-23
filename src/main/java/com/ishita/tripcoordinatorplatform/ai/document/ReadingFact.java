@@ -28,7 +28,7 @@ public record ReadingFact<T>(Status status, T value, List<T> alternatives, List<
         public Calculation { operands = operands == null ? null : List.copyOf(operands); }
     }
 
-    /** Internal validation view only, never persisted or presented as a historical v2 extraction. */
+    /** Internal validation view only, never stored or shown as an extraction in the earlier stored format. */
     BookingFact<T> shape() {
         return shape(java.util.function.Function.identity());
     }

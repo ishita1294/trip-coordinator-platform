@@ -5,14 +5,12 @@ import java.util.Map;
 import java.util.Set;
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Status.CLEAR;
 
-/** Documentary local-time semantics, not a rule engine or a verified scheduling instant. */
 public record ReadingTimeRule(Target target, ReadingFact<Requirement> fact) {
     public enum Target { START, END, REQUIRED_ARRIVAL }
     public enum Relation { EXACT, DEADLINE, EARLIEST, WINDOW }
     public record Boundary(TourBookingFacts.LocalMoment moment, Boolean inclusive) {}
     public record Requirement(Relation relation, Boundary lower, Boundary upper,
             ReadingAssertion.Conditionality conditionality, String trigger) {
-        /** Local-domain membership only. Does not resolve timezone, offsets or DST. */
         public boolean permits(LocalDateTime candidate) {
             if (conditionality != ReadingAssertion.Conditionality.UNCONDITIONAL)
                 throw new IllegalStateException("Conditional temporal requirement needs explicit handling");
@@ -65,7 +63,8 @@ public record ReadingTimeRule(Target target, ReadingFact<Requirement> fact) {
                 require(r.lower() != null && r.upper() != null, "Exact/window requires both boundaries");
                 var lo = r.lower().moment().toLocalDateTime(); var hi = r.upper().moment().toLocalDateTime();
                 if (r.relation() == Relation.EXACT)
-                    require(lo.equals(hi) && r.lower().inclusive() && r.upper().inclusive(), "Exact requires identical inclusive boundaries");
+                    require(lo.equals(hi) && r.lower().inclusive() && r.upper().inclusive(),
+                            "Exact requires identical inclusive boundaries");
                 else require(lo.isBefore(hi), "Window upper boundary must follow lower boundary");
             }
         }
@@ -103,7 +102,8 @@ public record ReadingTimeRule(Target target, ReadingFact<Requirement> fact) {
     /** Corrections cannot erase or shift constraints, nor retain constraints derived from changed operands. */
     public static boolean correctionCompatible(TourReading.Booking b, Set<String> edits) {
         if (b.temporalConstraints().isEmpty()) return true; // A booking with no recorded time rules has nothing to protect.
-        var temporal = Set.of("startDate","startTime","endDate","endTime","timezone","requiredArrivalLocal","arrivalLeadMinutes","durationMinutes");
+        var temporal = Set.of("startDate","startTime","endDate","endTime","timezone","requiredArrivalLocal","arrivalLeadMinutes",
+                "durationMinutes");
         if (edits.stream().anyMatch(temporal::contains)) return false;
         return b.temporalConstraints().stream().noneMatch(c -> {
             var refs = new java.util.ArrayList<>(c.fact().interpretation().dependencies());
@@ -124,7 +124,8 @@ public record ReadingTimeRule(Target target, ReadingFact<Requirement> fact) {
         if (keys.stream().anyMatch(edits::contains)) return true;
         ReadingFact<?> f = switch(ref.field()) {
             case START -> b.start(); case END -> b.end(); case REQUIRED_ARRIVAL -> b.requiredArrival();
-            case TIMEZONE -> b.timezone(); case DURATION_MINUTES -> b.durationMinutes(); case ARRIVAL_LEAD_MINUTES -> b.arrivalLeadMinutes();
+            case TIMEZONE -> b.timezone(); case DURATION_MINUTES -> b.durationMinutes();
+            case ARRIVAL_LEAD_MINUTES -> b.arrivalLeadMinutes();
             case NAME -> b.name(); case PROVIDER -> b.provider(); case BOOKING_REFERENCE -> b.bookingReference();
             case MEETING_POINT -> b.meetingPoint(); case ENDING_POINT -> b.endingPoint(); case INSTRUCTIONS -> b.instructions();
             case CONDITIONS -> b.conditions().get(ref.conditionIndex());

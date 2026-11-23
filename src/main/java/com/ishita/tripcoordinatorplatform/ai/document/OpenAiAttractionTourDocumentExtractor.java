@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-// Extracts proposed attraction/tour-booking data from the original uploaded document.
 @Component
 public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocumentExtractor {
 
@@ -70,7 +69,8 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
     /**
      * Creates the tour extractor used by the running application. {@code reasoningEffort} says how much the model may think
      * before answering a tour extraction request: "default" leaves the choice to the provider (today's behaviour), while
-     * a lower level such as "low" is faster but must first pass the gold checks. It never applies to the classifier, which is a separate adapter.
+     * a lower level such as "low" is faster but must first pass the gold checks. It never applies to the classifier, which is a separate
+     * adapter.
      */
     @org.springframework.beans.factory.annotation.Autowired
     public OpenAiAttractionTourDocumentExtractor(
@@ -80,29 +80,17 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
             @Value("${app.ai.openai.tour-extraction-fast-enabled:${TOUR_EXTRACTION_FAST_ENABLED:false}}") boolean fastProcessingEnabled,
             @Value("${app.ai.openai.extraction-reasoning-effort:default}") String reasoningEffort
     ) {
+        this(clientFor(model, apiKey), model, jsonMapper, fastProcessingEnabled, parseReasoningEffort(reasoningEffort));
+    }
+
+    private static OpenAIClient clientFor(String model, String apiKey) {
         if (model == null || model.isBlank()) {
             throw new IllegalArgumentException("OpenAI model is required");
         }
-        this.model = model;
-        this.jsonMapper = jsonMapper;
-        this.fastProcessingEnabled = fastProcessingEnabled;
-        this.extractionReasoningEffort = parseReasoningEffort(reasoningEffort);
         var builder = OpenAIOkHttpClient.builder().fromEnv().maxRetries(0)
                 .timeout(DocumentProcessingBudget.clientTimeout(DocumentProcessingBudget.Stage.EXTRACTION));
         if (apiKey != null && !apiKey.isBlank()) builder.apiKey(apiKey);
-        this.client = builder.build();
-    }
-
-    public OpenAiAttractionTourDocumentExtractor(String model, JsonMapper mapper, String apiKey) {
-        this(model, mapper, apiKey, false, "default");
-    }
-
-    OpenAiAttractionTourDocumentExtractor(OpenAIClient client, String model, JsonMapper mapper) {
-        this(client, model, mapper, false);
-    }
-
-    OpenAiAttractionTourDocumentExtractor(OpenAIClient client, String model, JsonMapper mapper, boolean fastProcessingEnabled) {
-        this(client, model, mapper, fastProcessingEnabled, null);
+        return builder.build();
     }
 
     OpenAiAttractionTourDocumentExtractor(OpenAIClient client, String model, JsonMapper mapper, boolean fastProcessingEnabled,
@@ -135,7 +123,8 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
 
     @Override
     public String extractSourceBooking(DocumentAiInput document) {
-        var response=readDocument(document,SourceBookingSchema.INSTRUCTIONS,SourceBookingSchema.schema(),SourceBookingExtraction.OUTPUT_NAME);
+        var response=readDocument(document,SourceBookingSchema.INSTRUCTIONS,SourceBookingSchema.schema(),
+                SourceBookingExtraction.OUTPUT_NAME);
         if(response.error().isPresent()||response.incompleteDetails().isPresent()
                 ||!response.status().filter(com.openai.models.responses.ResponseStatus.COMPLETED::equals).isPresent())
             throw new InvalidDocumentExtractionException("Native extraction response did not complete");
@@ -198,7 +187,7 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         var effort = reasoningEffort != null ? reasoningEffort
                 : TourReading.STRUCTURED_OUTPUT_NAME.equals(schemaName) ? extractionReasoningEffort : null;
         if (effort != null) paramsBuilder.reasoning(Reasoning.builder().effort(effort).build());
-        // Only the production V3.4 tour request is eligible. Classification, correction
+        // Only the tour extraction request used in production is eligible. Classification, correction
         // assessment and other output schemas retain their existing tier settings.
         boolean requestFast = fastProcessingEnabled
                 && TourReading.STRUCTURED_OUTPUT_NAME.equals(schemaName);
@@ -212,17 +201,20 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         long started = System.nanoTime();
         com.openai.models.responses.Response response;
         try {
-            response = client.responses().create(params, DocumentProcessingBudget.requestOptions(DocumentProcessingBudget.Stage.EXTRACTION));
+            response = client.responses().create(params,
+                    DocumentProcessingBudget.requestOptions(DocumentProcessingBudget.Stage.EXTRACTION));
         } catch (RuntimeException failure) {
             org.slf4j.LoggerFactory.getLogger(getClass()).warn(
-                    "Document provider stage=extraction status=failed elapsedMs={} timeout={} causeClass={} requestedTier={} actualTier=UNKNOWN",
+                    "Document provider stage=extraction status=failed elapsedMs={} timeout={} causeClass={} requestedTier={} " +
+                            "actualTier=UNKNOWN",
                     (System.nanoTime() - started) / 1_000_000, DocumentProcessingBudget.isTimeout(failure),
                     failure.getClass().getSimpleName(), requestedTier);
             throw DocumentProcessingBudget.providerFailure(DocumentProcessingBudget.Stage.EXTRACTION, failure);
         }
         var stats = CallStats.of(model, (System.nanoTime() - started) / 1_000_000, response, requestedTier);
         org.slf4j.LoggerFactory.getLogger(getClass()).info(
-                "document-extraction model={} elapsedMs={} status={} inputTokens={} outputTokens={} reasoningTokens={} nonReasoningOutputTokens={} requestedTier={} actualTier={} cachedInputTokens={}",
+                "document-extraction model={} elapsedMs={} status={} inputTokens={} outputTokens={} reasoningTokens={} " +
+                        "nonReasoningOutputTokens={} requestedTier={} actualTier={} cachedInputTokens={}",
                 stats.model(), stats.elapsedMs(), stats.status(), stats.inputTokens(), stats.outputTokens(),
                 stats.reasoningTokens(), stats.nonReasoningOutputTokens(), stats.requestedTier(), stats.actualTier(),
                 stats.cachedInputTokens());
@@ -239,7 +231,6 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         return SplitSource.of(document);
     }
 
-    /** Same schema, model and reasoning rules as the single call; only the instructions suffix and trailing part differ. */
     @Override
     public PartialExtraction extractPartialReading(SplitSource source, SplitCallTarget target) {
         var sent = send(source.input(), source.dataUrl(), target.promptText(), SplitInstructions.INSTRUCTIONS,
@@ -260,12 +251,10 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         }
     }
 
-    /** Evaluation hook: receives the raw reply text of every extraction call, before parsing, on the calling thread. */
     void setRawReplyListener(java.util.function.Consumer<String> listener) {
         this.rawReplyListener = listener;
     }
 
-    /** Evaluation hook: receives the stats of every provider call this adapter completes, on the calling thread. */
     void setStatsListener(java.util.function.Consumer<CallStats> listener) {
         this.statsListener = listener == null ? stats -> { } : listener;
     }
@@ -278,7 +267,6 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         this.evaluationInstructionSuffix = suffix == null || suffix.isBlank() ? null : suffix;
     }
 
-    /** The instructions as they are, or with the evaluation text added when this is a tour extraction request. */
     private String withEvaluationSuffix(String instructions, String schemaName) {
         String suffix = evaluationInstructionSuffix;
         return suffix != null && TourReading.STRUCTURED_OUTPUT_NAME.equals(schemaName) ? instructions + "\n\n" + suffix : instructions;
@@ -289,7 +277,6 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         this.replyRecorder = recorder == null ? SplitReplyRecorder.NONE : recorder;
     }
 
-    /** Uses the V3.4 contract selected by the processing job. */
     @Override
     public TourReading extractTourReading(DocumentAiInput document) {
         if (document == null || document.content() == null || document.content().length == 0)
@@ -315,7 +302,8 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
                 "Guessed duration dropped because it contradicted the stated start and end bookingIndex={}", change.bookingIndex()));
         var result = new TourReading(parsed.schemaVersion(),
                 new TourBookingFacts.Provenance(digest, model, TourReading.PROMPT_VERSION,
-                        response.id(), java.time.Instant.now()), durations.bookings(), parsed.supplementalFacts(), parsed.supplementalCoverageWarning());
+                        response.id(), java.time.Instant.now()), durations.bookings(), parsed.supplementalFacts(),
+                                parsed.supplementalCoverageWarning());
         new TourReadingValidator().validate(result, digest);
         var grounding = sourceEvidence.validate(result);
         org.slf4j.LoggerFactory.getLogger(getClass()).info(
@@ -359,7 +347,8 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
         record Result(List<TourSourceAssessment.Finding> findings) {}
         try {
             Result parsed=jsonMapper.readerFor(Result.class).with(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-                    tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS,tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(text);
+                    tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                            tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(text);
             return new TourSourceAssessment(model,parsed.findings());
         }catch(JacksonException malformed){throw new SourceAssessmentUnavailableException();}
     }
@@ -375,7 +364,8 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
                 .map(outputText -> outputText.text())
                 .collect(Collectors.joining());
         if (rawExtraction.isBlank()) {
-            throw new InvalidDocumentExtractionException(InvalidDocumentExtractionException.Code.EMPTY_OR_REFUSED, "Attraction/tour extraction response is empty or refused");
+            throw new InvalidDocumentExtractionException(InvalidDocumentExtractionException.Code.EMPTY_OR_REFUSED,
+                    "Attraction/tour extraction response is empty or refused");
         }
         try {
             var tree = jsonMapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
@@ -385,7 +375,8 @@ public class OpenAiAttractionTourDocumentExtractor implements AttractionTourDocu
                             tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .readValue(tree.toString());
         } catch (JacksonException exception) {
-            throw new InvalidDocumentExtractionException(InvalidDocumentExtractionException.Code.MALFORMED_JSON, "Invalid attraction/tour extraction response");
+            throw new InvalidDocumentExtractionException(InvalidDocumentExtractionException.Code.MALFORMED_JSON,
+                    "Invalid attraction/tour extraction response");
         }
     }
 

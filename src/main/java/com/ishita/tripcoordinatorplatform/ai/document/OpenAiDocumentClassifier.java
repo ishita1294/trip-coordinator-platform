@@ -17,7 +17,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.stream.Collectors;
 
-// Uses OpenAI to classify the original document without creating reservations.
 @Component
 public class OpenAiDocumentClassifier implements DocumentClassifier {
 
@@ -26,23 +25,21 @@ public class OpenAiDocumentClassifier implements DocumentClassifier {
     private final boolean inventoryEnabled;
     private java.util.function.Consumer<CallStats> statsListener = stats -> { };
 
-    public OpenAiDocumentClassifier(String model, String apiKey) {
-        this(model, apiKey, false);
-    }
-
     @org.springframework.beans.factory.annotation.Autowired
     public OpenAiDocumentClassifier(@Value("${app.ai.openai.classification-model}") String model,
                                     @Value("${app.ai.openai.api-key:}") String apiKey,
                                     @Value("${app.document-processing.split-extraction.enabled:false}") boolean inventoryEnabled) {
+        this(clientFor(model, apiKey), model, inventoryEnabled);
+    }
+
+    private static OpenAIClient clientFor(String model, String apiKey) {
         if (model == null || model.isBlank()) {
             throw new IllegalArgumentException("OpenAI model is required");
         }
-        this.model = model;
-        this.inventoryEnabled = inventoryEnabled;
         var builder = OpenAIOkHttpClient.builder().fromEnv().maxRetries(0)
                 .timeout(DocumentProcessingBudget.clientTimeout(DocumentProcessingBudget.Stage.CLASSIFICATION));
         if (apiKey != null && !apiKey.isBlank()) builder.apiKey(apiKey);
-        this.client = builder.build();
+        return builder.build();
     }
 
     OpenAiDocumentClassifier(OpenAIClient client, String model, boolean inventoryEnabled) {
@@ -51,12 +48,10 @@ public class OpenAiDocumentClassifier implements DocumentClassifier {
         this.inventoryEnabled = inventoryEnabled;
     }
 
-    /** Evaluation hook: receives the stats of every classification call this adapter completes. */
     void setStatsListener(java.util.function.Consumer<CallStats> listener) {
         this.statsListener = listener == null ? stats -> { } : listener;
     }
 
-    /** The document itself as the only content part; shared by every classification request. */
     private static ResponseInputItem.Message userMessage(DocumentAiInput document) {
         // Send the actual bytes as a PDF file or image, rather than extracted text.
         String dataUrl = "data:" + document.contentType() + ";base64,"
@@ -110,13 +105,17 @@ public class OpenAiDocumentClassifier implements DocumentClassifier {
         long started = System.nanoTime();
         com.openai.models.responses.Response response;
         try {
-            response = client.responses().create(params, DocumentProcessingBudget.requestOptions(DocumentProcessingBudget.Stage.CLASSIFICATION));
+            response = client.responses().create(params,
+                    DocumentProcessingBudget.requestOptions(DocumentProcessingBudget.Stage.CLASSIFICATION));
         } catch (RuntimeException failure) {
-            org.slf4j.LoggerFactory.getLogger(getClass()).warn("Document provider stage=classification status=failed elapsedMs={} timeout={} causeClass={}",
-                    (System.nanoTime() - started) / 1_000_000, DocumentProcessingBudget.isTimeout(failure), failure.getClass().getSimpleName());
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                    .warn("Document provider stage=classification status=failed elapsedMs={} timeout={} causeClass={}",
+                    (System.nanoTime() - started) / 1_000_000, DocumentProcessingBudget.isTimeout(failure), failure.getClass()
+                            .getSimpleName());
             throw DocumentProcessingBudget.providerFailure(DocumentProcessingBudget.Stage.CLASSIFICATION, failure);
         }
-        org.slf4j.LoggerFactory.getLogger(getClass()).info("Document provider stage=classification status=completed elapsedMs={}", (System.nanoTime() - started) / 1_000_000);
+        org.slf4j.LoggerFactory.getLogger(getClass()).info("Document provider stage=classification status=completed elapsedMs={}",
+                (System.nanoTime() - started) / 1_000_000);
         statsListener.accept(CallStats.of(model, (System.nanoTime() - started) / 1_000_000, response, "UNSPECIFIED"));
         String rawClassification = response.output().stream()
                 .flatMap(item -> item.message().stream())

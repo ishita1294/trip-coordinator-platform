@@ -45,6 +45,5 @@ final class SplitInstructions {
             supplementalCoverageWarning; never substitute a different booking.
             """;
 
-    /** The standard extraction instructions followed by the rules for answering about only part of the document. */
     static final String INSTRUCTIONS = TourReadingSchema.INSTRUCTIONS + PARTIAL_MODE;
 }

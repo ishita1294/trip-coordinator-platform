@@ -11,7 +11,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
-/** Controls only the current SQS delivery. It never sends, receives or deletes messages. */
 final class DocumentProcessingVisibility {
     private static final int[] RETRY_SECONDS = {15, 30, 60, 120};
     private static final int LEASE_MARGIN_SECONDS = 30;

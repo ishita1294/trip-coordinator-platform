@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.function.IntSupplier;
 
-/** Bounds document requests and leaves time to save the outcome before Lambda stops execution. */
 public final class DocumentProcessingBudget implements AutoCloseable {
     // Invocation limits and leases must match the API and Lambda release configuration.
     public static final int LAMBDA_SECONDS = 180;
@@ -17,7 +16,6 @@ public final class DocumentProcessingBudget implements AutoCloseable {
     private static final ThreadLocal<IntSupplier> REMAINING = new ThreadLocal<>();
     private final IntSupplier previous;
 
-    /** Environment setting for the extraction request timeout; unset keeps the Lambda-sized default. */
     public static final String EXTRACTION_TIMEOUT_ENV = "DOCUMENT_PROCESSING_EXTRACTION_TIMEOUT_SECONDS";
     static final int DEFAULT_EXTRACTION_SECONDS = 90;
     static final int MIN_EXTRACTION_SECONDS = 30;
@@ -48,7 +46,6 @@ public final class DocumentProcessingBudget implements AutoCloseable {
         if (remaining == null) REMAINING.remove(); else REMAINING.set(remaining);
     }
 
-    /** Uses Lambda's live remaining time, including time already spent starting Spring. */
     public static DocumentProcessingBudget forInvocation(IntSupplier remaining) {
         return new DocumentProcessingBudget(remaining);
     }
@@ -67,7 +64,6 @@ public final class DocumentProcessingBudget implements AutoCloseable {
         };
     }
 
-    /** Time a provider call could still use after keeping the persistence reserve; unbounded outside an invocation. */
     public static long usableExtractionMillis() {
         var remaining = REMAINING.get();
         return remaining == null ? Long.MAX_VALUE : (long) remaining.getAsInt() - PERSISTENCE_RESERVE_SECONDS * 1000L;

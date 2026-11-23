@@ -69,8 +69,10 @@ public final class TourBookingFactsValidator {
             require(condition.derivation().basis() != Basis.CALCULATED, "Conditions require source interpretation");
             values(condition, v -> {
                 require(v.kind() != null && v.obligation() != null && text(v.description()), "Invalid booking condition");
-                require(v.minimumAgeYears() == null || (v.minimumAgeYears() >= 0 && v.kind() == ConditionKind.PARTICIPATION), "Invalid age condition");
-                require(v.noticeMinutes() == null || (v.noticeMinutes() >= 0 && v.kind() == ConditionKind.CANCELLATION), "Invalid notice condition");
+                require(v.minimumAgeYears() == null || (v.minimumAgeYears() >= 0 && v.kind() == ConditionKind.PARTICIPATION),
+                        "Invalid age condition");
+                require(v.noticeMinutes() == null || (v.noticeMinutes() >= 0 && v.kind() == ConditionKind.CANCELLATION),
+                        "Invalid notice condition");
             });
         }
         if (validateTiming) timing(b);
@@ -125,11 +127,13 @@ public final class TourBookingFactsValidator {
                 "Incomplete semantic fact");
         switch (fact.status()) {
             case CLEAR -> require(fact.value() != null && fact.alternatives().isEmpty()
-                    && !fact.evidence().isEmpty() && fact.derivation().basis() != Basis.NOT_ESTABLISHED, "Clear fact needs supported value");
+                    && !fact.evidence().isEmpty()
+                            && fact.derivation().basis() != Basis.NOT_ESTABLISHED, "Clear fact needs supported value");
             case MISSING -> require(fact.value() == null && fact.alternatives().isEmpty() && fact.evidence().isEmpty()
                     && fact.derivation().basis() == Basis.NOT_ESTABLISHED, "Missing fact cannot contain an invented value");
             case AMBIGUOUS, CONFLICTING -> {
-                require(fact.value() == null && text(fact.uncertainty()) && !fact.evidence().isEmpty(), "Uncertain fact needs evidence/uncertainty, not a selected value");
+                require(fact.value() == null && text(fact.uncertainty()) && !fact.evidence().isEmpty(),
+                        "Uncertain fact needs evidence/uncertainty, not a selected value");
                 if (fact.status() == Status.CONFLICTING)
                     require(new HashSet<>(fact.alternatives()).size() >= 2, "Conflicting fact needs distinct alternatives");
             }
@@ -142,7 +146,8 @@ public final class TourBookingFactsValidator {
     }
     private Map<Field, BookingFact<?>> fields(Booking b) {
         var result = new EnumMap<Field, BookingFact<?>>(Field.class);
-        result.put(Field.NAME, b.name()); result.put(Field.PROVIDER, b.provider()); result.put(Field.BOOKING_REFERENCE, b.bookingReference());
+        result.put(Field.NAME, b.name()); result.put(Field.PROVIDER, b.provider());
+        result.put(Field.BOOKING_REFERENCE, b.bookingReference());
         result.put(Field.START, b.start()); result.put(Field.END, b.end()); result.put(Field.TIMEZONE, b.timezone());
         result.put(Field.DURATION_MINUTES, b.durationMinutes()); result.put(Field.REQUIRED_ARRIVAL, b.requiredArrival());
         result.put(Field.ARRIVAL_LEAD_MINUTES, b.arrivalLeadMinutes()); result.put(Field.MEETING_POINT, b.meetingPoint());

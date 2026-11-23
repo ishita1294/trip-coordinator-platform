@@ -6,7 +6,6 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 
-/** V2 envelope for the existing immutable extracted_data store; not a confirmed reservation. */
 public record TourBookingFacts(int schemaVersion, Provenance provenance, List<Booking> bookings) {
     public static final int SCHEMA_VERSION = 2;
     public static final String PROMPT_VERSION = "tour-semantic-2.0";

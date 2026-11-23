@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
-/** Checks available source text without treating scanned or image evidence as verified. */
 final class TourSourceEvidenceChecker {
     enum QuotationCheck { TEXT_MATCHED, UNVERIFIED }
     record Grounding(int textMatchedQuotations, int unverifiedQuotations) {}
@@ -34,7 +33,6 @@ final class TourSourceEvidenceChecker {
         this.pages = List.copyOf(pages);
     }
 
-    /** Source text is an optional checking capability, not a new extraction input requirement. */
     static TourSourceEvidenceChecker read(DocumentAiInput source) {
         if ("image/jpeg".equals(source.contentType()) || "image/png".equals(source.contentType()))
             return new TourSourceEvidenceChecker(List.of(new Page("", "", false)));
@@ -93,7 +91,6 @@ final class TourSourceEvidenceChecker {
         return false;
     }
 
-    /** Structural validation runs first. Counts are diagnostic only, never persisted as evidence truth. */
     Grounding validate(TourReading extraction) {
         var validator = new TourReadingValidator();
         var evidence = new ArrayList<ReadingFact.SourceEvidence>();
@@ -133,11 +130,6 @@ final class TourSourceEvidenceChecker {
         throw new InvalidDocumentExtractionException("Source quotation is not a contiguous excerpt on its reported page");
     }
 
-    /**
-     * Removes the reply markers at the start of each line ("&gt; ", "&gt;&gt; ", "&gt; &gt; " and so on, with the space after
-     * each). A "&gt;" anywhere else in a line is real text and is left alone. Only these marker characters are dropped, so
-     * words, numbers and their order are never changed.
-     */
     static String stripReplyMarkers(String text) {
         return text.replaceAll("(?m)^[ \\t]*(?:>[ \\t]*)+", "");
     }

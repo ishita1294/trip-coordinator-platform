@@ -38,7 +38,6 @@ public class LocalDocumentStorage implements DocumentStorage{
             InputStream inputStream
     ) {
         try {
-            // Remove any directory information supplied by the original filename.
             String safeFileName = Path.of(originalFileName)
                     .getFileName()
                     .toString();
@@ -76,14 +75,14 @@ public class LocalDocumentStorage implements DocumentStorage{
     @Override
     public InputStream open(String storageKey) {
         try {
-            // Resolve the database storage key against the configured local storage directory.
             Path documentPath = rootDirectory.resolve(storageKey);
 
             return Files.newInputStream(documentPath);
 
         } catch (IOException exception) {
             var reason=exception instanceof java.nio.file.NoSuchFileException?DocumentReadException.Reason.MISSING:
-                    exception instanceof java.nio.file.AccessDeniedException?DocumentReadException.Reason.ACCESS_DENIED:DocumentReadException.Reason.UNAVAILABLE;
+                    exception instanceof java.nio.file.AccessDeniedException?DocumentReadException.Reason.ACCESS_DENIED
+                            :DocumentReadException.Reason.UNAVAILABLE;
             throw new DocumentReadException(reason,exception);
         }
     }

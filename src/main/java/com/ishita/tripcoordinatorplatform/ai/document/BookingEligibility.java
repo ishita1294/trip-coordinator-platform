@@ -17,7 +17,8 @@ public final class BookingEligibility {
         ReadingBookingLifecycle.validateEffectiveStates(extraction,userStates);
         var rows=new ArrayList<Booking>();var active=new ArrayList<Integer>();boolean pending=false;
         for(var b:extraction.bookings()) {
-            var f=b.lifecycle();var state=userStates.getOrDefault(b.bookingIndex(),f.status()==CLEAR?f.value():ReadingBookingLifecycle.State.UNKNOWN);
+            var f=b.lifecycle();
+            var state=userStates.getOrDefault(b.bookingIndex(),f.status()==CLEAR?f.value():ReadingBookingLifecycle.State.UNKNOWN);
             Disposition disposition;String code=null;
             switch(state) {
                 case CANCELLED,SUPERSEDED -> disposition=Disposition.HISTORICAL;

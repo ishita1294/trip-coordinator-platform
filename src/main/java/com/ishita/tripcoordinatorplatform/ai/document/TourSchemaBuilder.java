@@ -4,7 +4,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** JSON Schema machinery only; extracted domain values are typed records. */
 final class TourSchemaBuilder {
     private TourSchemaBuilder() {}
     static final String INSTRUCTIONS = """
@@ -93,6 +92,7 @@ final class TourSchemaBuilder {
     private static Map<String,Object> nullable(Map<String,Object> type) { return Map.of("anyOf", List.of(type, Map.of("type", "null"))); }
     private static Map<String,Object> array(Map<String,Object> type) { return Map.of("type", "array", "items", type); }
     private static Map<String,Object> object(Map<String,Object> properties) {
-        return Map.of("type", "object", "properties", properties, "required", List.copyOf(properties.keySet()), "additionalProperties", false);
+        return Map.of("type", "object", "properties", properties, "required", List.copyOf(properties.keySet()), "additionalProperties",
+                false);
     }
 }

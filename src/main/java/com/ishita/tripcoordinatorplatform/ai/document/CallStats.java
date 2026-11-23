@@ -2,7 +2,6 @@ package com.ishita.tripcoordinatorplatform.ai.document;
 
 import com.openai.models.responses.Response;
 
-/** Timing and token usage of one provider call. Null token counts mean the provider did not report them. */
 public record CallStats(String model, long elapsedMs, String status, Long inputTokens, Long cachedInputTokens,
         Long outputTokens, Long reasoningTokens, String requestedTier, String actualTier) {
 

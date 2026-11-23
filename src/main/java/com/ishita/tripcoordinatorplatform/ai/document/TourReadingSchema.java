@@ -4,7 +4,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Explicit successor schema; v2 schema and executed historical instructions remain unchanged. */
 final class TourReadingSchema {
     private TourReadingSchema() {}
     static final String INSTRUCTIONS = """
@@ -179,7 +178,7 @@ final class TourReadingSchema {
 
     @SuppressWarnings("unchecked")
     static Map<String, Object> schema() {
-        // Reuse unchanged typed domain shapes, never modify the historical v2 schema.
+        // Reuse unchanged typed domain shapes, never modify the earlier schema.
         var root = new LinkedHashMap<>(TourSchemaBuilder.schema());
         var defs = new LinkedHashMap<>((Map<String,Object>) root.get("$defs"));
         var integer = Map.<String,Object>of("type", "integer");
@@ -226,7 +225,8 @@ final class TourReadingSchema {
                         "noticeMinutes",kind==TourBookingFacts.ConditionKind.CANCELLATION
                                 ? nullable(integer) : Map.of("type","null"))))
                 .toList()));
-        var conditionProperties = new LinkedHashMap<>((Map<String,Object>) ((Map<String,Object>) defs.get("conditionFact")).get("properties"));
+        var conditionProperties =
+                new LinkedHashMap<>((Map<String,Object>) ((Map<String,Object>) defs.get("conditionFact")).get("properties"));
         conditionProperties.put("interpretation",ref("semanticInterpretation"));
         defs.put("conditionFact",object(conditionProperties));
         var assertionProperties = new LinkedHashMap<>(conditionProperties);
@@ -243,7 +243,9 @@ final class TourReadingSchema {
         defs.put("applicability",object(Map.of("status",enumeration(BookingFact.Status.values()),
                 "value",nullable(ref("scope")),"alternatives",boundedArray(ref("scope"),0,4),"uncertainty",nullable(text(500)))));
         defs.put("supplementalFact",object(Map.of("applicability",ref("applicability"),"fact",ref("assertionFact"))));
-        defs.put("temporalBoundary",object(Map.of("moment",object(Map.of("date",Map.of("type","string"),"time",Map.of("type","string"))),"inclusive",Map.of("type","boolean"))));
+        defs.put("temporalBoundary",
+                object(Map.of("moment",object(Map.of("date",Map.of("type","string"),"time",Map.of("type","string"))),"inclusive",
+                Map.of("type","boolean"))));
         defs.put("temporalRequirement",object(Map.of("relation",enumeration(ReadingTimeRule.Relation.values()),
                 "lower",nullable(ref("temporalBoundary")),"upper",nullable(ref("temporalBoundary")),
                 "conditionality",enumeration(ReadingAssertion.Conditionality.values()),"trigger",nullable(text(400)))));
@@ -252,8 +254,13 @@ final class TourReadingSchema {
         temporalProperties.put("alternatives",boundedArray(ref("temporalRequirement"),0,4));
         temporalProperties.put("interpretation",ref("semanticInterpretation"));
         defs.put("temporalRequirementFact",object(temporalProperties));
-        defs.put("temporalConstraint",object(Map.of("target",enumeration(ReadingTimeRule.Target.values()),"fact",ref("temporalRequirementFact"))));
-        var bookingProperties = new LinkedHashMap<>((Map<String,Object>) ((Map<String,Object>) ((Map<String,Object>) ((Map<String,Object>)root.get("properties")).get("bookings")).get("items")).get("properties"));
+        defs.put("temporalConstraint",
+                object(Map.of("target",enumeration(ReadingTimeRule.Target.values()),"fact",ref("temporalRequirementFact"))));
+        var bookingProperties =
+                new LinkedHashMap<>((Map<String,
+                Object>) ((Map<String,
+                Object>) ((Map<String,
+                Object>) ((Map<String,Object>)root.get("properties")).get("bookings")).get("items")).get("properties"));
         bookingProperties.put("temporalConstraints",boundedArray(ref("temporalConstraint"),0,12));
         var lifecycleProperties = new LinkedHashMap<>((Map<String,Object>) ((Map<String,Object>)defs.get("textFact")).get("properties"));
         lifecycleProperties.put("value",nullable(enumeration(ReadingBookingLifecycle.State.values())));
@@ -287,11 +294,14 @@ final class TourReadingSchema {
                 object(Map.<String,Object>of("meaning", Map.of("type","string","enum",withoutLocation),
                         "location", Map.of("type","null")))));
     }
-    private static Map<String,Object> enumeration(Enum<?>[] v) { return Map.of("type","string","enum",java.util.Arrays.stream(v).map(Enum::name).toList()); }
+    private static Map<String,Object> enumeration(Enum<?>[] v) { return Map.of("type","string","enum",
+            java.util.Arrays.stream(v).map(Enum::name).toList()); }
     private static Map<String,Object> ref(String n) { return Map.of("$ref", "#/$defs/" + n); }
     private static Map<String,Object> array(Map<String,Object> t) { return Map.of("type","array","items",t); }
-    private static Map<String,Object> boundedArray(Map<String,Object> t,int min,int max) { return Map.of("type","array","items",t,"minItems",min,"maxItems",max); }
+    private static Map<String,Object> boundedArray(Map<String,Object> t,int min,
+            int max) { return Map.of("type","array","items",t,"minItems",min,"maxItems",max); }
     private static Map<String,Object> text(int max) { return Map.of("type","string","minLength",1,"maxLength",max); }
     private static Map<String,Object> nullable(Map<String,Object> t) { return Map.of("anyOf",List.of(t,Map.of("type","null"))); }
-    private static Map<String,Object> object(Map<String,Object> p) { return Map.of("type","object","properties",p,"required",List.copyOf(p.keySet()),"additionalProperties",false); }
+    private static Map<String,Object> object(Map<String,
+            Object> p) { return Map.of("type","object","properties",p,"required",List.copyOf(p.keySet()),"additionalProperties",false); }
 }

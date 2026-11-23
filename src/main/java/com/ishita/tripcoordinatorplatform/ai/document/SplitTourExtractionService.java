@@ -58,12 +58,10 @@ public final class SplitTourExtractionService {
         this.joinSlackMillis = joinSlackMillis;
     }
 
-    /** False when the invocation no longer leaves enough time for provider work; the caller then uses the single call. */
     public boolean hasTimeToSplit() {
         return DocumentProcessingBudget.usableExtractionMillis() >= minUsableMillis;
     }
 
-    /** Why this document should use the single call instead, or null when splitting is possible. For logs and the gate. */
     public String skipReason(BookingInventory inventory) {
         if (!extractor.supportsSplitExtraction()) return "unsupported-extractor";
         if (inventory == null || inventory.count() == 0) return "no-inventory";
@@ -76,11 +74,6 @@ public final class SplitTourExtractionService {
         return extract(document, inventory, finished -> { });
     }
 
-    /**
-     * Same as the two-argument version, and also tells {@code onBookingFinished} how many per-booking calls have finished so far
-     * (1, 2, 3...) each time one does. It is only a progress signal for the screen: it is called from the waiting thread, never
-     * from the call threads, and it changes nothing about what is extracted or merged.
-     */
     public SplitTourMerger.Merged extract(DocumentAiInput document, BookingInventory inventory, IntConsumer onBookingFinished) {
         if (inventory == null || !inventory.usable(maxBookings))
             throw new IllegalArgumentException("Split extraction needs a usable booking inventory");
@@ -148,7 +141,6 @@ public final class SplitTourExtractionService {
         }
     }
 
-    /** The thread waiting for the calls was interrupted; unlike a call failure, this stops the workers immediately. */
     private static final class CallerInterrupted extends IllegalStateException {
         CallerInterrupted(InterruptedException cause) { super("Split extraction was interrupted", cause); }
     }
@@ -164,7 +156,6 @@ public final class SplitTourExtractionService {
         return target.kind() == SplitCallTarget.Kind.SHARED ? inventory.count() : target.ordinal();
     }
 
-    /** Queued calls never start (their futures are cancelled); running calls are awaited unless the caller was interrupted. */
     private void stop(ExecutorService pool, boolean interruptWorkers) {
         if (interruptWorkers) pool.shutdownNow(); else pool.shutdown();
         long bound = interruptWorkers ? joinSlackMillis : DocumentProcessingBudget.extractionJoinMillis() + joinSlackMillis;

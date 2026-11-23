@@ -64,7 +64,8 @@ public class S3DocumentStorage implements DocumentStorage {
                     .build());
         } catch (SdkException exception) {
             var reason=exception instanceof software.amazon.awssdk.services.s3.model.S3Exception service
-                    ? service.statusCode()==404?DocumentReadException.Reason.MISSING:service.statusCode()==403?DocumentReadException.Reason.ACCESS_DENIED:DocumentReadException.Reason.UNAVAILABLE
+                    ? service.statusCode()==404?DocumentReadException.Reason.MISSING:service.statusCode()==403
+                            ?DocumentReadException.Reason.ACCESS_DENIED:DocumentReadException.Reason.UNAVAILABLE
                     : DocumentReadException.Reason.UNAVAILABLE;
             throw new DocumentReadException(reason,exception);
         }

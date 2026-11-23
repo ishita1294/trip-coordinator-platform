@@ -21,7 +21,6 @@ public final class LocalSplitReplyDump implements SplitReplyRecorder {
     private final Path directory;
     private final AtomicInteger sequence = new AtomicInteger();
 
-    /** Creates the directory (owner-only) and resolves symlinks, so callers can re-check where it really is. */
     public LocalSplitReplyDump(Path directory) throws IOException {
         if (POSIX) Files.createDirectories(directory, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         else Files.createDirectories(directory);

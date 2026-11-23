@@ -3,7 +3,6 @@ package com.ishita.tripcoordinatorplatform.ai.document;
 import java.util.List;
 import static com.ishita.tripcoordinatorplatform.ai.document.TourBookingFacts.*;
 
-/** Staged successor. No production processing, persistence or confirmation route selects v3. */
 public record TourReading(int schemaVersion, Provenance provenance, List<Booking> bookings,
         List<SupplementalReadingFact> supplementalFacts, String supplementalCoverageWarning) {
     public static final int SCHEMA_VERSION = 3;

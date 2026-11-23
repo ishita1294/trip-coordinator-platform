@@ -77,7 +77,8 @@ final class ReadingAssertionValidator {
         require(a.alternatives().size() <= 4, "Too many applicability alternatives");
         switch (a.status()) {
             case CLEAR -> require(a.value() != null && a.alternatives().isEmpty(), "Clear applicability needs one scope");
-            case MISSING -> require(a.value() == null && a.alternatives().isEmpty() && text(a.uncertainty()), "Missing applicability needs uncertainty");
+            case MISSING -> require(a.value() == null && a.alternatives().isEmpty() && text(a.uncertainty()),
+                    "Missing applicability needs uncertainty");
             case AMBIGUOUS, CONFLICTING -> {
                 require(a.value() == null && text(a.uncertainty()), "Unresolved applicability cannot select a scope");
             }
@@ -119,7 +120,8 @@ final class ReadingAssertionValidator {
         switch(a.conditionality()) {
             case UNCONDITIONAL -> require(a.trigger() == null, "Unconditional assertion cannot have a trigger");
             case CONDITIONAL -> bounded(a.trigger(),400,"Conditional trigger");
-            case UNRESOLVED -> require(a.trigger() == null && status != Status.CLEAR, "Unresolved condition cannot be clear or invent a trigger");
+            case UNRESOLVED -> require(a.trigger() == null && status != Status.CLEAR,
+                    "Unresolved condition cannot be clear or invent a trigger");
         }
         if(a.detail() != null) detail(a.detail());
     }
@@ -141,7 +143,8 @@ final class ReadingAssertionValidator {
         else require(d.unit() == null, "Only quantities have units");
         if(d.text() != null) bounded(d.text(),500,"Supplemental text detail");
     }
-    private boolean actionable(Role role) { return role == Role.REQUIREMENT || role == Role.RESTRICTION || role == Role.OPTION || role == Role.POLICY; }
+    private boolean actionable(Role role) { return role == Role.REQUIREMENT || role == Role.RESTRICTION || role == Role.OPTION
+            || role == Role.POLICY; }
     private static <T> void values(ReadingFact<T> fact, Consumer<T> check) {
         if(fact.value()!=null) check.accept(fact.value()); fact.alternatives().forEach(check);
     }

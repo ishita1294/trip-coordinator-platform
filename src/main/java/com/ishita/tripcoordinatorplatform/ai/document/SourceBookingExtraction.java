@@ -3,7 +3,6 @@ package com.ishita.tripcoordinatorplatform.ai.document;
 import java.util.List;
 import static com.ishita.tripcoordinatorplatform.ai.document.TourBookingFacts.*;
 
-/** Distinct, inactive successor: source facts and clauses, not compressed V3 interpretation objects. */
 public record SourceBookingExtraction(int schemaVersion, String contract, List<Source> sources,
         List<Booking> bookings, List<Clause> clauses, String coverageWarning) {
     public static final int SCHEMA_VERSION = 4;
@@ -61,11 +60,13 @@ public record SourceBookingExtraction(int schemaVersion, String contract, List<S
     /** Exactly one literal or declared MINUTES_BETWEEN; no claimed numeric result accompanies a calculation. */
     public record NumberValue(Integer literal, Difference difference) {}
     public record Quantity(QuantityKind kind, Integer clauseIndex, Fact<NumberValue> fact) {}
-    public enum ClauseKind { INSTRUCTION, REQUIREMENT, RESTRICTION, POLICY, CANCELLATION_POLICY, INCLUSION, EXCLUSION, PARTICIPANTS, NOTICE, OTHER }
+    public enum ClauseKind { INSTRUCTION, REQUIREMENT, RESTRICTION, POLICY, CANCELLATION_POLICY, INCLUSION, EXCLUSION, PARTICIPANTS,
+            NOTICE, OTHER }
     public enum ScopeKind { DOCUMENT, ALL_BOOKINGS, BOOKINGS }
     public record Scope(ScopeKind kind, List<Integer> bookings) { public Scope { bookings=copy(bookings); } }
     /** Text is the referenced quotations, not a generated paraphrase/obligation qualification. */
-    public record Clause(int index, ClauseKind kind, BookingFact.Status status, ReadingAssertion.Conditionality conditionality, List<Integer> sources,
+    public record Clause(int index, ClauseKind kind, BookingFact.Status status, ReadingAssertion.Conditionality conditionality,
+            List<Integer> sources,
             Fact<Scope> applicability, List<Integer> conditionSources, List<Integer> qualificationSources,
             String uncertainty) {
         public Clause { sources=copy(sources); conditionSources=copy(conditionSources); qualificationSources=copy(qualificationSources); }

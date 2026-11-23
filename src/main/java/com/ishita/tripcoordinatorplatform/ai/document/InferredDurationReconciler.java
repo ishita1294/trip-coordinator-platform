@@ -20,14 +20,12 @@ import java.util.List;
  * changes the start or end. Every other defect is left for the validator to reject.
  */
 final class InferredDurationReconciler {
-    /** Which booking had its guessed duration removed, for the log. */
     record Change(int bookingIndex) {}
 
     record Result(List<TourReading.Booking> bookings, List<Change> changes) {}
 
     private InferredDurationReconciler() {}
 
-    /** Returns the bookings with any contradicting guessed duration removed, plus what was changed. */
     static Result reconcile(List<TourReading.Booking> bookings) {
         if (bookings == null) return new Result(null, List.of());
         var reconciled = new ArrayList<TourReading.Booking>();
@@ -79,7 +77,9 @@ final class InferredDurationReconciler {
         return ZoneId.getAvailableZoneIds().contains(zone.value()) ? ZoneId.of(zone.value()) : null;
     }
 
-    /** Another fact that was worked out from the duration would be left dangling, so then the duration is kept for the validator to judge. */
+    /**
+     * Another fact that was worked out from the duration would be left dangling, so then the duration is kept for the validator to judge.
+     */
     private static boolean otherFactDependsOnDuration(TourReading.Booking b) {
         var facts = new TourReadingValidator().fields(b).values();
         for (var fact : facts) {
@@ -98,7 +98,6 @@ final class InferredDurationReconciler {
         return references != null && references.stream().anyMatch(r -> r.field() == Field.DURATION_MINUTES);
     }
 
-    /** The same booking with only its duration fact replaced. */
     private static TourReading.Booking withDuration(TourReading.Booking b, ReadingFact<Integer> duration) {
         return new TourReading.Booking(b.bookingIndex(), b.name(), b.provider(), b.bookingReference(), b.start(), b.end(),
                 b.timezone(), duration, b.requiredArrival(), b.arrivalLeadMinutes(), b.meetingPoint(), b.endingPoint(),

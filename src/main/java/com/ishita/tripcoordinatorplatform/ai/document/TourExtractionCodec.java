@@ -5,12 +5,11 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Version boundary for immutable storage, not an adapter into legacy confirmation facts. */
 public final class TourExtractionCodec {
     public enum Version {
         LEGACY, SEMANTIC_V3_4, AUTO_V3_4, FLIGHT_V1, UNSUPPORTED, SOURCE_BOOKING_V1_REVIEW;
 
-        /** Jobs created before contract selection was added retain legacy behavior. */
+        /** Jobs created before contract selection was added keep the behaviour they had before. */
         public static Version fromJobContract(String contract) {
             return contract == null ? LEGACY : valueOf(contract);
         }
@@ -24,7 +23,7 @@ public final class TourExtractionCodec {
         if (root == null || !root.isObject()) throw invalid();
         var version = root.get("schemaVersion");
         if (version == null) {
-            // A damaged v2 envelope must never be treated as unversioned legacy data.
+            // A damaged versioned envelope must never be treated as older, unversioned data.
             if (root.has("provenance")) throw invalid();
             return 1;
         }

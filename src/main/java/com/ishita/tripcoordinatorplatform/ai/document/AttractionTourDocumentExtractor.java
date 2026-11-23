@@ -7,14 +7,12 @@ public interface AttractionTourDocumentExtractor {
         throw new UnsupportedOperationException("Native SourceBooking extraction is unavailable");
     }
 
-    /** Extracts the current semantic contract when the processing job explicitly selects it. */
     default TourReading extractTourReading(DocumentAiInput document) {
         throw new UnsupportedOperationException(
                 "The configured adapter does not support V3.4 extraction");
     }
     /** Whether {@link #prepareSplitSource} and {@link #extractPartialReading} work; callers check this instead of catching. */
     default boolean supportsSplitExtraction() { return false; }
-    /** Prepares one document for all calls of a split extraction (copy, digest, data URL, quotation text). */
     default SplitSource prepareSplitSource(DocumentAiInput document) {
         throw new UnsupportedOperationException("Split V3.4 extraction is not supported by this adapter");
     }

@@ -19,7 +19,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 
-/** Thin SQS adapter; processing and ownership remain in the Spring services. */
 public class DocumentProcessingLambdaHandler implements RequestHandler<SQSEvent, Void> {
     private final DocumentProcessingWorkerClaimService claims;
     private final DocumentProcessingWorkerExecutionService worker;
@@ -45,11 +44,6 @@ public class DocumentProcessingLambdaHandler implements RequestHandler<SQSEvent,
     }
 
     // Tests inject services without starting Spring or connecting to infrastructure.
-    DocumentProcessingLambdaHandler(DocumentProcessingWorkerClaimService claims,
-                                    DocumentProcessingWorkerExecutionService worker, JsonMapper mapper) {
-        this(claims, worker, mapper, 5);
-    }
-
     DocumentProcessingLambdaHandler(DocumentProcessingWorkerClaimService claims,
                                     DocumentProcessingWorkerExecutionService worker, JsonMapper mapper, int maxDeliveries) {
         this(claims, worker, mapper, maxDeliveries, null);
@@ -235,8 +229,8 @@ public class DocumentProcessingLambdaHandler implements RequestHandler<SQSEvent,
         return application(secrets).run();
     }
 
-    /** Separates Spring setup from context refresh, which includes JPA and singleton creation. */
-    private static final class StartupTimings implements org.springframework.context.ApplicationListener<org.springframework.boot.context.event.SpringApplicationEvent> {
+    private static final class StartupTimings
+            implements org.springframework.context.ApplicationListener<org.springframework.boot.context.event.SpringApplicationEvent> {
         private long started;
         private long previous;
 

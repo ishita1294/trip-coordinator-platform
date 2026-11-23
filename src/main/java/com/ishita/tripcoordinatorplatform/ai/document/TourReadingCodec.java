@@ -12,7 +12,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
-/** Strict v3 reader for explicit review dispatch; production extraction/confirmation remain disabled. */
 final class TourReadingCodec {
     private TourReadingCodec() {}
     static TourReading.ModelOutput readModel(String json, JsonMapper mapper) {
@@ -31,7 +30,8 @@ final class TourReadingCodec {
             // Duplicate-tree-key detection applies to tree parsing, not direct record binding.
             var tree = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                     DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(json);
-            if (type == TourReading.class && !TourReading.READABLE_PROMPT_VERSIONS.contains(tree.path("provenance").path("promptVersion").asText("")))
+            if (type == TourReading.class
+                    && !TourReading.READABLE_PROMPT_VERSIONS.contains(tree.path("provenance").path("promptVersion").asText("")))
                 throw new InvalidDocumentExtractionException("Semantic source/provenance mismatch");
             binding = true;
             var result = mapper.rebuild().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build().readerFor(type)

@@ -7,7 +7,6 @@ import static com.ishita.tripcoordinatorplatform.ai.document.SourceBookingExtrac
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Status.*;
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingEligibility.Disposition.*;
 
-/** Inactive read-only consumer. Readiness is not authorization or permission to persist/confirm. */
 public final class SourceBookingReview {
     private SourceBookingReview() {}
     public enum Association { APPLIES, POSSIBLE, DOCUMENT_CONTEXT }
@@ -28,12 +27,12 @@ public final class SourceBookingReview {
             List<Source> sources, List<ClauseView> clauses, List<BookingReview> bookings,
             List<Integer> eligibleBookingIndexes, String coverageWarning,
             int textMatchedSources, int unverifiedSources, boolean confirmationSupported) {
-        public Review { sources=List.copyOf(sources);clauses=List.copyOf(clauses);bookings=List.copyOf(bookings);eligibleBookingIndexes=List.copyOf(eligibleBookingIndexes); }
+        public Review { sources=List.copyOf(sources);clauses=List.copyOf(clauses);bookings=List.copyOf(bookings);
+        eligibleBookingIndexes=List.copyOf(eligibleBookingIndexes); }
     }
     public record Selection(boolean reviewReady, List<Integer> bookingIndexes, List<Issue> issues) {
         public Selection { bookingIndexes=List.copyOf(bookingIndexes);issues=List.copyOf(issues); }
     }
-    /** Validates through the existing source-facts reader. No V3 objects or legacy decoding are constructed. */
     public static Review read(String json, JsonMapper mapper, DocumentAiInput original) {
         var read=new SourceBookingReader().read(json,mapper,original);var facts=read.facts();
         var sources=new HashMap<Integer,Source>();facts.sources().forEach(s->sources.put(s.id(),s));
@@ -55,7 +54,8 @@ public final class SourceBookingReview {
                 facts.coverageWarning(),read.textMatchedSources(),read.unverifiedSources(),false);
     }
     public static Eligibility reassessLifecycle(Review review,int index,Map<Integer,ReadingBookingLifecycle.State> declaredStates) {
-        var facts=new SourceBookingExtraction(SCHEMA_VERSION,CONTRACT,review.sources(),review.bookings().stream().map(BookingReview::original).toList(),
+        var facts=new SourceBookingExtraction(SCHEMA_VERSION,CONTRACT,review.sources(),
+                review.bookings().stream().map(BookingReview::original).toList(),
                 review.clauses().stream().map(c->c.original()).toList(),review.coverageWarning());
         var b=review.bookings().get(index);
         return assess(facts,b.original(),b.deterministic(),b.clauses(),declaredStates);
@@ -83,9 +83,11 @@ public final class SourceBookingReview {
             block(issues,"SEMANTIC_FACT_UNRESOLVED",field);
     }
     private static Eligibility assess(SourceBookingExtraction facts,Booking b,
-            SourceBookingReader.BookingView deterministic,List<ClauseLink> links,Map<Integer,ReadingBookingLifecycle.State> declaredStates) {
+            SourceBookingReader.BookingView deterministic,List<ClauseLink> links,Map<Integer,
+                    ReadingBookingLifecycle.State> declaredStates) {
         var issues=new ArrayList<Issue>();
-        var state=declaredStates.getOrDefault(b.index(),b.lifecycle().status()==CLEAR?b.lifecycle().value():ReadingBookingLifecycle.State.UNKNOWN);
+        var state=declaredStates.getOrDefault(b.index(),
+                b.lifecycle().status()==CLEAR?b.lifecycle().value():ReadingBookingLifecycle.State.UNKNOWN);
         var disposition=switch(state) {case CANCELLED,SUPERSEDED->HISTORICAL;case ACTIVE->ACTIVE_ELIGIBLE;default->REQUIRES_REVIEW;};
         if(disposition==HISTORICAL)block(issues,"BOOKING_HISTORICAL","lifecycle");
         else if(disposition==REQUIRES_REVIEW)block(issues,"BOOKING_LIFECYCLE_UNESTABLISHED","lifecycle");
@@ -93,33 +95,40 @@ public final class SourceBookingReview {
             if(r.status()!=CLEAR)block(issues,"BOOKING_REPLACEMENT_UNRESOLVED","replaces");
             else {
                 var prior=facts.bookings().get(r.value().bookingIndex()).lifecycle();
-                var priorState=declaredStates.getOrDefault(r.value().bookingIndex(),prior.status()==CLEAR?prior.value():ReadingBookingLifecycle.State.UNKNOWN);
+                var priorState=declaredStates.getOrDefault(r.value().bookingIndex(),
+                        prior.status()==CLEAR?prior.value():ReadingBookingLifecycle.State.UNKNOWN);
                 if(priorState!=ReadingBookingLifecycle.State.CANCELLED && priorState!=ReadingBookingLifecycle.State.SUPERSEDED)
                     block(issues,"BOOKING_REPLACEMENT_UNRESOLVED","replaces");
             }
         }
         uncertain(issues,b.name(),"name",true);uncertain(issues,b.timezone(),"timezone",true);
-        // Existing V3 policy allows unknown/uncertain optional provider/reference and unknown endpoints.
+        // The tour reading rules already allow unknown or uncertain optional provider/reference and unknown endpoints.
         textLimit(issues,b.name(),255,"name");textLimit(issues,b.provider(),255,"provider");textLimit(issues,b.reference(),255,"reference");
         uncertain(issues,b.meetingPoint(),"meetingPoint",false);
         if(b.endingPoint().status()==CONFLICTING)block(issues,"SEMANTIC_FACT_UNRESOLVED","endingPoint");
-        if(b.endingPoint().status()==CLEAR && b.endingPoint().value().meaning()==TourBookingFacts.EndingMeaning.SAME_AS_MEETING_POINT && b.meetingPoint().status()!=CLEAR)
+        if(b.endingPoint().status()==CLEAR && b.endingPoint().value().meaning()==TourBookingFacts.EndingMeaning.SAME_AS_MEETING_POINT
+                && b.meetingPoint().status()!=CLEAR)
             block(issues,"INVALID_BOOKING_LOCATION","endingPoint");
         if(b.meetingPoint().status()==CLEAR)location(issues,b.meetingPoint().value(),"meetingPoint");
-        if(b.endingPoint().status()==CLEAR && b.endingPoint().value().location()!=null)location(issues,b.endingPoint().value().location(),"endingPoint");
+        if(b.endingPoint().status()==CLEAR && b.endingPoint().value().location()!=null)location(issues,b.endingPoint().value().location(),
+                "endingPoint");
         var projected=new EnumMap<Target,SourceBookingReader.Projected>(Target.class);
         deterministic.projections().forEach(p->projected.put(p.field(),p));
         for(var target:List.of(Target.START,Target.END,Target.REQUIRED_ARRIVAL)) {
-            var claims=b.schedules().stream().filter(s->s.target()==target && s.fact().status()!=MISSING && !deterministic.equivalentScheduleIds().contains(s.id())).toList();
+            var claims=b.schedules().stream().filter(s->s.target()==target && s.fact().status()!=MISSING
+                    && !deterministic.equivalentScheduleIds().contains(s.id())).toList();
             if(claims.isEmpty()) {if(target==Target.START)block(issues,"MISSING_BOOKING_FIELDS","START");continue;}
             if(claims.size()!=1) {
-                block(issues,claims.stream().anyMatch(c->c.binding()==null)?"SCHEDULE_BINDING_CLARIFICATION_REQUIRED":"SEMANTIC_FACT_UNRESOLVED",target.name());continue;
+                block(issues,claims.stream()
+                        .anyMatch(c->c.binding()==null)?"SCHEDULE_BINDING_CLARIFICATION_REQUIRED":"SEMANTIC_FACT_UNRESOLVED",target.name());
+                continue;
             }
             var claim=claims.getFirst();
             if(claim.fact().status()!=CLEAR) {block(issues,"SEMANTIC_FACT_UNRESOLVED",target.name());continue;}
             var value=claim.fact().value();
             boolean representable=value.conditionality()==ReadingAssertion.Conditionality.UNCONDITIONAL
-                    && (target==Target.REQUIRED_ARRIVAL?value.relation()==ReadingTimeRule.Relation.DEADLINE && value.upper().inclusive():value.relation()==ReadingTimeRule.Relation.EXACT);
+                    && (target==Target.REQUIRED_ARRIVAL?value.relation()==ReadingTimeRule.Relation.DEADLINE
+                            && value.upper().inclusive():value.relation()==ReadingTimeRule.Relation.EXACT);
             if(!representable)block(issues,"TEMPORAL_CONSTRAINT_NOT_REPRESENTABLE",target.name());
             var p=projected.get(target);
             if(p==null)block(issues,"SCHEDULE_PROJECTION_REQUIRED",target.name());
@@ -130,7 +139,8 @@ public final class SourceBookingReview {
         }
         for(var q:b.quantities()) {
             uncertain(issues,q.fact(),q.kind().name(),false);
-            if(q.fact().status()==CLEAR && q.kind()==QuantityKind.DURATION_MINUTES && q.fact().value().literal()!=null && q.fact().value().literal()<=0)
+            if(q.fact().status()==CLEAR && q.kind()==QuantityKind.DURATION_MINUTES && q.fact().value().literal()!=null
+                    && q.fact().value().literal()<=0)
                 block(issues,"INVALID_BOOKING_DURATION","durationMinutes");
         }
         var start=projected.get(Target.START);var end=projected.get(Target.END);var arrival=projected.get(Target.REQUIRED_ARRIVAL);
@@ -138,7 +148,8 @@ public final class SourceBookingReview {
             if(end!=null && end.instant()!=null && end.instant().isBefore(start.instant()))block(issues,"INVALID_BOOKING_END","END");
             if(arrival!=null && arrival.instant()!=null) {
                 long seconds=Duration.between(arrival.instant(),start.instant()).getSeconds();
-                if(seconds<0 || seconds%60!=0 || seconds/60>Integer.MAX_VALUE || arrival.moment().time().getSecond()!=0 || arrival.moment().time().getNano()!=0)
+                if(seconds<0 || seconds%60!=0 || seconds/60>Integer.MAX_VALUE || arrival.moment().time().getSecond()!=0
+                        || arrival.moment().time().getNano()!=0)
                     block(issues,"INVALID_REQUIRED_ARRIVAL","REQUIRED_ARRIVAL");
             }
             for(var q:deterministic.quantities()) {
@@ -149,15 +160,18 @@ public final class SourceBookingReview {
                 }
                 if(q.kind()==QuantityKind.DURATION_MINUTES) {
                     if(end==null)block(issues,"END_PROJECTION_REQUIRED","END"); // Never infer an undeclared end.
-                    else if(end.instant()!=null && !start.instant().plusSeconds(q.value()*60L).equals(end.instant()))block(issues,"CONFLICTING_BOOKING_END","END");
+                    else if(end.instant()!=null && !start.instant().plusSeconds(q.value()*60L).equals(end.instant()))block(issues,
+                            "CONFLICTING_BOOKING_END","END");
                 } else if(arrival==null)block(issues,"ARRIVAL_PROJECTION_REQUIRED","REQUIRED_ARRIVAL");
-                else if(arrival.instant()!=null && !start.instant().minusSeconds(q.value()*60L).equals(arrival.instant()))block(issues,"CONFLICTING_ARRIVAL_REQUIREMENTS","REQUIRED_ARRIVAL");
+                else if(arrival.instant()!=null && !start.instant().minusSeconds(q.value()*60L).equals(arrival.instant()))block(issues,
+                        "CONFLICTING_ARRIVAL_REQUIREMENTS","REQUIRED_ARRIVAL");
             }
         }
         for(var link:links) {
             var c=facts.clauses().get(link.clauseIndex());
             if(link.association()!=Association.DOCUMENT_CONTEXT && critical(c.kind())
-                    && (link.association()==Association.POSSIBLE || c.status()!=CLEAR || c.conditionality()==ReadingAssertion.Conditionality.UNRESOLVED))
+                    && (link.association()==Association.POSSIBLE || c.status()!=CLEAR
+                            || c.conditionality()==ReadingAssertion.Conditionality.UNRESOLVED))
                 block(issues,"MATERIAL_CLAUSE_REVIEW_REQUIRED","clauses["+c.index()+"]");
         }
         if(facts.coverageWarning()!=null)issues.add(new Issue("SOURCE_COVERAGE_UNCERTAIN","coverageWarning",false));
@@ -167,8 +181,11 @@ public final class SourceBookingReview {
         if(!visited.add(id))return true;
         var s=b.schedules().stream().filter(c->c.id().equals(id)).findFirst().orElseThrow();var value=s.fact().value();
         if(value==null)return false;
-        for(var m:Arrays.asList(value.point(),value.lower()==null?null:value.lower().moment(),value.upper()==null?null:value.upper().moment()))
-            if(m!=null && m.offset()!=null && (m.offset().basis()==ReadingFact.TemporalBasis.WALL_CLOCK || wallClock(m.offset().schedule(),b,new HashSet<>(visited))))return true;
+        for(var m:Arrays.asList(value.point(),value.lower()==null?null:value.lower().moment(),
+                value.upper()==null?null:value.upper().moment()))
+            if(m!=null && m.offset()!=null
+                    && (m.offset().basis()==ReadingFact.TemporalBasis.WALL_CLOCK
+                    || wallClock(m.offset().schedule(),b,new HashSet<>(visited))))return true;
         return false;
     }
     private static void textLimit(List<Issue> issues,Fact<String> f,int max,String field) {

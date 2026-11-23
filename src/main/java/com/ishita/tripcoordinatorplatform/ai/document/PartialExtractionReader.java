@@ -7,10 +7,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.stream.Collectors;
 
-/**
- * Parses and checks the reply of one split call. Anything wrong with the content is an
- * {@link InvalidDocumentExtractionException}; provider and timeout failures never reach this class.
- */
 final class PartialExtractionReader {
     private PartialExtractionReader() {}
 

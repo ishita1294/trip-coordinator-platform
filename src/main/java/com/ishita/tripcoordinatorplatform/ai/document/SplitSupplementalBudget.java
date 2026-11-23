@@ -44,7 +44,6 @@ final class SplitSupplementalBudget {
 
     private SplitSupplementalBudget() {}
 
-    /** The fitted list plus what was done to it: how many facts were merged away and how many were dropped. */
     record Fitted(List<SupplementalReadingFact> facts, int collapsed, int trimmed) {}
 
     static Fitted fit(List<SupplementalReadingFact> facts, BookingInventory inventory) {
@@ -59,7 +58,6 @@ final class SplitSupplementalBudget {
         return new Fitted(List.copyOf(working), collapsed, trimmed);
     }
 
-    /** The warning text to add when facts were dropped: the marker and the number, then any warning the calls gave. */
     static String trimmedWarning(int trimmed, String existing, int maxLength) {
         String marker = TRIMMED_MARKER + " " + trimmed + (trimmed == 1 ? " fact" : " facts") + " omitted for size.";
         if (existing == null) return marker;
@@ -72,9 +70,7 @@ final class SplitSupplementalBudget {
                 && ReadingAssertionValidator.serializedCharacters(facts) <= SupplementalReadingFact.MAX_SERIALIZED_CHARACTERS;
     }
 
-    // ---- step 1: collapse ------------------------------------------------------------------------------------
 
-    /** One group of look-alike facts from different bookings: the fact that stays, and the others that merge into it. */
     private static final class Group {
         final SupplementalReadingFact first;
         final Set<String> words;
@@ -89,7 +85,6 @@ final class SplitSupplementalBudget {
         }
     }
 
-    /** Merges look-alike facts in place and returns how many facts disappeared. */
     private static int collapse(List<SupplementalReadingFact> facts, BookingInventory inventory) {
         var labels = inventoryWords(inventory);
         var groups = new ArrayList<Group>();
@@ -120,7 +115,6 @@ final class SplitSupplementalBudget {
         return removed;
     }
 
-    /** A plain, fully clear, single-booking fact that states one thing and relies on nothing else. */
     private static boolean eligible(SupplementalReadingFact item) {
         var scope = item.applicability().value();
         var fact = item.fact();
@@ -135,7 +129,6 @@ final class SplitSupplementalBudget {
         return item.applicability().value().bookingIndexes().getFirst();
     }
 
-    /** Same kind of statement (role, modality, conditionality, trigger, detail), same numbers, and nearly the same words. */
     private static boolean alike(Group group, SupplementalReadingFact item, Set<String> words, Set<String> qualification) {
         var a = group.first.fact().value();
         var b = item.fact().value();
@@ -161,7 +154,6 @@ final class SplitSupplementalBudget {
         return numbers;
     }
 
-    /** The member whose own wording names no particular booking, so it is true for every booking it will now cover. */
     private static SupplementalReadingFact representative(Group group, Set<String> labels) {
         return group.members.stream().filter(m -> namesNoBooking(description(m), labels)
                 && namesNoBooking(text(m.fact().value().qualification()), labels)).findFirst().orElse(null);
@@ -172,7 +164,6 @@ final class SplitSupplementalBudget {
                 && !BOOKING_NUMBER.matcher(text.toLowerCase(Locale.ROOT)).find();
     }
 
-    /** The staying fact, now applying to every booking in the group, with up to four of the group's evidence rows. */
     private static SupplementalReadingFact merge(Group group, SupplementalReadingFact stays, int bookingCount) {
         var scope = group.bookings.size() == bookingCount
                 ? new SupplementalReadingFact.Scope(SupplementalReadingFact.ScopeKind.ALL_BOOKINGS, List.of())
@@ -197,9 +188,7 @@ final class SplitSupplementalBudget {
                 evidence, fact.uncertainty(), fact.sourceExpressions(), fact.interpretation()));
     }
 
-    // ---- step 2: trim ----------------------------------------------------------------------------------------
 
-    /** Drops whole OTHER facts, then METADATA facts, largest first, until the list fits. Returns how many were dropped. */
     private static int trim(List<SupplementalReadingFact> facts) {
         int dropped = 0;
         while (!fits(facts)) {
@@ -221,7 +210,6 @@ final class SplitSupplementalBudget {
         return value.role() == Role.OTHER ? 0 : value.role() == Role.METADATA ? 1 : -1;
     }
 
-    // ---- wording helpers -------------------------------------------------------------------------------------
 
     private static String description(SupplementalReadingFact item) { return text(item.fact().value().description()); }
 
@@ -234,7 +222,6 @@ final class SplitSupplementalBudget {
         return words;
     }
 
-    /** The words of a text without the parts that only name a booking: "booking 3", labels, references and booking words. */
     private static Set<String> words(String text, Set<String> labels) {
         var words = new LinkedHashSet<String>();
         for (var word : rawWords(BOOKING_NUMBER.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" ")))
