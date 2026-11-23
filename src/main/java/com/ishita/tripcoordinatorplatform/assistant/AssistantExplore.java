@@ -1,5 +1,7 @@
 package com.ishita.tripcoordinatorplatform.assistant;
 
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreAttribution;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreCard;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExplorePlace;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreStatus;
@@ -34,15 +36,6 @@ public final class AssistantExplore {
     private static final int MAX_WARNING_LENGTH = 300;
 
     private AssistantExplore() {}
-
-    public record Attribution(String name, String uri) {}
-
-    /** Google content for one place. Never stored; the screen keeps it in memory for the live reply. */
-    public record Card(String placeId, String name, String address, String mapsUri, VisitFeasibility.Status status,
-            Long travelMinutes, Instant visitStartsAt, Instant visitEndsAt, Instant opensAt, Instant closesAt, boolean usualHours,
-            List<Attribution> attributions) {}
-
-    public record Mapped(ExploreOutcome outcome, List<Card> cards) {}
 
     /** Empty when the window gives no start point; the traveller then sets one in Explore. */
     public static Optional<ExploreRequest> request(Long actorId, FreeTimeOpportunities.Opportunity window, String scheduleRevision,
@@ -81,11 +74,11 @@ public final class AssistantExplore {
                 window.localLatestEnd(), window.calendarMinutes());
     }
 
-    public static Mapped result(ExploreResponse response) {
+    public static ExploreOutcome result(ExploreResponse response) {
         var visits = new ArrayList<>(response.feasible());
         visits.addAll(response.conditional());
         var places = new ArrayList<ExplorePlace>();
-        var cards = new ArrayList<Card>();
+        var cards = new ArrayList<ExploreCard>();
         for (var visit : visits) {
             if (places.size() == MAX_PLACES)
                 break;
@@ -100,12 +93,11 @@ public final class AssistantExplore {
             Long travel = minutes(visit.outbound());
             places.add(new ExplorePlace(place.id(), whyItFits(place, response.recommendation()), visit.status(), travel,
                     visit.visitStartsAt(), visit.visitEndsAt(), opensAt, closesAt, usual));
-            cards.add(new Card(place.id(), place.name(), place.address(), place.mapsUri(), visit.status(), travel,
+            cards.add(new ExploreCard(place.id(), place.name(), place.address(), place.mapsUri(), visit.status(), travel,
                     visit.visitStartsAt(), visit.visitEndsAt(), opensAt, closesAt, usual, attributions(place, visit.outbound())));
         }
         var status = places.isEmpty() ? ExploreStatus.NOTHING_FITS : ExploreStatus.FOUND;
-        var outcome = new ExploreOutcome(status, List.of(), places, warnings(response, cards));
-        return new Mapped(outcome, cards);
+        return new ExploreOutcome(status, List.of(), places, warnings(response, cards), cards);
     }
 
     // Built from the traveller's own words and the kind of place, so no Google name can reach the model or the saved answer.
@@ -135,17 +127,17 @@ public final class AssistantExplore {
         return (Duration.between(route.departureAt(), route.arrivalAt()).toSeconds() + 59) / 60;
     }
 
-    private static List<Attribution> attributions(PlaceCandidate place, RouteEstimate route) {
-        var all = new ArrayList<Attribution>();
+    private static List<ExploreAttribution> attributions(PlaceCandidate place, RouteEstimate route) {
+        var all = new ArrayList<ExploreAttribution>();
         if (place.attributions() != null)
-            place.attributions().forEach(a -> all.add(new Attribution(a.name(), a.uri())));
+            place.attributions().forEach(a -> all.add(new ExploreAttribution(a.name(), a.uri())));
         if (route != null && route.attributions() != null)
-            route.attributions().forEach(a -> all.add(new Attribution(a.name(), a.uri())));
+            route.attributions().forEach(a -> all.add(new ExploreAttribution(a.name(), a.uri())));
         return all;
     }
 
     // A warning that mentions a card's name is dropped, so the model never sees a Google name.
-    private static List<String> warnings(ExploreResponse response, List<Card> cards) {
+    private static List<String> warnings(ExploreResponse response, List<ExploreCard> cards) {
         var kept = new ArrayList<String>();
         for (String warning : response.warnings() == null ? List.<String>of() : response.warnings()) {
             if (kept.size() == MAX_WARNINGS)
@@ -157,7 +149,7 @@ public final class AssistantExplore {
         return kept;
     }
 
-    private static boolean mentionsAName(String text, List<Card> cards) {
+    private static boolean mentionsAName(String text, List<ExploreCard> cards) {
         String lower = text.toLowerCase(Locale.ROOT);
         for (var card : cards) {
             if (card.name() != null && !card.name().isBlank() && lower.contains(card.name().toLowerCase(Locale.ROOT)))

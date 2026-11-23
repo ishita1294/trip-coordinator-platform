@@ -1,0 +1,107 @@
+package com.ishita.tripcoordinatorplatform.service;
+
+import com.ishita.tripcoordinatorplatform.assistant.AssistantExplore;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Error;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreStatus;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failure;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
+import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreService;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
+import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
+import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferencesService;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.stereotype.Service;
+
+/**
+ * Runs the assistant's Explore search for the signed-in traveller in the conversation's own trip. A failed search is reported as a code
+ * and is not retried.
+ */
+@Service
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class AssistantExploreSearch {
+    private final TripAccessService access;
+    private final FreeTimeOpportunities opportunities;
+    private final TravellerPreferencesService preferences;
+    private final ExploreService explore;
+    private final int searchesPerHour;
+    // In memory per server, like ExploreRequestGuard.
+    private final Map<UUID, Deque<Instant>> recentSearches = new HashMap<>();
+
+    public AssistantExploreSearch(TripAccessService access, FreeTimeOpportunities opportunities,
+            TravellerPreferencesService preferences, ExploreService explore,
+            @Value("${app.ai.assistant.explore-searches-per-hour:3}") int searchesPerHour) {
+        if (searchesPerHour < 1)
+            throw new IllegalArgumentException("Invalid Ask AI Explore search limit");
+        this.access = access;
+        this.opportunities = opportunities;
+        this.preferences = preferences;
+        this.explore = explore;
+        this.searchesPerHour = searchesPerHour;
+    }
+
+    public Result search(Long tripId, Long actorId, UUID conversationId, ExploreSearch call) {
+        if (tripId == null)
+            return new Failure(Error.INVALID_ARGUMENT, "This conversation has no trip to search in.");
+        access.requireMembership(tripId, actorId);
+        Instant now = Instant.now();
+        var schedule = opportunities.read(tripId, actorId, Map.of(), now);
+        var usable = schedule.opportunities().stream().filter(window -> usable(window, now)).toList();
+        if (usable.isEmpty())
+            return new Failure(Error.NO_FREE_TIME, "There is no free-time window to search. Ask the traveller to check their itinerary.");
+        if (call.windowId() == null && usable.size() > 1)
+            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, usable.stream().map(AssistantExplore::window).toList(), null, null, null);
+        var chosen = choose(usable, call.windowId());
+        if (chosen == null)
+            return new Failure(Error.INVALID_ARGUMENT, "That free-time window is not available. Ask for the windows again.");
+        var request = AssistantExplore.request(actorId, chosen, schedule.revision(), preferences.effective(tripId, actorId), now);
+        if (request.isEmpty())
+            return new Failure(Error.NO_START_POINT, "This window has no start point. Ask the traveller to set one in Explore.");
+        if (!allowSearch(conversationId, now))
+            return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
+        try {
+            return AssistantExplore.result(explore.explore(tripId, request.get(), actorId, true));
+        } catch (IllegalArgumentException | DateTimeException invalid) {
+            return new Failure(Error.INVALID_ARGUMENT, "This search was not accepted.");
+        } catch (ProviderUnavailableException unavailable) {
+            return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
+        }
+    }
+
+    // A window that Explore would refuse to search is not offered.
+    private static boolean usable(FreeTimeOpportunities.Opportunity window, Instant now) {
+        return !"CLARIFICATION_REQUIRED".equals(window.status()) && !"CALENDAR_NEEDS_TIMEZONE".equals(window.status())
+                && window.earliestStart() != null && window.latestEnd() != null && window.latestEnd().isAfter(now);
+    }
+
+    private static FreeTimeOpportunities.Opportunity choose(List<FreeTimeOpportunities.Opportunity> usable, String windowId) {
+        if (windowId == null)
+            return usable.getFirst();
+        for (var window : usable) {
+            if (window.id().equals(windowId))
+                return window;
+        }
+        return null;
+    }
+
+    synchronized boolean allowSearch(UUID conversationId, Instant now) {
+        recentSearches.values().forEach(starts -> starts.removeIf(at -> !at.isAfter(now.minusSeconds(3600))));
+        recentSearches.values().removeIf(Deque::isEmpty);
+        var starts = recentSearches.computeIfAbsent(conversationId, ignored -> new ArrayDeque<>());
+        if (starts.size() >= searchesPerHour)
+            return false;
+        starts.addLast(now);
+        return true;
+    }
+}

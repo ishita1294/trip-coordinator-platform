@@ -46,12 +46,18 @@ public final class ReadOnlyAssistantTool {
     /** What the model sees of one place: its ID and facts about the visit, never a name, address or route. */
     public record ExplorePlace(String placeId, String whyItFits, VisitFeasibility.Status status, Long travelMinutes,
             Instant visitStartsAt, Instant visitEndsAt, Instant opensAt, Instant closesAt, boolean usualHours) {}
+    public record ExploreAttribution(String name, String uri) {}
+    /** Google content for one place. Never stored and never sent to the model; the screen shows it for the live reply only. */
+    public record ExploreCard(String placeId, String name, String address, String mapsUri, VisitFeasibility.Status status,
+            Long travelMinutes, Instant visitStartsAt, Instant visitEndsAt, Instant opensAt, Instant closesAt, boolean usualHours,
+            List<ExploreAttribution> attributions) {}
     public record ExploreOutcome(ExploreStatus status, List<ExploreWindow> windows, List<ExplorePlace> places,
-            List<String> warnings) implements Result {
+            List<String> warnings, @com.fasterxml.jackson.annotation.JsonIgnore List<ExploreCard> cards) implements Result {
         public ExploreOutcome {
             windows = windows == null ? List.of() : List.copyOf(windows);
             places = places == null ? List.of() : List.copyOf(places);
             warnings = warnings == null ? List.of() : List.copyOf(warnings);
+            cards = cards == null ? List.of() : List.copyOf(cards);
         }
     }
     public record Trips(com.ishita.tripcoordinatorplatform.service.TripDiscoveryService.Result value) implements Result {}
@@ -69,6 +75,6 @@ public final class ReadOnlyAssistantTool {
     public record Information(BookingInformation value,Long tripId) implements Result {
         public Information(BookingInformation value){this(value,null);}
     }
-    public enum Error { INVALID_ARGUMENT, NOT_FOUND, FORBIDDEN, CONFLICT, UNAVAILABLE }
+    public enum Error { INVALID_ARGUMENT, NOT_FOUND, FORBIDDEN, CONFLICT, UNAVAILABLE, NO_FREE_TIME, NO_START_POINT, LIMIT_REACHED }
     public record Failure(Error code,String message) implements Result {}
 }

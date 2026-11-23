@@ -17,16 +17,19 @@ public class AssistantReadOnlyTools {
     private final BookingDiscoveryService discovery;
     private final TripDiscoveryService trips;
     private final BookingInformationService information;
+    private final AssistantExploreSearch explore;
     public AssistantReadOnlyTools(CurrentUser current,AIConversationService conversations,
-            BookingDiscoveryService discovery,BookingInformationService information,TripDiscoveryService trips){
+            BookingDiscoveryService discovery,BookingInformationService information,TripDiscoveryService trips,
+            AssistantExploreSearch explore){
         this.current=current;this.conversations=conversations;this.discovery=discovery;this.information=information;this.trips=trips;
+        this.explore=explore;
     }
     public Result execute(Long tripId,UUID conversationId,Call call){
         try {
             Long actor=current.require().getId();
-            conversations.authorize(tripId,conversationId,actor);
+            var conversation=conversations.authorize(tripId,conversationId,actor);
             if(call==null)return new Failure(Error.INVALID_ARGUMENT,"A supported read operation is required.");
-            if(call instanceof ExploreSearch)return new Failure(Error.UNAVAILABLE,"Explore search is unavailable.");
+            if(call instanceof ExploreSearch search)return explore.search(conversation.tripId(),actor,conversationId,search);
             if(call instanceof DiscoverTrips search){
                 if(search.criteria()==null)return new Failure(Error.INVALID_ARGUMENT,"Structured trip search arguments are required.");
                 return new Trips(trips.search(actor,search.criteria()));
@@ -57,6 +60,7 @@ public class AssistantReadOnlyTools {
                 case 401,403 -> new Failure(Error.FORBIDDEN,"This read operation is not authorized.");
                 case 404 -> new Failure(Error.NOT_FOUND,"Conversation or booking is unavailable.");
                 case 409 -> new Failure(Error.CONFLICT,"The requested state changed; review it again.");
+                case 429 -> new Failure(Error.LIMIT_REACHED,"Too many searches right now; try again later.");
                 default -> new Failure(Error.UNAVAILABLE,"This read operation is unavailable.");
             };
         } catch(DataAccessException e){return new Failure(Error.UNAVAILABLE,"This read operation is unavailable.");}
