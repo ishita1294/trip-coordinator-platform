@@ -476,8 +476,12 @@ public class AITravelAssistantService {
         private Result executeTool(ReadOnlyAssistantTool.Call call, boolean revalidation) {
             long started = System.nanoTime();
             Result result = null;
-            String operation = call instanceof DiscoverTrips ? "findTrips"
-                    : call instanceof DiscoverBookings ? "findBookings" : "getBookingInformation";
+            String operation = switch (call) {
+            case DiscoverTrips ignored -> "findTrips";
+            case DiscoverBookings ignored -> "findBookings";
+            case ReadBooking ignored -> "getBookingInformation";
+            case ExploreSearch ignored -> "explorePlaces";
+            };
             try {
                 return result = tools.execute(tripId, id, call);
             } finally {
@@ -604,6 +608,7 @@ public class AITravelAssistantService {
                     yield new DiscoverBookings(parse(object.toString(), BookingDiscoveryCriteria.class), trip, scope, day, details);
                 }
                 case "getBookingInformation" -> parse(call.arguments(), ReadBooking.class);
+                case "explorePlaces" -> parse(call.arguments(), ExploreSearch.class);
                 default -> throw new IllegalArgumentException("Unsupported tool");
                 };
             } catch (BookingDaySearch.TimeZoneRequired missing) {

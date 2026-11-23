@@ -26,6 +26,7 @@ public class AssistantReadOnlyTools {
             Long actor=current.require().getId();
             conversations.authorize(tripId,conversationId,actor);
             if(call==null)return new Failure(Error.INVALID_ARGUMENT,"A supported read operation is required.");
+            if(call instanceof ExploreSearch)return new Failure(Error.UNAVAILABLE,"Explore search is unavailable.");
             if(call instanceof DiscoverTrips search){
                 if(search.criteria()==null)return new Failure(Error.INVALID_ARGUMENT,"Structured trip search arguments are required.");
                 return new Trips(trips.search(actor,search.criteria()));
@@ -40,6 +41,7 @@ public class AssistantReadOnlyTools {
             if(target==null || target<=0)return new Failure(Error.INVALID_ARGUMENT,"Booking tools require an explicit trip ID.");
             return switch(call){
                 case DiscoverTrips ignored -> throw new IllegalStateException("Trip discovery was already handled.");
+                case ExploreSearch ignored -> throw new IllegalStateException("Explore search was already handled.");
                 case DiscoverBookings search -> discover(tripId,conversationId,search,
                         search.daySearch()==null?discovery.search(target,search.criteria(),actor)
                         :discovery.searchDay(target,search.criteria(),actor,search.daySearch()),target);

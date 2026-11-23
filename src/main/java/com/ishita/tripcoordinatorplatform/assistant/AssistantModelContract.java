@@ -202,7 +202,7 @@ public final class AssistantModelContract {
     }
 
     /**
-     * The three lookups the assistant may ask the server to run (find trips, find bookings, read one booking).
+     * The lookups the assistant may ask the server to run (find trips, find bookings, read one booking, explore places).
      * Why: the model must write every field of a lookup, so rarely used filters live in two optional groups to keep
      * each request short and quick to produce.
      */
@@ -246,6 +246,8 @@ public final class AssistantModelContract {
         for(String key:List.of("date","fromDate","toDate"))tripCriteria.put(key,ordered("type",List.of("string","null"),"format","date"));
         tripCriteria.put("page",ordered("type",List.of("integer","null"),"minimum",0));
         tripCriteria.put("pageSize",ordered("type",List.of("integer","null"),"minimum",1,"maximum",100));
+        var exploreCriteria=new LinkedHashMap<String,Object>();
+        exploreCriteria.put("windowId",ordered("type",List.of("string","null"),"maxLength",ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
         return List.of(tool("findTrips",
                 "Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. " +
                 "Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
@@ -257,7 +259,13 @@ public final class AssistantModelContract {
                 tool("getBookingInformation",
                         "Read one authorized booking's current values, original claims, accepted changes and permitted evidence.",
                         object(ordered("reservationId",ordered("type","integer","minimum",1),"tripId",
-                                ordered("type","integer","minimum",1)))));
+                                ordered("type","integer","minimum",1)))),
+                tool("explorePlaces",
+                        "Suggest places that fit one of the signed-in traveller's free-time windows in this conversation's trip. The " +
+                        "server supplies the traveller, trip, saved preferences, hidden places and planned places. Leave windowId null to " +
+                        "get the windows: a single window is searched at once, several are listed for the traveller to choose, and a " +
+                        "chosen window's id is then passed here. One search per turn. Results carry place ids only.",
+                        object(exploreCriteria)));
     }
     public static Map<String,Object> replySchema(){
         return object(ordered("tripFocusAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),

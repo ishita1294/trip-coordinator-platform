@@ -4,6 +4,10 @@ import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
 import com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult;
 import com.ishita.tripcoordinatorplatform.response.BookingInformation;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Defines the supported read-only tool requests and results. Requests contain no user identity;
@@ -11,7 +15,15 @@ import com.ishita.tripcoordinatorplatform.response.BookingInformation;
  */
 public final class ReadOnlyAssistantTool {
     private ReadOnlyAssistantTool() {}
-    public sealed interface Call permits DiscoverBookings,ReadBooking,DiscoverTrips {}
+    public static final int MAX_WINDOW_ID_LENGTH = 200;
+    public sealed interface Call permits DiscoverBookings,ReadBooking,DiscoverTrips,ExploreSearch {}
+    // The traveller and trip are never arguments: the server uses the signed-in user and the conversation's own trip.
+    public record ExploreSearch(String windowId) implements Call {
+        public ExploreSearch {
+            if (windowId != null && (windowId.isBlank() || windowId.length() > MAX_WINDOW_ID_LENGTH))
+                throw new IllegalArgumentException("Invalid free-time window ID");
+        }
+    }
     public record DiscoverTrips(com.ishita.tripcoordinatorplatform.service.TripDiscoveryService.Criteria criteria) implements Call {}
     public enum BookingScope { TRIP, ALL_ACCESSIBLE_TRIPS }
     public record DiscoverBookings(BookingDiscoveryCriteria criteria,Long tripId,BookingScope scope,BookingDaySearch daySearch,
@@ -26,7 +38,21 @@ public final class ReadOnlyAssistantTool {
     public record ReadBooking(Long reservationId,Long tripId) implements Call {
         public ReadBooking(Long reservationId){this(reservationId,null);}
     }
-    public sealed interface Result permits Discovery,Information,Failure,Trips {}
+    public sealed interface Result permits Discovery,Information,Failure,Trips,ExploreOutcome {}
+    public enum ExploreStatus { CHOOSE_WINDOW, FOUND, NOTHING_FITS }
+    public record ExploreWindow(String id, LocalDate date, String timeZone, LocalDateTime localStart, LocalDateTime localEnd,
+            Long minutes) {}
+    /** What the model sees of one place: its ID and facts about the visit, never a name, address or route. */
+    public record ExplorePlace(String placeId, String whyItFits, Long travelMinutes, Instant visitStartsAt, Instant visitEndsAt,
+            String hours) {}
+    public record ExploreOutcome(ExploreStatus status, List<ExploreWindow> windows, List<ExplorePlace> places,
+            List<String> warnings) implements Result {
+        public ExploreOutcome {
+            windows = windows == null ? List.of() : List.copyOf(windows);
+            places = places == null ? List.of() : List.copyOf(places);
+            warnings = warnings == null ? List.of() : List.copyOf(warnings);
+        }
+    }
     public record Trips(com.ishita.tripcoordinatorplatform.service.TripDiscoveryService.Result value) implements Result {}
     public record BookingDetail(Long reservationId,Long tripId,BookingInformation information,Failure failure) {
         public BookingDetail {if((information==null)==(failure==null))throw new IllegalArgumentException("A detail read must contain " +
