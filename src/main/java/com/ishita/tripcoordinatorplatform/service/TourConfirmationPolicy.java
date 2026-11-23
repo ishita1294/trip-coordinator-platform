@@ -3,7 +3,11 @@ package com.ishita.tripcoordinatorplatform.service;
 import com.ishita.tripcoordinatorplatform.ai.document.*;
 import com.ishita.tripcoordinatorplatform.intelligence.commitment.ConfirmedArrivalEvidence;
 import com.ishita.tripcoordinatorplatform.model.Location;
+import com.ishita.tripcoordinatorplatform.request.ActivityEndingLocationRequest;
 import com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.Change;
+import com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification;
+import com.ishita.tripcoordinatorplatform.response.TourBookingPreview;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -12,7 +16,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.*;
 import java.util.*;
 
-/** One effective representation, shared by source assessment and authoritative confirmation. */
 @Component
 public class TourConfirmationPolicy {
     static final Set<String> FIELDS = Set.of("name", "provider", "bookingReference", "startDate", "startTime", "endDate", "endTime",
@@ -21,23 +24,14 @@ public class TourConfirmationPolicy {
     private final JsonMapper mapper;
     private final boolean readingWorkflowEnabled;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    public TourConfirmationPolicy(JsonMapper mapper, org.springframework.core.env.Environment environment) {
-        this(mapper, environment.getProperty("app.document-intelligence.v3.workflow-enabled", Boolean.class, false));
-    }
-
-    // Direct construction stays disabled unless a test explicitly enables a semantic workflow.
-    public TourConfirmationPolicy(JsonMapper mapper) { this(mapper, false); }
-
-    // Shared initialization for configured V3 operation and explicit test wiring.
-    TourConfirmationPolicy(JsonMapper mapper, boolean v3Enabled) {
+    public TourConfirmationPolicy(JsonMapper mapper,
+            @Value("${app.document-intelligence.v3.workflow-enabled:false}") boolean readingWorkflowEnabled) {
         this.mapper = mapper;
-        this.readingWorkflowEnabled = v3Enabled;
+        this.readingWorkflowEnabled = readingWorkflowEnabled;
     }
 
     boolean readingWorkflowEnabled() { return readingWorkflowEnabled; }
 
-    /** Refuses to continue if the stored reading was made from a different file than the one now on record (checked by file hash). */
     public void requireMatchingSource(String json, String actualSha256) {
         var decoded = new TourExtractionCodec(mapper).decode(json);
         if (decoded.reading() != null && !decoded.reading().provenance().sourceSha256().equals(actualSha256))
@@ -49,7 +43,7 @@ public class TourConfirmationPolicy {
      * switched on.
      */
     public void requireLegacyExtraction(String json) {
-        if (com.ishita.tripcoordinatorplatform.ai.document.StoredSourceBooking.isNativeVersion(mapper.readTree(json)))
+        if (StoredSourceBooking.isNativeVersion(mapper.readTree(json)))
             throw TourCorrectionException.validation("READ_ONLY_EVALUATION",
                     "Native evaluation documents do not support correction or confirmation.");
 
@@ -83,7 +77,6 @@ public class TourConfirmationPolicy {
                             + "historical-only documents create no commitments.");
     }
 
-    /** Turns a stored extraction into the editable set of booking facts that corrections and confirmation work on. */
     public ObjectNode facts(String json) {
         requireLegacyExtraction(json);
         var decoded = new TourExtractionCodec(mapper).decode(json);
@@ -139,13 +132,11 @@ public class TourConfirmationPolicy {
         return "LOCATION"; // Independently documented ending description; no geographic readiness implied.
     }
 
-    /** Returns the text of a location field, or null when it is missing or blank. */
     private static String description(JsonNode location, String field) {
         var value = location.path(field);
         return value.isTextual() && !value.asText().isBlank() ? value.asText() : null;
     }
 
-    /** Applies the user's corrections to the stored facts and returns the proposed result, without saving anything. */
     public ObjectNode proposed(String original, List<Change> changes) {
         return proposed(original, changes, false);
     }
@@ -195,15 +186,13 @@ public class TourConfirmationPolicy {
         return facts;
     }
 
-    /** True when at least one correction answers the lifecycle question. */
     public static boolean hasLifecycleClarification(List<Change> changes) {
         return changes != null && changes.stream().anyMatch(c -> c != null && "lifecycle".equals(c.field()));
     }
 
-    /** Collects the lifecycle answers the user gave, keyed by booking number. */
-    private Map<Integer, com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification> clarifications(
+    private Map<Integer, LifecycleClarification> clarifications(
             ObjectNode facts, Map<Integer, Set<String>> corrected) {
-        var result = new HashMap<Integer, com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification>();
+        var result = new HashMap<Integer, LifecycleClarification>();
         if (!facts.has("semanticOriginal") || facts.path("semanticOriginal").path("schemaVersion").asInt() != 3)
             return result;
         var v3 = new TourExtractionCodec(mapper).decode(facts.path("semanticOriginal").toString()).reading();
@@ -219,10 +208,10 @@ public class TourConfirmationPolicy {
                     || !node.path("acknowledgeSourceConflict").isBoolean())
                 throw invalid("INVALID_LIFECYCLE_CLARIFICATION",
                         "Supply a lifecycle state, explanation and explicit conflict acknowledgement.");
-            com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification clarification;
+            LifecycleClarification clarification;
             try {
                 clarification = mapper
-                        .readerFor(com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification.class)
+                        .readerFor(LifecycleClarification.class)
                         .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(node.toString());
             } catch (JacksonException invalid) {
                 throw invalid("INVALID_LIFECYCLE_CLARIFICATION", "Use a supported lifecycle state.");
@@ -240,9 +229,8 @@ public class TourConfirmationPolicy {
         return Map.copyOf(result);
     }
 
-    /** Works out which bookings are eligible to confirm, given the user's lifecycle answers; contradictory answers are refused. */
     private BookingEligibility.Selection lifecycleSelection(TourReading v3,
-            Map<Integer, com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification> declarations) {
+            Map<Integer, LifecycleClarification> declarations) {
         var states = new HashMap<Integer, ReadingBookingLifecycle.State>();
         declarations.forEach((i, c) -> states.put(i, c.state()));
         try {
@@ -326,8 +314,7 @@ public class TourConfirmationPolicy {
         return result;
     }
 
-    /** Builds the preview the user sees before confirming: the bookings with the corrections applied, without saving anything. */
-    public com.ishita.tripcoordinatorplatform.response.TourBookingPreview preview(String json, List<Change> changes, Long extractionId) {
+    public TourBookingPreview preview(String json, List<Change> changes, Long extractionId) {
         if (!hasLifecycleClarification(changes))
             return validatedPreview(json, changes, extractionId);
         var proposed = proposed(json, changes);
@@ -337,31 +324,30 @@ public class TourConfirmationPolicy {
         try {
             return validatedPreview(json, changes, extractionId);
         } catch (TourCorrectionException blocked) {
-            var rows = new ArrayList<com.ishita.tripcoordinatorplatform.response.TourBookingPreview.Booking>();
+            var rows = new ArrayList<TourBookingPreview.Booking>();
             for (var b : v3.bookings())
-                rows.add(new com.ishita.tripcoordinatorplatform.response.TourBookingPreview.Booking(b.bookingIndex(),
+                rows.add(new TourBookingPreview.Booking(b.bookingIndex(),
                         previewBooking(proposed, b.bookingIndex()), null, "UNKNOWN", Set.of(),
                         selection.activeIndexes().contains(b.bookingIndex()),
                         selection.bookings().get(b.bookingIndex()), declarations.get(b.bookingIndex())));
-            return new com.ishita.tripcoordinatorplatform.response.TourBookingPreview(3, v3.provenance().promptVersion(), extractionId,
+            return new TourBookingPreview(3, v3.provenance().promptVersion(), extractionId,
                     rows, false, blocked.code(), false);
         }
     }
 
-    /** Applies the corrections, validates the result and builds the preview bookings. */
-    private com.ishita.tripcoordinatorplatform.response.TourBookingPreview validatedPreview(String json, List<Change> changes,
+    private TourBookingPreview validatedPreview(String json, List<Change> changes,
             Long extractionId) {
         var proposed = proposed(json, changes);
         var edits = correctedFields(changes);
         var invalidated = invalidateReadingDerived(proposed, edits);
         var effective = validate(proposed, edits);
-        var bookings = new ArrayList<com.ishita.tripcoordinatorplatform.response.TourBookingPreview.Booking>();
+        var bookings = new ArrayList<TourBookingPreview.Booking>();
         var v3 = new TourExtractionCodec(mapper).decode(json).reading();
         var selection = v3 == null ? null : lifecycleSelection(v3, effective.lifecycleClarifications());
         for (int i = 0; i < effective.proposal().bookings().size(); i++) {
             var b = effective.proposal().bookings().get(i);
             if (!effective.timings().containsKey(i)) {
-                bookings.add(new com.ishita.tripcoordinatorplatform.response.TourBookingPreview.Booking(i, b, null, "UNKNOWN", Set.of(),
+                bookings.add(new TourBookingPreview.Booking(i, b, null, "UNKNOWN", Set.of(),
                         false, selection == null ? null : selection.bookings().get(i), effective.lifecycleClarifications().get(i)));
                 continue;
             }
@@ -372,16 +358,15 @@ public class TourConfirmationPolicy {
                     timing.end() == null ? null : timing.end().toLocalDate(), timing.end() == null ? null : timing.end().toLocalTime(),
                     b.durationMinutes(), b.meetingPoint(), b.timezone(), b.instructions(), b.arrivalLeadMinutes(), endpoint.location());
             var arrival = effective.arrivals().get(i);
-            bookings.add(new com.ishita.tripcoordinatorplatform.response.TourBookingPreview.Booking(i, resolved,
+            bookings.add(new TourBookingPreview.Booking(i, resolved,
                     arrival == null ? null : LocalDateTime.ofInstant(arrival, ZoneId.of(b.timezone())), endpoint.choice(),
                     invalidated.getOrDefault(i, Set.of()), effective.confirmationBookingIndexes().contains(i),
                     selection == null ? null : selection.bookings().get(i), effective.lifecycleClarifications().get(i)));
         }
-        return new com.ishita.tripcoordinatorplatform.response.TourBookingPreview(3,
+        return new TourBookingPreview(3,
                 mapper.readTree(json).path("provenance").path("promptVersion").asText(), extractionId, List.copyOf(bookings));
     }
 
-    /** Reads one booking from the facts as a booking record, leaving out the lifecycle, arrival and ending-choice fields. */
     private AttractionTourBookingExtraction previewBooking(ObjectNode facts, int index) {
         var row = (ObjectNode) facts.path("bookings").get(index).deepCopy();
         row.remove("lifecycle");
@@ -390,7 +375,6 @@ public class TourConfirmationPolicy {
         return mapper.treeToValue(row, AttractionTourBookingExtraction.class);
     }
 
-    /** Writes the required-arrival time in its standard text form so equal times compare equal; other values are returned as they are. */
     private JsonNode canonicalOriginal(String field, JsonNode value) {
         if (!"requiredArrivalLocal".equals(field) || !value.isTextual())
             return value;
@@ -403,7 +387,6 @@ public class TourConfirmationPolicy {
         } // A genuine differing value still fails stale-source comparison.
     }
 
-    /** Lists, for each booking number, which fields the user corrected. */
     public static Map<Integer, Set<String>> correctedFields(List<Change> changes) {
         var result = new HashMap<Integer, Set<String>>();
         for (var c : changes)
@@ -418,10 +401,10 @@ public class TourConfirmationPolicy {
     public record Effective(AttractionTourExtractionResult proposal, Map<Integer, Instant> arrivals,
             Map<Integer, Timing> timings, Map<Integer, Endpoint> endpoints, Set<Integer> endpointCorrections,
             Set<Integer> confirmationBookingIndexes,
-            Map<Integer, com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest.LifecycleClarification>
+            Map<Integer, LifecycleClarification>
                     lifecycleClarifications) {}
 
-    // Compatibility for existing pure-policy callers; production tracks every explicitly corrected field.
+    // For callers with no user edits except the required-arrival times at these booking indexes.
     public Effective validate(ObjectNode facts, Set<Integer> explicitArrivals) {
         var corrected = new HashMap<Integer, Set<String>>();
         for (int i : explicitArrivals)
@@ -429,10 +412,6 @@ public class TourConfirmationPolicy {
         return validate(facts, corrected);
     }
 
-    /**
-     * Checks the whole set of facts and works out the arrival, timing and ending of each booking; bad times or values are turned into
-     * correction errors.
-     */
     public Effective validate(ObjectNode facts, Map<Integer, Set<String>> corrected) {
         try {
             return resolve(facts, corrected, null);
@@ -445,13 +424,11 @@ public class TourConfirmationPolicy {
         }
     }
 
-    /** Works out which bookings of the original reading can be confirmed, using the lifecycle answers in the facts. */
     public BookingEligibility.Selection eligibility(ObjectNode facts, Map<Integer, Set<String>> corrected) {
         var source = new TourExtractionCodec(mapper).decode(facts.path("semanticOriginal").toString()).reading();
         return lifecycleSelection(source, clarifications(facts, corrected));
     }
 
-    /** Same as validate, but only for the bookings the user selected; at least one must be selected. */
     public Effective validateSelected(ObjectNode facts, Map<Integer, Set<String>> corrected, Set<Integer> selected) {
         if (selected == null || selected.isEmpty())
             throw invalid("BOOKING_SELECTION_REQUIRED", "Explicitly select at least one original booking index.");
@@ -464,7 +441,6 @@ public class TourConfirmationPolicy {
         }
     }
 
-    /** Does the checking for validate and validateSelected, booking by booking: start, end, arrival and ending location. */
     private Effective resolve(ObjectNode facts, Map<Integer, Set<String>> corrected, Set<Integer> selected) {
         var arrivals = new HashMap<Integer, Instant>();
         var timings = new HashMap<Integer, Timing>();
@@ -617,10 +593,6 @@ public class TourConfirmationPolicy {
                 Map.copyOf(declarations));
     }
 
-    /**
-     * Builds a booking's start and end as local times plus exact instants (when a time zone is known); a half-given end or a non-positive
-     * duration is refused.
-     */
     private Timing timing(AttractionTourBookingExtraction b) {
         var start = b.startDate().atTime(b.startTime());
         if ((b.endDate() == null) != (b.endTime() == null))
@@ -649,10 +621,6 @@ public class TourConfirmationPolicy {
         return new Timing(start, end, starts, ends);
     }
 
-    /**
-     * Decides where a booking ends: unknown, the same place as the meeting point, or a different location, taking the user's corrections
-     * into account.
-     */
     private Endpoint endpoint(JsonNode fact, AttractionTourBookingExtraction b, Set<String> explicit, boolean semantic) {
         boolean pointChanged = explicit.contains("endingPoint"), choiceChanged = explicit.contains("endingLocationChoice");
         String choice = fact.path("endingLocationChoice").asText(b.endingPoint() == null ? "UNKNOWN" : "LOCATION");
@@ -678,12 +646,8 @@ public class TourConfirmationPolicy {
         return new Endpoint(choice, documentaryLocation(point));
     }
 
-    /**
-     * Returns the ending location to use when confirming; an older-style ending instruction that disagrees with an accepted correction is
-     * refused.
-     */
     public Endpoint endpointForConfirmation(Effective effective, int index,
-            com.ishita.tripcoordinatorplatform.request.ActivityEndingLocationRequest legacy) {
+            ActivityEndingLocationRequest legacy) {
         var saved = effective.endpoints().get(index);
         if (legacy == null)
             return saved;
@@ -704,7 +668,6 @@ public class TourConfirmationPolicy {
         return new Endpoint(legacy.choice(), documentaryLocation(point));
     }
 
-    /** True when two locations have the same name and address. */
     public static boolean sameDocumentaryLocation(Location a, Location b) {
         return Objects.equals(a == null ? null : a.getName(), b == null ? null : b.getName())
                 && Objects.equals(a == null ? null : a.getAddress(), b == null ? null : b.getAddress());
@@ -720,13 +683,11 @@ public class TourConfirmationPolicy {
         return copy;
     }
 
-    /** True when the location has a non-blank name or address. */
     private static boolean hasText(Location location) {
         return location != null && (location.getName() != null && !location.getName().isBlank()
                 || location.getAddress() != null && !location.getAddress().isBlank());
     }
 
-    /** Refuses an arrival calculation when the activity has no time zone. */
     private static void requireZone(Timing timing) {
         if (timing.startsAt() == null)
             throw invalid("BOOKING_TIMEZONE_REQUIRED", "Arrival requires the activity timezone.");

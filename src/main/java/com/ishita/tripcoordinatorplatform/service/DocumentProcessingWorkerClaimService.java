@@ -47,7 +47,6 @@ public class DocumentProcessingWorkerClaimService {
         this.clock = clock;
     }
 
-    /** Locks briefly to obtain the next delivery count, then uses the shared claim rules. */
     @Transactional
     public DocumentProcessingWorkerClaimResult claimLocal(Long documentId, UUID jobId) {
         var document = documents.findForProcessingFailure(documentId).orElse(null);
@@ -92,11 +91,14 @@ public class DocumentProcessingWorkerClaimService {
         var now = clock.instant();
         UUID attemptId = UUID.randomUUID();
         if (documents.claimQueuedForProcessing(documentId, now, attemptId, jobId, receiveCount, maxDeliveries) == 1) {
-            return new DocumentProcessingWorkerClaimResult(DocumentProcessingWorkerClaimResult.Status.CLAIMED, attemptId, now.plus(leaseDuration));
+            return new DocumentProcessingWorkerClaimResult(DocumentProcessingWorkerClaimResult.Status.CLAIMED, attemptId,
+                    now.plus(leaseDuration));
         }
         UUID reclaimedAttemptId = UUID.randomUUID();
-        if (documents.reclaimStaleProcessing(documentId, now, now.minus(leaseDuration), reclaimedAttemptId, jobId, receiveCount, maxDeliveries) == 1) {
-            return new DocumentProcessingWorkerClaimResult(DocumentProcessingWorkerClaimResult.Status.CLAIMED, reclaimedAttemptId, now.plus(leaseDuration));
+        if (documents.reclaimStaleProcessing(documentId, now, now.minus(leaseDuration), reclaimedAttemptId, jobId, receiveCount,
+                maxDeliveries) == 1) {
+            return new DocumentProcessingWorkerClaimResult(DocumentProcessingWorkerClaimResult.Status.CLAIMED, reclaimedAttemptId,
+                    now.plus(leaseDuration));
         }
         return documents.findById(documentId)
                 .map(document -> {

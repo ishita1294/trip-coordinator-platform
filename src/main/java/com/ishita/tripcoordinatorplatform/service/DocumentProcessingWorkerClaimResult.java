@@ -21,7 +21,8 @@ public record DocumentProcessingWorkerClaimResult(Status status, UUID attemptId,
     public static final DocumentProcessingWorkerClaimResult TERMINAL =
             new DocumentProcessingWorkerClaimResult(Status.TERMINAL, null);
 
-    public static final DocumentProcessingWorkerClaimResult TERMINAL_FAILED = new DocumentProcessingWorkerClaimResult(Status.TERMINAL_FAILED, null);
+    public static final DocumentProcessingWorkerClaimResult TERMINAL_FAILED =
+            new DocumentProcessingWorkerClaimResult(Status.TERMINAL_FAILED, null);
 
     public DocumentProcessingWorkerClaimResult {
         if (leaseExpiresAt != null && status != Status.CLAIMED && status != Status.ALREADY_ACTIVE)

@@ -1,18 +1,35 @@
 package com.ishita.tripcoordinatorplatform.service;
 
-import com.ishita.tripcoordinatorplatform.ai.document.*;
-import com.ishita.tripcoordinatorplatform.model.*;
-import com.ishita.tripcoordinatorplatform.repository.*;
-import com.ishita.tripcoordinatorplatform.request.*;
+import com.ishita.tripcoordinatorplatform.ai.document.AttractionTourDocumentExtractor;
+import com.ishita.tripcoordinatorplatform.ai.document.DocumentAiInput;
+import com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException;
+import com.ishita.tripcoordinatorplatform.ai.document.SourceAssessmentUnavailableException;
+import com.ishita.tripcoordinatorplatform.ai.document.TourExtractionCodec;
+import com.ishita.tripcoordinatorplatform.ai.document.TourSourceAssessment;
+import com.ishita.tripcoordinatorplatform.model.TourCorrectionReview;
+import com.ishita.tripcoordinatorplatform.model.TravelDocument;
+import com.ishita.tripcoordinatorplatform.model.TravelDocumentExtraction;
+import com.ishita.tripcoordinatorplatform.model.TravelDocumentProcessingStatus;
+import com.ishita.tripcoordinatorplatform.model.TravelDocumentType;
+import com.ishita.tripcoordinatorplatform.repository.TourCorrectionReviewRepository;
+import com.ishita.tripcoordinatorplatform.repository.TravelDocumentExtractionRepository;
+import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
+import com.ishita.tripcoordinatorplatform.request.ConfirmAttractionTourDocumentRequest;
+import com.ishita.tripcoordinatorplatform.request.TourCorrectionRequest;
 import com.ishita.tripcoordinatorplatform.storage.DocumentStorage;
+import com.ishita.tripcoordinatorplatform.util.Hashes;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.http.HttpStatus;
 import tools.jackson.databind.json.JsonMapper;
-import java.time.Instant;
-import java.util.*;
-import java.security.MessageDigest;
 
 /**
  * Handles corrections a user proposes to an AI-read tour or attraction document: stores an assessment of each correction against the
@@ -42,7 +59,6 @@ public class TourCorrectionService {
         this.mapper = mapper;
     }
 
-    /** Lists the stored correction assessments for a document, newest first; anyone but the uploader gets a not-found error. */
     @Transactional(readOnly = true)
     public List<TourCorrectionReview> history(Long tripId, Long documentId, Long actor) {
         if (!documents.existsByIdAndTrip_IdAndUploadedByUserId(documentId, tripId, actor))
@@ -50,22 +66,12 @@ public class TourCorrectionService {
         return reviews.findAllByDocumentIdOrderByCreatedAtDescIdDesc(documentId);
     }
 
-    /** Returns the SHA-256 fingerprint of the bytes as hexadecimal text. */
     public static String sha(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+        return Hashes.sha256Hex(bytes);
     }
 
-    /** Returns the SHA-256 fingerprint of a text. */
-    static String hash(String value) { return sha(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+    static String hash(String value) { return Hashes.sha256Hex(value); }
 
-    /**
-     * Checks the proposed corrections against the document and its original file and stores the assessment. Only unconfirmed tour or
-     * attraction documents under review can be assessed.
-     */
     @Transactional
     public TourCorrectionReview assess(Long tripId, Long documentId, Long actor, TourCorrectionRequest request) {
         var document = documents.findForConfirmation(documentId, tripId)
@@ -165,7 +171,6 @@ public class TourCorrectionService {
         return withPreview(reviews.saveAndFlush(review), extraction.getExtractedData(), request.changes());
     }
 
-    /** Adds the preview of the resulting bookings to the review when the stored reading supports one. */
     private TourCorrectionReview withPreview(TourCorrectionReview review, String source, List<TourCorrectionRequest.Change> changes) {
         if (new TourExtractionCodec(mapper).schemaVersion(source) == 3) {
             if (bookingState != null && bookingState.currentReading(source)) {
@@ -178,17 +183,12 @@ public class TourCorrectionService {
         return review;
     }
 
-    /** An assessment that marks every proposed correction as unresolved, with the given reason. */
     static TourSourceAssessment unresolved(List<TourCorrectionRequest.Change> changes, String reason) {
         return new TourSourceAssessment("UNAVAILABLE", changes.stream().map(
                 c -> new TourSourceAssessment.Finding(c.bookingIndex(), c.field(), TourSourceAssessment.Outcome.UNRESOLVED, "", "", reason))
                 .toList());
     }
 
-    /**
-     * Checks that the assessment answers each proposed correction exactly once; anything incomplete or ambiguous becomes an unresolved
-     * assessment.
-     */
     static TourSourceAssessment normalize(TourSourceAssessment result, List<TourCorrectionRequest.Change> changes) {
         if (result == null || result.model() == null || result.findings() == null || result.findings().size() != changes.size())
             return unresolved(changes, "Incomplete source assessment.");
@@ -213,10 +213,8 @@ public class TourCorrectionService {
         }).toList(), result.acceptedStateToken());
     }
 
-    /** The outcome of accepting a correction: the checked booking values and the stored review. */
     public record Accepted(TourConfirmationPolicy.Effective effective, TourCorrectionReview review) {}
 
-    /** Accepts a stored assessment for confirmation: checks it is current, validates the corrected values and marks it accepted. */
     @Transactional
     public Accepted accept(TravelDocument document, TravelDocumentExtraction extraction,
             ConfirmAttractionTourDocumentRequest.CorrectionAcceptance acceptance) {
@@ -228,9 +226,6 @@ public class TourCorrectionService {
         return new Accepted(effective, review);
     }
 
-    /**
-     * Loads the stored assessment and refuses it if it belongs to another document, user or extraction, or is stale or already accepted.
-     */
     private TourCorrectionReview checkedReview(TravelDocument document, TravelDocumentExtraction extraction,
             ConfirmAttractionTourDocumentRequest.CorrectionAcceptance acceptance, boolean allowAccepted) {
         if (acceptance.reviewId() == null || acceptance.reviewId() <= 0 || acceptance.version() < 0)
@@ -254,7 +249,6 @@ public class TourCorrectionService {
         return review;
     }
 
-    /** Re-reads the original file and refuses the review if the file no longer matches the fingerprint stored with it. */
     private void checkReviewSource(TravelDocument document, TravelDocumentExtraction extraction, TourCorrectionReview review) {
         try (var stream = openOriginal(document)) {
             var bytes = stream.readNBytes(20 * 1024 * 1024 + 1);
@@ -266,7 +260,6 @@ public class TourCorrectionService {
         }
     }
 
-    /** Re-checks the original file for every accepted correction that touches one of the selected bookings. */
     void verifyAcceptedSources(TravelDocument document, TravelDocumentExtraction extraction, TourBookingStateService.Composition state,
             Set<Integer> selected) {
         var used = new HashSet<Long>();
@@ -275,7 +268,6 @@ public class TourCorrectionService {
                 checkReviewSource(document, extraction, review);
     }
 
-    /** Stamps the review as accepted by the uploader, making sure its time is later than any earlier accepted review. */
     private void markAccepted(TravelDocument document, TravelDocumentExtraction extraction, TourCorrectionReview review) {
         var latest = bookingState == null ? List.<TourCorrectionReview>of() : bookingState.accepted(document, extraction);
         var at = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
@@ -286,13 +278,8 @@ public class TourCorrectionService {
         reviews.saveAndFlush(review);
     }
 
-    /** The extraction and version the user is accepting a lifecycle review for. */
     public record LifecycleAcceptance(Long extractionId, long version) {}
 
-    /**
-     * Accepts a lifecycle review (for example cancelled or historical bookings) on the latest extraction and returns the resulting booking
-     * state.
-     */
     @Transactional
     public TourBookingStateService.Snapshot acceptLifecycle(Long tripId, Long documentId, Long actor, Long reviewId,
             LifecycleAcceptance request) {
@@ -324,7 +311,6 @@ public class TourCorrectionService {
         return bookingState.snapshot(document, state);
     }
 
-    /** Builds the booking state with the review's corrections applied, after checking the review was made against the current state. */
     private TourBookingStateService.Composition preparePartialAcceptance(TravelDocument document, TravelDocumentExtraction extraction,
             TourCorrectionReview review) {
         var current = bookingState.compose(document, extraction, List.of());
@@ -335,7 +321,6 @@ public class TourCorrectionService {
         return bookingState.compose(document, extraction, changes);
     }
 
-    /** Accepts a review for a chosen set of bookings, validating only those; an already accepted review just returns the current state. */
     @Transactional
     public TourBookingStateService.Composition acceptForSelected(TravelDocument document, TravelDocumentExtraction extraction,
             ConfirmAttractionTourDocumentRequest.CorrectionAcceptance acceptance, Set<Integer> selected) {
@@ -348,7 +333,6 @@ public class TourCorrectionService {
         return bookingState.compose(document, extraction, List.of());
     }
 
-    /** Opens the original file from storage, turning storage problems into clear correction errors. */
     private java.io.InputStream openOriginal(TravelDocument document) {
         try {
             return storage.open(document.getStorageKey());
@@ -366,7 +350,6 @@ public class TourCorrectionService {
         }
     }
 
-    /** The error used when the original file cannot be read for now. */
     private static TourCorrectionException unavailableOriginal() {
         return new TourCorrectionException(HttpStatus.SERVICE_UNAVAILABLE, "ORIGINAL_DOCUMENT_UNAVAILABLE",
                 "The original document is temporarily unavailable; no correction was applied.");

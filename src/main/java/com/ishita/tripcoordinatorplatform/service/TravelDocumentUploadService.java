@@ -19,8 +19,6 @@ import java.util.Set;
 public class TravelDocumentUploadService {
 
 
-    // Only physical file formats supported by the document-processing pipeline
-    // are accepted at upload time.
     private static final Set<String> SUPPORTED_CONTENT_TYPES = Set.of(
             "application/pdf",
             "image/jpeg",
@@ -52,7 +50,6 @@ public class TravelDocumentUploadService {
     }
     public TravelDocument uploadDocument(Long tripId, String originalFileName, String contentType,
                                         long contentLength, InputStream inputStream, Long actorId) {
-        // A document must always belong to an existing trip.
         Trip trip = tripRepository.findById(tripId)
                 .orElseThrow(() ->
                         new ResponseStatusException(
@@ -61,7 +58,6 @@ public class TravelDocumentUploadService {
                         )
                 );
 
-        // Reject unsupported physical formats before storing the file.
         if (contentType == null
                 || !SUPPORTED_CONTENT_TYPES.contains(contentType)) {
             throw new ResponseStatusException(
@@ -70,7 +66,6 @@ public class TravelDocumentUploadService {
             );
         }
 
-        // Store the actual file separately from its database metadata.
         String storageKey = documentStorage.store(
                 tripId,
                 originalFileName,
@@ -86,7 +81,6 @@ public class TravelDocumentUploadService {
         document.setStorageKey(storageKey);
         document.setContentType(contentType);
 
-        // Upload only records the document. AI processing has not started yet.
         document.setProcessingStatus(
                 TravelDocumentProcessingStatus.UPLOADED
         );

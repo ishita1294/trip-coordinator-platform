@@ -10,7 +10,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
+        type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 @RequestMapping("/trips/{tripId}/documents")
 @ConditionalOnProperty(name = "app.document-storage.provider", havingValue = "s3")
 public class DocumentUploadUrlController {
@@ -20,7 +21,10 @@ public class DocumentUploadUrlController {
     private final DocumentUploadUrlService uploads;
     private final DocumentUploadCompletionService completions;
 
-    public DocumentUploadUrlController(DocumentUploadUrlService uploads, DocumentUploadCompletionService completions, com.ishita.tripcoordinatorplatform.auth.DocumentAccessService access, com.ishita.tripcoordinatorplatform.service.DocumentDownloadUrlService downloads, com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository documents) {
+    public DocumentUploadUrlController(DocumentUploadUrlService uploads, DocumentUploadCompletionService completions,
+            com.ishita.tripcoordinatorplatform.auth.DocumentAccessService access,
+            com.ishita.tripcoordinatorplatform.service.DocumentDownloadUrlService downloads,
+            com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository documents) {
         this.access=access;this.downloads=downloads;this.documents=documents;
         this.uploads = uploads;
         this.completions = completions;

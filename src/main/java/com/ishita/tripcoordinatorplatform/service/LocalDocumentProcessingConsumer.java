@@ -16,7 +16,6 @@ import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Delivers durable database jobs to the same worker used by Lambda. */
 @Component
 @EnableScheduling
 @ConditionalOnProperty(name="app.document-processing.execution-mode", havingValue="LOCAL")
@@ -43,12 +42,6 @@ public class LocalDocumentProcessingConsumer {
                 Executors.newSingleThreadScheduledExecutor(r -> {
                     var thread = new Thread(r, "document-processing-lease");thread.setDaemon(true);return thread;
                 }));
-    }
-
-    LocalDocumentProcessingConsumer(TravelDocumentRepository documents, DocumentProcessingWorkerClaimService claims,
-            DocumentProcessingWorkerExecutionService worker, int maxAttempts, long leaseSeconds, Clock clock,
-            ScheduledExecutorService leaseRenewals) {
-        this(documents, claims, worker, maxAttempts, leaseSeconds, DEFAULT_MAX_JOB_SECONDS, clock, leaseRenewals);
     }
 
     LocalDocumentProcessingConsumer(TravelDocumentRepository documents, DocumentProcessingWorkerClaimService claims,

@@ -1,5 +1,6 @@
 package com.ishita.tripcoordinatorplatform.service;
 
+import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import com.ishita.tripcoordinatorplatform.model.TravelDocument;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentProcessingStatus;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
@@ -26,17 +27,17 @@ import java.util.regex.Pattern;
 public class DocumentUploadCompletionService {
     private static final Pattern FILE_KEY = Pattern.compile(
             "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}-(.+)$");
-    @org.springframework.beans.factory.annotation.Autowired(required=false)
-    private com.ishita.tripcoordinatorplatform.auth.TripAccessService access;
     private final TripRepository trips;
     private final TravelDocumentRepository documents;
     private final S3Client s3;
     private final String bucket;
     private final TransactionTemplate registration;
+    private final TripAccessService access;
 
     public DocumentUploadCompletionService(TripRepository trips, TravelDocumentRepository documents,
                                           S3Client s3, PlatformTransactionManager transactions,
-                                          @Value("${app.document-storage.s3.bucket}") String bucket) {
+                                          @Value("${app.document-storage.s3.bucket}") String bucket,
+                                          TripAccessService access) {
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalStateException("S3 documents bucket is required for upload completion");
         }
@@ -44,6 +45,7 @@ public class DocumentUploadCompletionService {
         this.documents = documents;
         this.s3 = s3;
         this.bucket = bucket;
+        this.access = access;
         this.registration = new TransactionTemplate(transactions);
         this.registration.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -79,8 +81,8 @@ public class DocumentUploadCompletionService {
         try {
             return registration.execute(status -> {
                 if (actorId != null) {
-                    if (access == null) throw new IllegalStateException("Authenticated upload authorization unavailable");
-                    trips.lockForMembershipChange(tripId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Trip not found"));
+                    trips.lockForMembershipChange(tripId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                            "Trip not found"));
                     access.requireEditor(tripId,actorId);
                 }
                 var alreadyRegistered = documents.findByStorageKey(key);

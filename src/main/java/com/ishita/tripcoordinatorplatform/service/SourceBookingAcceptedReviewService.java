@@ -15,7 +15,6 @@ import java.util.*;
 import static com.ishita.tripcoordinatorplatform.ai.document.BookingFact.Status.*;
 import static com.ishita.tripcoordinatorplatform.ai.document.SourceBookingExtraction.*;
 
-/** Inactive native effective read; no route, AI call or reservation creation. */
 @Service
 @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
         type = org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
@@ -37,11 +36,9 @@ public class SourceBookingAcceptedReviewService {
         this.mapper = mapper;
     }
 
-    /** One accepted correction: which booking and field changed, and when. */
     public record Acceptance(Long reviewId, long version, Instant acceptedAt, int bookingIndex, String field,
             TourSourceAssessment.Outcome authority) {}
 
-    /** The current values of one booking after the accepted corrections, and which fields were corrected. */
     public record BookingOverlay(int index, Map<String, JsonNode> currentValues, Set<String> correctedFields,
             Set<String> invalidatedFields, LifecycleClarification acceptedLifecycle,
             SourceBookingReview.Eligibility eligibility) {
@@ -52,7 +49,6 @@ public class SourceBookingAcceptedReviewService {
         }
     }
 
-    /** The reviewed document: the booking views, the issues found and a token for the accepted corrections applied. */
     public record Review(Long documentId, Long extractionId, String extractionSha256, String acceptedStateToken,
             SourceBookingReview.Review original, List<BookingOverlay> bookings, List<Acceptance> history,
             List<Integer> eligibleBookingIndexes, boolean confirmationSupported, SourceBookingReview.Review effectiveReview) {
@@ -79,10 +75,6 @@ public class SourceBookingAcceptedReviewService {
         return compose(doc, extraction, original, pending, null);
     }
 
-    /**
-     * Reads the stored extraction, applies the accepted corrections up to the cutoff (plus the pending ones) and returns the resulting
-     * review.
-     */
     private Review compose(TravelDocument doc, TravelDocumentExtraction extraction, DocumentAiInput original, List<Change> pending,
             Instant cutoff) {
         var tree = mapper.readTree(extraction.getExtractedData());
@@ -220,7 +212,6 @@ public class SourceBookingAcceptedReviewService {
                 effectiveReview);
     }
 
-    /** Checks one proposed correction: a real booking and allowed field, and an original value that still matches the stored one. */
     private void checkChange(SourceBookingReview.Review base, Change c) {
         if (c == null || c.bookingIndex() == null || c.bookingIndex() < 0 || c.bookingIndex() >= base.bookings().size()
                 || c.field() == null
@@ -235,7 +226,7 @@ public class SourceBookingAcceptedReviewService {
         validateValue(c.field(), c.proposedValue());
     }
 
-    /** Transient effective native view only. Original claims/history are never rewritten or returned as corrected source. */
+    /** Temporary combined view only. Original claims/history are never rewritten or returned as corrected source. */
     private SourceBookingReview.Review temporalReview(SourceBookingReview.Review base,
             SourceBookingReview.BookingReview row, Map<String, JsonNode> values, Set<String> corrected, DocumentAiInput original) {
         var tree = (tools.jackson.databind.node.ObjectNode) mapper.valueToTree(new SourceBookingExtraction(
@@ -249,7 +240,7 @@ public class SourceBookingAcceptedReviewService {
                 if (proposed.isNull())
                     throw unsupportedTemporal();
                 if (field.equals("timezone")) {
-                    // Do not erase source ambiguity or manufacture evidence for an unestablished native fact.
+                    // Do not erase source ambiguity or manufacture evidence for a fact the document does not establish.
                     if (row.original().timezone().status() != CLEAR)
                         throw unsupportedTemporal();
                     ((tools.jackson.databind.node.ObjectNode) booking.path("timezone")).set("value", proposed);
@@ -303,7 +294,6 @@ public class SourceBookingAcceptedReviewService {
         }
     }
 
-    /** The error for time corrections that would break the document's own schedule rules. */
     private static TourCorrectionException unsupportedTemporal() {
         return TourCorrectionException.validation(
                 "TEMPORAL_CORRECTION_REQUIRES_NATIVE_CONSTRAINT_REVIEW",
@@ -313,7 +303,6 @@ public class SourceBookingAcceptedReviewService {
     private static final Set<String> TEMPORAL = Set.of("startDate", "startTime", "endDate", "endTime", "timezone", "durationMinutes",
             "arrivalLeadMinutes", "requiredArrivalLocal");
 
-    /** Lists the editable fields of one booking with their current values. */
     private Map<String, JsonNode> values(SourceBookingReview.BookingReview row) {
         var b = row.original();
         var out = new LinkedHashMap<String, JsonNode>();
@@ -358,10 +347,6 @@ public class SourceBookingAcceptedReviewService {
         return out;
     }
 
-    /**
-     * Returns the names of the booking fields (such as start time or duration) whose values are computed from the corrected date, time or
-     * time-zone fields, so they can be cleared.
-     */
     private Set<String> dependentFields(Booking booking, Set<String> corrected) {
         var changed = new HashSet<String>();
         for (var s : booking.schedules())
@@ -417,7 +402,6 @@ public class SourceBookingAcceptedReviewService {
 
     private JsonNode node(Fact<?> fact) { return mapper.valueToTree(fact.status() == CLEAR ? fact.value() : null); }
 
-    /** Writes the required-arrival time in its standard text form so equal times compare equal. */
     private JsonNode canonical(String field, JsonNode value) {
         if (field.equals("requiredArrivalLocal") && value.isTextual())
             try {
@@ -428,7 +412,6 @@ public class SourceBookingAcceptedReviewService {
         return value;
     }
 
-    /** Checks that a proposed value has the right type and shape for its field. */
     private void validateValue(String field, JsonNode value) {
         try {
             if (field.equals(NativeScheduleClarification.FIELD)) {
@@ -483,12 +466,10 @@ public class SourceBookingAcceptedReviewService {
         }
     }
 
-    /** Records a blocking issue for a field. */
     private static void block(List<SourceBookingReview.Issue> issues, String code, String field) {
         issues.add(new SourceBookingReview.Issue(code, field, true));
     }
 
-    /** After a meeting-point or ending-place correction, re-works the ending choice and clears ending-place issues that no longer apply. */
     private void endpoint(Map<String, JsonNode> values, Set<String> corrected, List<SourceBookingReview.Issue> issues) {
         if (Collections.disjoint(corrected, Set.of("meetingPoint", "endingPoint", "endingLocationChoice")))
             return;

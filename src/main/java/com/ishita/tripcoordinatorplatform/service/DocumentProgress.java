@@ -23,12 +23,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class DocumentProgress {
 
-    /** The steps shown to the user. Each covers the whole period until the next one is reported. */
     public enum Stage { READING, FOUND, READING_BOOKINGS, READING_ONE, CHECKING, SAVING }
 
     /** Wording for a document with a single booking, or one read in a single call: there is no count to show. */
     private static final String ONE_BOOKING = "Reading your booking";
-    /** How long an unfinished entry is kept. */
     static final Duration LIFETIME = Duration.ofMinutes(10);
     /** A safety limit so abandoned entries can never grow without bound. */
     static final int MAX_ENTRIES = 2000;
@@ -46,7 +44,6 @@ public class DocumentProgress {
         this.clock = clock;
     }
 
-    /** Records the step a document has reached, replacing the previous one. {@code found} and {@code done} are booking counts. */
     public void report(Long documentId, UUID attemptId, Stage stage, int found, int done) {
         if (documentId == null || attemptId == null) return;
         Instant now = clock.instant();
@@ -55,12 +52,10 @@ public class DocumentProgress {
         entries.put(documentId, new Entry(attemptId, stage, found, done, now));
     }
 
-    /** Shorthand for a step that needs no counts. */
     public void report(Long documentId, UUID attemptId, Stage stage) {
         report(documentId, attemptId, stage, 0, 0);
     }
 
-    /** Returns the wording for the given attempt only, and only while the entry is still fresh. */
     public Optional<String> text(Long documentId, UUID currentAttemptId) {
         var entry = documentId == null ? null : entries.get(documentId);
         if (entry == null || currentAttemptId == null) return Optional.empty();

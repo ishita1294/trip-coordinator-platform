@@ -53,7 +53,8 @@ public interface TravelDocumentRepository extends JpaRepository<TravelDocument, 
               AND document.processingDeliveryCount < :maxAttempts
             """)
     int claimQueuedForProcessing(@Param("documentId") Long documentId, @Param("now") Instant now,
-                                 @Param("attemptId") UUID attemptId, @Param("jobId") UUID jobId, @Param("receiveCount") int receiveCount, @Param("maxAttempts") int maxAttempts);
+                                 @Param("attemptId") UUID attemptId, @Param("jobId") UUID jobId, @Param("receiveCount") int receiveCount,
+                                         @Param("maxAttempts") int maxAttempts);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
@@ -73,7 +74,8 @@ public interface TravelDocumentRepository extends JpaRepository<TravelDocument, 
     int reclaimStaleProcessing(@Param("documentId") Long documentId,
                                @Param("now") Instant now,
                                @Param("staleBefore") Instant staleBefore,
-                               @Param("attemptId") UUID attemptId, @Param("jobId") UUID jobId, @Param("receiveCount") int receiveCount, @Param("maxAttempts") int maxAttempts);
+                               @Param("attemptId") UUID attemptId, @Param("jobId") UUID jobId, @Param("receiveCount") int receiveCount,
+                                       @Param("maxAttempts") int maxAttempts);
 
     // Duplicate deliveries count toward SQS redrive even when another attempt still owns the work.
     @Modifying(flushAutomatically = true, clearAutomatically = true)

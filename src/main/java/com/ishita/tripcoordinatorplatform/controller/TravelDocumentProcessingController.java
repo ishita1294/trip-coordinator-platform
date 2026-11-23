@@ -6,7 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
+        type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 @RequestMapping("/trips/{tripId}/documents")
 public class TravelDocumentProcessingController {
 
@@ -25,7 +26,8 @@ public class TravelDocumentProcessingController {
 
     @ExceptionHandler(com.ishita.tripcoordinatorplatform.service.DocumentProcessingPausedException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
-    public org.springframework.http.ProblemDetail paused(com.ishita.tripcoordinatorplatform.service.DocumentProcessingPausedException error) {
+    public org.springframework.http.ProblemDetail paused(
+            com.ishita.tripcoordinatorplatform.service.DocumentProcessingPausedException error) {
         return org.springframework.http.ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,error.getReason());
     }
 

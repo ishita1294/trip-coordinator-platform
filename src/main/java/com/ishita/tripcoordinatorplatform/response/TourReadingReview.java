@@ -40,7 +40,6 @@ public record TourReadingReview(Long documentId, Long extractionId, int schemaVe
         return schemaVersion==3 && TourReading.PROMPT_VERSION.equals(serverProvenance.promptVersion())
                 && !"SEMANTIC_CONFIRMATION_NOT_ENABLED".equals(confirmationBlockCode);
     }
-    /** V3 source review; booking proposals require an independently enabled local workflow. */
     public static TourReadingReview fromReading(Long documentId,Long extractionId,TourReading extraction) {
         return fromReading(documentId,extractionId,extraction,false);
     }
@@ -51,13 +50,21 @@ public record TourReadingReview(Long documentId, Long extractionId, int schemaVe
                 workflowEnabled?selection.blockCode():"SEMANTIC_CONFIRMATION_NOT_ENABLED",
                 extraction.provenance(),extraction.bookings().stream().map(b -> {
                     var calculations = new java.util.EnumMap<BookingFact.Field,TourReadingValidator.Verification>(BookingFact.Field.class);
-                    checks.calculations().forEach((ref,result) -> { if(ref.bookingIndex()==b.bookingIndex()) calculations.put(ref.field(),result); });
-                    var proposal=workflowEnabled?com.ishita.tripcoordinatorplatform.ai.document.BookingProposal.fromReading(b,checks.calculations()):null;
+                    checks.calculations().forEach((ref,
+                            result) -> { if(ref.bookingIndex()==b.bookingIndex()) calculations.put(ref.field(),result); });
+                    var proposal=workflowEnabled?com.ishita.tripcoordinatorplatform.ai.document.BookingProposal.fromReading(b,
+                            checks.calculations()):null;
                     TourBookingFactsValidator.Timing timing=null;
-                    if(workflowEnabled && selection.bookings().get(b.bookingIndex()).disposition()==BookingEligibility.Disposition.ACTIVE_ELIGIBLE)try{timing=com.ishita.tripcoordinatorplatform.ai.document.BookingProposal.readingTiming(b,checks.calculations());}
-                    catch(com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException unresolved){/* Retain readable local facts; confirmation validates strictly. */}
-                    var arrival=timing==null || timing.requiredArrival()==null?null:java.time.LocalDateTime.ofInstant(timing.requiredArrival(),java.time.ZoneId.of(b.timezone().value()));
-                    return new BookingReview(b.bookingIndex(),null,timing,proposal,arrival,b,calculations,selection.bookings().get(b.bookingIndex()),
+                    if(workflowEnabled
+                            && selection.bookings().get(b.bookingIndex()).disposition()==BookingEligibility.Disposition.ACTIVE_ELIGIBLE)try{
+                            timing=com.ishita.tripcoordinatorplatform.ai.document.BookingProposal.readingTiming(b,checks.calculations());}
+                    catch(com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException unresolved){
+                            /* Retain readable local facts; confirmation validates strictly. */}
+                    var arrival=timing==null
+                            || timing.requiredArrival()==null?null:java.time.LocalDateTime.ofInstant(timing.requiredArrival(),
+                            java.time.ZoneId.of(b.timezone().value()));
+                    return new BookingReview(b.bookingIndex(),null,timing,proposal,arrival,b,calculations,
+                            selection.bookings().get(b.bookingIndex()),
                             com.ishita.tripcoordinatorplatform.ai.document.UnstructuredTimeNotes.notes(b));
                 }).toList(),extraction.supplementalFacts(),extraction.supplementalCoverageWarning());
     }

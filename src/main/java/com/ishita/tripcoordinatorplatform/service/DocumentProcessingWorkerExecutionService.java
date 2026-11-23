@@ -35,7 +35,8 @@ public class DocumentProcessingWorkerExecutionService {
     @org.springframework.beans.factory.annotation.Autowired
     public DocumentProcessingWorkerExecutionService(TravelDocumentProcessingService processing,
             DocumentProcessingFailureService failures,
-            @org.springframework.beans.factory.annotation.Value("${app.document-processing.worker.max-invalid-outputs:2}") int invalidOutputLimit) {
+            @org.springframework.beans.factory.annotation.Value("${app.document-processing.worker.max-invalid-outputs:2}")
+                    int invalidOutputLimit) {
         if (invalidOutputLimit < 1) throw new IllegalArgumentException("Invalid-output limit must be positive");
         this.processing = processing;
         this.failures = failures;
@@ -87,7 +88,8 @@ public class DocumentProcessingWorkerExecutionService {
         // Throw even after FAILED is committed: retain the original failed message in the DLQ.
         // Subsequent deliveries of this failed job perform no AI work and remain unacknowledged.
         org.slf4j.LoggerFactory.getLogger(getClass()).warn(
-                "Document processing failed documentId={} receiveExhausted={} code={} causeClass={} invalidReason={} validationDetail={} timeout={} timeoutReason={}",
+                "Document processing failed documentId={} receiveExhausted={} code={} causeClass={} invalidReason={} validationDetail={} " +
+                        "timeout={} timeoutReason={}",
                 documentId, exhausted, code, failure.getClass().getSimpleName(),
                 invalid ? ((com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException) failure).code() : null,
                 com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionException.validationDetail(failure),

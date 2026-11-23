@@ -19,7 +19,8 @@ import java.util.Map;
 @ConditionalOnWebApplication(type=ConditionalOnWebApplication.Type.SERVLET)
 public class TourCorrectionErrorHandler {
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(TourCorrectionErrorHandler.class);
-    static final String GENERIC="We couldn't complete this step. Nothing was changed. Please try again, and contact support if it keeps happening.";
+    static final String GENERIC="We couldn't complete this step. Nothing was changed. Please try again, and contact support if it keeps " +
+            "happening.";
 
     /** Expected, explained failures such as "bookings outside the trip dates"; their extra facts are passed on for the screen. */
     @ExceptionHandler(TourCorrectionException.class)
@@ -37,13 +38,15 @@ public class TourCorrectionErrorHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ProblemDetail> scoped(ResponseStatusException failure,HttpServletRequest request){
         int status=failure.getStatusCode().value();
-        String code=switch(status){case 401->"AUTHENTICATION_REQUIRED";case 403->"DOCUMENT_ACCESS_DENIED";case 404->"DOCUMENT_REVIEW_NOT_FOUND";case 409->"CORRECTION_REVIEW_STALE";default->"DOCUMENT_REVIEW_FAILED";};
+        String code=switch(status){case 401->"AUTHENTICATION_REQUIRED";case 403->"DOCUMENT_ACCESS_DENIED";
+        case 404->"DOCUMENT_REVIEW_NOT_FOUND";case 409->"CORRECTION_REVIEW_STALE";default->"DOCUMENT_REVIEW_FAILED";};
         // Do not echo storage keys, source contents or implementation exception messages.
-        String detail=switch(status){case 401->"Authentication is required.";case 403,404->"Document review is unavailable to this account.";case 409->"The document review changed. Reload before confirming.";default->GENERIC;};
+        String detail=switch(status){case 401->"Authentication is required.";case 403,
+                404->"Document review is unavailable to this account.";case 409->"The document review changed. Reload before confirming.";
+        default->GENERIC;};
         record(status,code,failure.getReason(),request);
         return error(failure.getStatusCode(),code,detail);
     }
-    /** Writes one log line for a refused request: what failed and for which trip and document, but no document content. */
     private static void record(int status,String code,String reason,HttpServletRequest request){
         Object variables=request==null?null:request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         Map<?,?> ids=variables instanceof Map<?,?> map?map:Map.of();

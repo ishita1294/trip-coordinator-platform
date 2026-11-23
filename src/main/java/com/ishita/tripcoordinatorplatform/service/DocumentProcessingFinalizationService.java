@@ -20,7 +20,8 @@ public class DocumentProcessingFinalizationService {
 
     private final TravelDocumentRepository documents;
     private final TravelDocumentExtractionRepository extractions;
-    @org.springframework.beans.factory.annotation.Autowired private com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository jobs;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository jobs;
 
     public DocumentProcessingFinalizationService(TravelDocumentRepository documents,
                                                TravelDocumentExtractionRepository extractions) {
@@ -37,7 +38,6 @@ public class DocumentProcessingFinalizationService {
         return persist(documentId, attemptId, documentType, extractedData);
     }
 
-    /** Validates original-byte provenance before the existing fenced, immutable insert. */
     @Transactional(timeout = 10)
     public TravelDocumentProcessingResponse finalizeTourReading(Long documentId, UUID attemptId,
             TravelDocumentType documentType,
@@ -53,27 +53,35 @@ public class DocumentProcessingFinalizationService {
         return persist(documentId, attemptId, documentType, json);
     }
 
-    /** Read-only native envelope; source digest/job identity are assigned by this fenced transaction, never the model. */
     @Transactional(timeout=10)
     public TravelDocumentProcessingResponse finalizeSourceBooking(Long documentId,UUID attemptId,TravelDocumentType type,String raw,
             com.ishita.tripcoordinatorplatform.ai.document.DocumentAiInput original) {
         if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("Native finalization requires an active transaction");
         var document=documents.findForProcessingFailure(documentId).orElseThrow(DocumentProcessingException::ownershipLost);
-        if(attemptId==null||!attemptId.equals(document.getProcessingAttemptId())||document.getProcessingStatus()!=com.ishita.tripcoordinatorplatform.model.TravelDocumentProcessingStatus.PROCESSING||!isTour(type))
+        if(attemptId==null||!attemptId.equals(document.getProcessingAttemptId())
+                ||document.getProcessingStatus()!=com.ishita.tripcoordinatorplatform.model.TravelDocumentProcessingStatus.PROCESSING
+                ||!isTour(type))
             throw DocumentProcessingException.ownershipLost();
-        var job=jobs.findByDocumentIdAndProcessingJobId(documentId,document.getProcessingJobId()).orElseThrow(DocumentProcessingException::ownershipLost);
-        if(!TourExtractionCodec.Version.SOURCE_BOOKING_V1_REVIEW.name().equals(job.getExtractionContract()))throw DocumentProcessingException.ownershipLost();
+        var job=jobs.findByDocumentIdAndProcessingJobId(documentId,
+                document.getProcessingJobId()).orElseThrow(DocumentProcessingException::ownershipLost);
+        if(!TourExtractionCodec.Version.SOURCE_BOOKING_V1_REVIEW.name()
+                .equals(job.getExtractionContract()))throw DocumentProcessingException.ownershipLost();
         var mapper=new tools.jackson.databind.json.JsonMapper();
-        var stored=com.ishita.tripcoordinatorplatform.ai.document.StoredSourceBooking.create(raw,mapper,original,document.getProcessingJobId(),document.getUploadedAt(),job.getCreatedAt(),Instant.now());
-        String json=mapper.writeValueAsString(stored);if(json.length()>100_000)throw new InvalidDocumentExtractionException("Native review exceeds immutable storage bound");
+        var stored=com.ishita.tripcoordinatorplatform.ai.document.StoredSourceBooking.create(raw,mapper,original,
+                document.getProcessingJobId(),document.getUploadedAt(),job.getCreatedAt(),Instant.now());
+        String json=mapper.writeValueAsString(stored);
+        if(json.length()>100_000)throw new InvalidDocumentExtractionException("Native review exceeds immutable storage bound");
         var response=persist(documentId,attemptId,type,json);
-        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization(){
             @Override public void afterCommit(){
                 Instant committed=Instant.now();long total=java.time.Duration.between(document.getUploadedAt(),committed).toMillis();
                 org.slf4j.LoggerFactory.getLogger(DocumentProcessingFinalizationService.class).info(
-                    "Document native review committed documentId={} jobId={} attemptId={} extractionId={} uploadCompletedAt={} queuedAt={} persistedReviewAt={} uploadToReviewMs={}",
-                    documentId,stored.provenance().processingJobId(),attemptId,response.extractionId(),document.getUploadedAt(),job.getCreatedAt(),committed,total>=0?total:null);
+                    "Document native review committed documentId={} jobId={} attemptId={} extractionId={} uploadCompletedAt={} " +
+                            "queuedAt={} persistedReviewAt={} uploadToReviewMs={}",
+                    documentId,stored.provenance().processingJobId(),attemptId,response.extractionId(),document.getUploadedAt(),
+                            job.getCreatedAt(),committed,total>=0?total:null);
             }
         });
         return response;

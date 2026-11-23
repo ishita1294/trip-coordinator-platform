@@ -19,17 +19,14 @@ public final class TripDateCoverage {
     public static final String CODE = "TRIP_DATES_DO_NOT_COVER_BOOKINGS";
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM uuuu", Locale.ENGLISH);
 
-    /** One booking being confirmed: its name and the local date it starts on. */
     public record Booking(String name, LocalDate date) {}
 
     private TripDateCoverage() {}
 
-    /** Formats a date the way travellers read it, for example "Tue 27 Oct 2026". */
     public static String readable(LocalDate date) {
         return DAY.format(date);
     }
 
-    /** Does nothing when all bookings fit in the trip; otherwise refuses with a message listing each booking that does not. */
     public static void require(Trip trip, List<Booking> bookings) {
         var outside = new ArrayList<Booking>();
         for (var booking : bookings)
@@ -48,7 +45,6 @@ public final class TripDateCoverage {
         throw new TourCorrectionException(HttpStatus.UNPROCESSABLE_ENTITY, CODE, message(trip, outside, needed), details);
     }
 
-    /** The earliest and latest dates the trip must cover to hold its current days and every selected booking. */
     public static LocalDate[] needed(Trip trip, List<Booking> bookings) {
         var first = trip.getStartDate();
         var last = trip.getEndDate();

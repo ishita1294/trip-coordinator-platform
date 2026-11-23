@@ -16,7 +16,8 @@ import java.io.IOException;
 import java.util.List;
 
 @RestController
-@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
+@org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
+        type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 @RequestMapping("/trips/{tripId}/documents")
 public class TravelDocumentController {
     private final com.ishita.tripcoordinatorplatform.auth.DocumentAccessService access;

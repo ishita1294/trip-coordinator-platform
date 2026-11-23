@@ -30,7 +30,6 @@ public class DocumentProcessingException extends IllegalStateException {
         return new DocumentProcessingException(Reason.RETRYABLE, "Document processing failed; retry required", cause);
     }
 
-    /** Only the worker calls this after the separate failure transaction has committed. */
     public static DocumentProcessingException afterCommittedFailure(DocumentProcessingFailureService.FailureResult result) {
         if (result != DocumentProcessingFailureService.FailureResult.RETRY
                 && result != DocumentProcessingFailureService.FailureResult.FAILED)

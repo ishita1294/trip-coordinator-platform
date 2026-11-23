@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Saves the classified category and one-time extractor choice before any extraction request. */
 @Service
 public class DocumentExtractionRoutingService {
     public record Decision(Version contract, TravelDocumentType documentType) {}

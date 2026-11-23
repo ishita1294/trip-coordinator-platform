@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
-/** Inactive native correction boundary. Intentionally not a bean/controller; no default routing or confirmation. */
 @org.springframework.stereotype.Service
 @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
         type = org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
@@ -42,16 +41,10 @@ public class SourceBookingCorrectionService {
         this.mapper = mapper;
     }
 
-    /** The extraction and version the user is accepting a schedule review for. */
     public record Acceptance(Long extractionId, long version) {}
 
-    /** A document together with its latest extraction, after the checks. */
     private record Bound(TravelDocument document, TravelDocumentExtraction extraction) {}
 
-    /**
-     * Loads the document and its latest extraction; refuses unless the caller uploaded it, it is still in review and the extraction is the
-     * one named.
-     */
     private Bound bound(Long tripId, Long documentId, Long actor, Long extractionId) {
         var doc = documents.findForConfirmation(documentId, tripId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (actor == null || !Objects.equals(actor, doc.getUploadedByUserId()))
@@ -77,7 +70,6 @@ public class SourceBookingCorrectionService {
         return new DocumentAiInput(original.originalFileName(), original.contentType(), original.content().clone());
     }
 
-    /** Checks the list of changes: 1 to 32 entries, no duplicates, and allowed to be made on this extraction. */
     private void changes(TravelDocumentExtraction extraction, List<Change> changes) {
         if (changes == null || changes.isEmpty() || changes.size() > 32)
             throw TourCorrectionException.invalid("Supply 1–32 correction changes.");
@@ -88,21 +80,15 @@ public class SourceBookingCorrectionService {
         state.requireMutable(extraction, changes); // Existing receipts and pre-receipt reservations remain authoritative.
     }
 
-    /** The user's schedule clarification for one booking. */
     public record ScheduleRequest(Long extractionId, UUID requestId, String acceptedStateToken, Integer bookingIndex,
             tools.jackson.databind.JsonNode proposal) {}
 
-    /**
-     * Refuses documents that are not stored in the read-only source-booking format, and re-reads the stored data against the original
-     * file.
-     */
     private void requireReadOnlyNative(TravelDocumentExtraction extraction, DocumentAiInput original) {
         if (!StoredSourceBooking.isStored(mapper.readTree(extraction.getExtractedData())))
             throw TourCorrectionException.invalid("This operation is only for native read-only evaluation documents.");
         StoredSourceBooking.read(extraction.getExtractedData(), mapper, original);
     }
 
-    /** Returns the current review of the document's bookings without changing anything. */
     @Transactional(readOnly = true)
     public SourceBookingAcceptedReviewService.Review scheduleState(Long tripId, Long documentId, Long actor, DocumentAiInput original) {
         var source = source(original);
@@ -117,7 +103,6 @@ public class SourceBookingCorrectionService {
         return nativeReview.compose(doc, extraction, source, List.of());
     }
 
-    /** Local validation of an explicit user declaration. Never calls the AI assessor. */
     @Transactional
     public TourCorrectionReview assessSchedule(Long tripId, Long documentId, Long actor, ScheduleRequest request,
             DocumentAiInput original) {
@@ -164,7 +149,6 @@ public class SourceBookingCorrectionService {
         return reviews.saveAndFlush(review);
     }
 
-    /** Accepts a stored schedule review for the extraction named in the request and returns the updated review. */
     @Transactional
     public SourceBookingAcceptedReviewService.Review acceptSchedule(Long tripId, Long documentId, Long actor, Long reviewId,
             Acceptance request, DocumentAiInput original) {
@@ -183,7 +167,6 @@ public class SourceBookingCorrectionService {
         return accept(tripId, documentId, actor, reviewId, request, source);
     }
 
-    /** Persists only a source assessment, not accepted corrections, reservations or extraction mutations. */
     @Transactional
     public TourCorrectionReview assess(Long tripId, Long documentId, Long actor, TourCorrectionRequest request, DocumentAiInput original) {
         if (request == null || request.requestId() == null || request.extractionId() == null)
@@ -246,7 +229,6 @@ public class SourceBookingCorrectionService {
         return reviews.saveAndFlush(review);
     }
 
-    /** Versioned correction acceptance only. Confirmation remains disabled even for ready bookings. */
     @Transactional
     public SourceBookingAcceptedReviewService.Review accept(Long tripId, Long documentId, Long actor, Long reviewId, Acceptance request,
             DocumentAiInput original) {

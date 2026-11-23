@@ -22,12 +22,10 @@ public record TravelDocumentSummaryResponse(
         Instant processingFailedAt,
         String progressText
 ) {
-    /** The summary without a live step. */
     public static TravelDocumentSummaryResponse from(TravelDocument document) {
         return from(document, null);
     }
 
-    /** The summary with the document's live processing step, if there is one. */
     public static TravelDocumentSummaryResponse from(TravelDocument document, String progressText) {
         return new TravelDocumentSummaryResponse(document.getId(), document.getOriginalFileName(),
                 document.getContentType(), document.getProcessingStatus(),

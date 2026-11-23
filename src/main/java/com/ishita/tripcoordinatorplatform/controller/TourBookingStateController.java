@@ -12,7 +12,8 @@ public class TourBookingStateController {
     private final DocumentAccessService access;
     private final CurrentUser current;
     private final TourBookingStateService state;
-    public TourBookingStateController(DocumentAccessService access,CurrentUser current,TourBookingStateService state){this.access=access;this.current=current;this.state=state;}
+    public TourBookingStateController(DocumentAccessService access,CurrentUser current,TourBookingStateService state){this.access=access;
+    this.current=current;this.state=state;}
     @GetMapping public TourBookingStateService.Snapshot get(@PathVariable Long tripId,@PathVariable Long documentId){
         access.require(tripId,documentId,false);return state.snapshot(tripId,documentId,current.require().getId());
     }

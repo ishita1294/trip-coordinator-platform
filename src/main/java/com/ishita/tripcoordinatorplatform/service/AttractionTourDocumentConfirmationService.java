@@ -60,17 +60,12 @@ public class AttractionTourDocumentConfirmationService {
         this.corrections = corrections;
     }
 
-    /** Confirms a document for the given participants without any corrections or arrival reviews. */
     @Transactional
     public ConfirmDocumentResponse confirm(Long tripId, Long documentId, List<Long> participantIds) {
         return confirmReviewed(tripId, documentId,
                 new com.ishita.tripcoordinatorplatform.request.ConfirmAttractionTourDocumentRequest(participantIds));
     }
 
-    /**
-     * Confirms a document in review: checks its type and state, applies the accepted corrections and arrival reviews, and creates the
-     * bookings for the participants.
-     */
     @Transactional
     public ConfirmDocumentResponse confirmReviewed(Long tripId, Long documentId,
             com.ishita.tripcoordinatorplatform.request.ConfirmAttractionTourDocumentRequest request) {
@@ -185,7 +180,7 @@ public class AttractionTourDocumentConfirmationService {
             }
         }
         var reviewedInstants = new java.util.HashMap<Integer, java.time.Instant>(effective.arrivals());
-        // Legacy prefilled arrival is acceptance only when equivalent to the effective source requirement.
+        // A prefilled arrival from an older review counts as accepted only when equivalent to the effective source requirement.
         // Changed facts cannot enter through this compatibility path.
         for (var entry : arrivalReviews.entrySet()) {
             int index = entry.getKey();

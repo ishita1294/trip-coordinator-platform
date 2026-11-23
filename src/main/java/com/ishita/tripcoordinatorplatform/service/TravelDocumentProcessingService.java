@@ -28,6 +28,7 @@ import com.ishita.tripcoordinatorplatform.response.TravelDocumentExtractionRespo
 import com.ishita.tripcoordinatorplatform.response.TravelDocumentProcessingResponse;
 import com.ishita.tripcoordinatorplatform.response.TravelDocumentSummaryResponse;
 import com.ishita.tripcoordinatorplatform.storage.DocumentStorage;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -61,11 +62,9 @@ public class TravelDocumentProcessingService {
     @org.springframework.beans.factory.annotation.Autowired
     private DocumentExtractionRoutingService extractionRouting;
     /** Present only when DOCUMENT_SPLIT_EXTRACTION_ENABLED is true; absent means the single-call path only. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private SplitTourExtractionService splitExtraction;
-    /** Live step shown on the documents screen; absent means the screen keeps its generic "Processing..." text. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private DocumentProgress progress;
+    private final ObjectProvider<SplitTourExtractionService> splitExtraction;
+    /** Live step shown on the documents screen. */
+    private final DocumentProgress progress;
     @org.springframework.beans.factory.annotation.Value("${app.document-intelligence.v3.workflow-enabled:false}")
     private boolean v3WorkflowEnabled;
 
@@ -79,7 +78,9 @@ public class TravelDocumentProcessingService {
             JsonMapper jsonMapper,
             DocumentProcessingFinalizationService finalizationService,
             AttractionTourDocumentExtractor attractionTourDocumentExtractor,
-            AttractionTourExtractionValidator attractionTourExtractionValidator
+            AttractionTourExtractionValidator attractionTourExtractionValidator,
+            DocumentProgress progress,
+            ObjectProvider<SplitTourExtractionService> splitExtraction
     ) {
         this.travelDocumentRepository = travelDocumentRepository;
         this.documentClassifier = documentClassifier;
@@ -91,6 +92,8 @@ public class TravelDocumentProcessingService {
         this.finalizationService = finalizationService;
         this.attractionTourDocumentExtractor = attractionTourDocumentExtractor;
         this.attractionTourExtractionValidator = attractionTourExtractionValidator;
+        this.progress = progress;
+        this.splitExtraction = splitExtraction;
     }
 
     // Call only after a successful claim, using the exact token returned by that claim.
@@ -117,17 +120,15 @@ public class TravelDocumentProcessingService {
         return processClaimedDocument(documentId, attemptId, version);
     }
 
-    // Internal overload that takes the extraction version directly; normal workers resolve the durable job first.
     TravelDocumentProcessingResponse processClaimedDocument(Long documentId, UUID attemptId,
             TourExtractionCodec.Version version) {
         try {
             return processWithProgress(documentId, attemptId, version);
         } finally {
-            if (progress != null) progress.clear(documentId, attemptId);
+            progress.clear(documentId, attemptId);
         }
     }
 
-    /** Reports the live steps while the document is processed; the extraction, validation and saving are unchanged. */
     private TravelDocumentProcessingResponse processWithProgress(Long documentId, UUID attemptId,
             TourExtractionCodec.Version version) {
         Objects.requireNonNull(attemptId, "Processing attempt ID is required");
@@ -167,7 +168,8 @@ public class TravelDocumentProcessingService {
             if (documentType == null) {
                 stage = "classification";
                 stageStarted = System.nanoTime();
-                org.slf4j.LoggerFactory.getLogger(getClass()).info("Document stage documentId={} stage=classification status=started", documentId);
+                org.slf4j.LoggerFactory.getLogger(getClass()).info("Document stage documentId={} stage=classification status=started",
+                        documentId);
                 long classificationStarted = stageStarted;
                 var classified = classify(aiInput);
                 documentType = toTravelDocumentType(classified.classification());
@@ -185,7 +187,8 @@ public class TravelDocumentProcessingService {
                 throw DocumentProcessingException.permanentInput("Extraction is not implemented for this document category");
             stage = "extraction-validation";
             stageStarted = System.nanoTime();
-            org.slf4j.LoggerFactory.getLogger(getClass()).info("Document stage documentId={} stage=extraction-validation status=started contract={}", documentId, version);
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                    .info("Document stage documentId={} stage=extraction-validation status=started contract={}", documentId, version);
             long extractionStarted = stageStarted;
             if (documentType == TravelDocumentType.FLIGHT_CONFIRMATION) {
                 if (version != TourExtractionCodec.Version.LEGACY && version != TourExtractionCodec.Version.FLIGHT_V1)
@@ -200,10 +203,14 @@ public class TravelDocumentProcessingService {
                     nativeInput=new DocumentAiInput(aiInput.originalFileName(),aiInput.contentType(),aiInput.content().clone());
                     long providerStarted=System.nanoTime();
                     nativeResult=attractionTourDocumentExtractor.extractSourceBooking(nativeInput);
-                    org.slf4j.LoggerFactory.getLogger(getClass()).info("Document native stage documentId={} jobId={} attemptId={} stage=extraction elapsedMs={}",documentId,document.getProcessingJobId(),attemptId,(System.nanoTime()-providerStarted)/1_000_000);
+                    org.slf4j.LoggerFactory.getLogger(getClass())
+                            .info("Document native stage documentId={} jobId={} attemptId={} stage=extraction elapsedMs={}",documentId,
+                            document.getProcessingJobId(),attemptId,(System.nanoTime()-providerStarted)/1_000_000);
                     long validateStarted=System.nanoTime();
                     new com.ishita.tripcoordinatorplatform.ai.document.SourceBookingReader().read(nativeResult,jsonMapper,nativeInput);
-                    org.slf4j.LoggerFactory.getLogger(getClass()).info("Document native stage documentId={} jobId={} attemptId={} stage=validation elapsedMs={}",documentId,document.getProcessingJobId(),attemptId,(System.nanoTime()-validateStarted)/1_000_000);
+                    org.slf4j.LoggerFactory.getLogger(getClass())
+                            .info("Document native stage documentId={} jobId={} attemptId={} stage=validation elapsedMs={}",documentId,
+                            document.getProcessingJobId(),attemptId,(System.nanoTime()-validateStarted)/1_000_000);
                 } else if (version == TourExtractionCodec.Version.SEMANTIC_V3_4) {
                     if (!"tour-semantic-3.4".equals(TourReading.PROMPT_VERSION))
                         throw DocumentProcessingException.permanentInput("The saved V3.4 extraction contract is unavailable");
@@ -265,9 +272,8 @@ public class TravelDocumentProcessingService {
         }
     }
 
-    /** The plain classification unless splitting is configured, in which case tour documents also get an inventory. */
     private ClassificationResult classify(DocumentAiInput input) {
-        return splitExtraction == null
+        return splitExtraction.getIfAvailable() == null
                 ? ClassificationResult.withoutInventory(documentClassifier.classify(input))
                 : documentClassifier.classifyWithInventory(input);
     }
@@ -277,27 +283,23 @@ public class TravelDocumentProcessingService {
      * skips classification), so after a failed split it runs the single call.
      */
     private TourReading extractTourReading(Long documentId, UUID attemptId, DocumentAiInput input, BookingInventory inventory) {
-        String skip = splitExtraction == null ? "disabled" : splitExtraction.skipReason(inventory);
+        var split = splitExtraction.getIfAvailable();
+        String skip = split == null ? "disabled" : split.skipReason(inventory);
         org.slf4j.LoggerFactory.getLogger(getClass()).info("Document extraction mode documentId={} mode={} inventoryBookings={} reason={}",
                 documentId, skip == null ? "split" : "single", inventory.count(), skip);
         if (skip == null) {
             int found = inventory.count();
-            return splitExtraction.extract(input, inventory,
+            return split.extract(input, inventory,
                     finished -> report(documentId, attemptId, DocumentProgress.Stage.READING_BOOKINGS, found, finished)).extraction();
         }
         report(documentId, attemptId, DocumentProgress.Stage.READING_ONE, 0, 0);
         return attractionTourDocumentExtractor.extractTourReading(input);
     }
 
-    /** Records the live step for the documents screen; a missing progress store simply means no live step is shown. */
     private void report(Long documentId, UUID attemptId, DocumentProgress.Stage stage, int found, int done) {
-        if (progress != null) progress.report(documentId, attemptId, stage, found, done);
+        progress.report(documentId, attemptId, stage, found, done);
     }
 
-    /**
-     * The trip's documents for the list screen. A document still being processed also carries its live step (stage names and
-     * counts only), shown only for the attempt that is currently running.
-     */
     public List<TravelDocumentSummaryResponse> getDocuments(Long tripId) {
         return travelDocumentRepository.findAllByTrip_IdOrderByUploadedAtDescIdDesc(tripId).stream()
                 .map(document -> TravelDocumentSummaryResponse.from(document, liveStep(document)))
@@ -305,17 +307,12 @@ public class TravelDocumentProcessingService {
     }
 
     private String liveStep(TravelDocument document) {
-        if (progress == null || document.getProcessingStatus() != TravelDocumentProcessingStatus.PROCESSING) return null;
+        if (document.getProcessingStatus() != TravelDocumentProcessingStatus.PROCESSING) return null;
         return progress.text(document.getId(), document.getProcessingAttemptId()).orElse(null);
     }
 
     public TravelDocumentExtractionResponse getCurrentDocumentExtraction(Long tripId, Long documentId) {
         return currentDocumentExtraction(tripId,documentId,v3WorkflowEnabled);
-    }
-
-    // Local integration only; ordinary controllers call the two-argument method above.
-    TravelDocumentExtractionResponse getCurrentDocumentExtraction(Long tripId,Long documentId,TourConfirmationPolicy localPolicy){
-        return currentDocumentExtraction(tripId,documentId,localPolicy.readingWorkflowEnabled());
     }
 
     private TravelDocumentExtractionResponse currentDocumentExtraction(Long tripId,Long documentId,boolean v3WorkflowEnabled){
@@ -329,7 +326,8 @@ public class TravelDocumentProcessingService {
         return extractionResponse(document, extraction,v3WorkflowEnabled);
     }
 
-    private TravelDocumentExtractionResponse extractionResponse(TravelDocument document,TravelDocumentExtraction extraction,boolean v3WorkflowEnabled) {
+    private TravelDocumentExtractionResponse extractionResponse(TravelDocument document,TravelDocumentExtraction extraction,
+            boolean v3WorkflowEnabled) {
         JsonNode extractedData;
         try {
             extractedData = jsonMapper.readTree(extraction.getExtractedData());
@@ -345,13 +343,17 @@ public class TravelDocumentProcessingService {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             try(var input=documentStorage.open(document.getStorageKey())) {
                 var original=new DocumentAiInput(document.getOriginalFileName(),document.getContentType(),input.readAllBytes());
-                var stored=com.ishita.tripcoordinatorplatform.ai.document.StoredSourceBooking.read(extraction.getExtractedData(),jsonMapper,original);
-                return new TravelDocumentExtractionResponse(extraction.getId(),document.getId(),document.getDocumentType(),extraction.getCreatedAt(),
+                var stored=com.ishita.tripcoordinatorplatform.ai.document.StoredSourceBooking.read(extraction.getExtractedData(),jsonMapper,
+                        original);
+                return new TravelDocumentExtractionResponse(extraction.getId(),document.getId(),document.getDocumentType(),
+                        extraction.getCreatedAt(),
                         extractedData,List.of(),false,null,stored.review(jsonMapper,original),stored.provenance());
-            }catch(IOException unavailable){throw new IllegalStateException("Original source is unavailable for native review",unavailable);}
+            }catch(IOException unavailable){throw new IllegalStateException("Original source is unavailable for native review",unavailable);
+            }
         }
         com.ishita.tripcoordinatorplatform.response.TourReadingReview semanticReview = null;
-        if (document.getDocumentType() == TravelDocumentType.TOUR_BOOKING || document.getDocumentType() == TravelDocumentType.ATTRACTION_TICKET) {
+        if (document.getDocumentType() == TravelDocumentType.TOUR_BOOKING
+                || document.getDocumentType() == TravelDocumentType.ATTRACTION_TICKET) {
             var decoded = new TourExtractionCodec(jsonMapper).decode(extraction.getExtractedData());
             if (decoded.reading() != null) {
                 if (extraction.getTravelDocument() == null || !document.getId().equals(extraction.getTravelDocument().getId()))
@@ -366,7 +368,8 @@ public class TravelDocumentProcessingService {
                 document.getDocumentType(),
                 extraction.getCreatedAt(),
                 extractedData,
-                semanticReview == null ? com.ishita.tripcoordinatorplatform.intelligence.commitment.ConfirmedArrivalEvidence.review(extraction.getExtractedData()) : List.of(),
+                semanticReview == null ? com.ishita.tripcoordinatorplatform.intelligence.commitment.ConfirmedArrivalEvidence.review(
+                        extraction.getExtractedData()) : List.of(),
                 semanticReview == null,
                 semanticReview
         );

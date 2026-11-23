@@ -59,7 +59,8 @@ public class DocumentProcessingFailureService {
                 || attemptId == null || !attemptId.equals(document.getProcessingAttemptId())
                 || !Objects.equals(jobId, document.getProcessingJobId())
                 || document.getProcessingStartedAt() == null || document.getProcessingStartedAt().isAfter(cutoff)
-                || (document.getProcessingDeliveryCount() < maxDeliveries && document.getProcessingAttemptCount() < maxDeliveries)) return false;
+                || (document.getProcessingDeliveryCount() < maxDeliveries
+                        && document.getProcessingAttemptCount() < maxDeliveries)) return false;
         document.setProcessingFailureCount(document.getProcessingFailureCount() + 1);
         document.setProcessingLastErrorCode("RETRIES_EXHAUSTED");
         document.setProcessingStatus(TravelDocumentProcessingStatus.FAILED);
@@ -71,7 +72,7 @@ public class DocumentProcessingFailureService {
 
     private void markJobFailed(com.ishita.tripcoordinatorplatform.model.TravelDocument document) {
         if (document.getProcessingJobId() == null) {
-            // Legacy bodies lack a job reference; no new queue request can occur while the document lock is held.
+            // Older message bodies carry no job reference; no new queue request can occur while the document lock is held.
             outbox.markLatestLegacyJobFailed(document.getId(),document.getProcessingFailedAt());
         } else if (outbox.markGenerationFailed(document.getId(),document.getProcessingJobId(),document.getProcessingFailedAt()) != 1) {
             throw new IllegalStateException("Processing job provenance is unavailable; failure transaction rolled back");

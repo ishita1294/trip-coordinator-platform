@@ -44,7 +44,8 @@ public class DocumentProcessingOutboxPublisher {
                 continue;
             }
             try {
-                String body = jsonMapper.writeValueAsString(new DocumentProcessingMessage(entry.getDocumentId(), entry.getProcessingJobId()));
+                String body = jsonMapper.writeValueAsString(new DocumentProcessingMessage(entry.getDocumentId(),
+                        entry.getProcessingJobId()));
                 // No database transaction is held while waiting for SQS.
                 sqsClient.sendMessage(SendMessageRequest.builder()
                         .queueUrl(queueUrl)

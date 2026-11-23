@@ -38,7 +38,6 @@ public class FlightSegmentService {
                         )
                 );
 
-        // A segment must stay within the trip that owns its parent reservation.
         if (!reservation.getTrip().getId().equals(tripId)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -46,7 +45,6 @@ public class FlightSegmentService {
             );
         }
 
-        // Flight-specific structure must only be attached to flight reservations.
         if (reservation.getType() != ReservationType.FLIGHT) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -61,7 +59,6 @@ public class FlightSegmentService {
             );
         }
 
-        // Segment order must be unique within the same flight reservation.
         if (flightSegmentRepository.existsByReservation_IdAndSegmentOrder(
                 reservationId,
                 segment.getSegmentOrder()
@@ -115,7 +112,6 @@ public class FlightSegmentService {
                         )
                 );
 
-        // Keep access scoped to the trip that owns the reservation.
         if (!reservation.getTrip().getId().equals(tripId)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
