@@ -3,6 +3,9 @@ package com.ishita.tripcoordinatorplatform.service;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.*;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Error;
 import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
+import com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.dao.DataAccessException;
@@ -22,14 +25,15 @@ public class AssistantReadOnlyTools {
             BookingDiscoveryService discovery,BookingInformationService information,TripDiscoveryService trips,
             AssistantExploreSearch explore){
         this.current=current;this.conversations=conversations;this.discovery=discovery;this.information=information;this.trips=trips;
-        this.explore=explore;
+        this.explore = explore;
     }
     public Result execute(Long tripId,UUID conversationId,Call call){
         try {
             Long actor=current.require().getId();
-            var conversation=conversations.authorize(tripId,conversationId,actor);
+            var conversation = conversations.authorize(tripId, conversationId, actor);
             if(call==null)return new Failure(Error.INVALID_ARGUMENT,"A supported read operation is required.");
-            if(call instanceof ExploreSearch search)return explore.search(conversation.tripId(),actor,conversationId,search);
+            if (call instanceof ExploreSearch search)
+                return explore.search(conversation.tripId(), actor, conversationId, search);
             if(call instanceof DiscoverTrips search){
                 if(search.criteria()==null)return new Failure(Error.INVALID_ARGUMENT,"Structured trip search arguments are required.");
                 return new Trips(trips.search(actor,search.criteria()));
@@ -66,9 +70,9 @@ public class AssistantReadOnlyTools {
         } catch(DataAccessException e){return new Failure(Error.UNAVAILABLE,"This read operation is unavailable.");}
     }
     private Discovery discover(Long initialTripId,UUID conversationId,DiscoverBookings search,
-            com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult result,Long tripId){
-        if(!search.includeDetails())return new Discovery(result,tripId);
-        var details=new java.util.ArrayList<BookingDetail>();
+            BookingDiscoveryResult result,Long tripId){
+        if(!search.includeDetails())return new Discovery(result,tripId,List.of());
+        var details=new ArrayList<BookingDetail>();
         // Enrich only this page. Each read repeats the existing conversation, trip and source checks.
         for(var candidate:result.candidates()){
             Long target=candidate.tripId()!=null?candidate.tripId():tripId;

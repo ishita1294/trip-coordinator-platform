@@ -5,12 +5,18 @@ import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.*;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.*;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.*;
 import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
+import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
 import com.ishita.tripcoordinatorplatform.response.*;
 import com.openai.models.responses.*;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -19,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.*;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 
@@ -27,9 +34,9 @@ import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AITravelAssistantService {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AITravelAssistantService.class);
+    private static final Logger log = LoggerFactory.getLogger(AITravelAssistantService.class);
     public static final int MAX_TOOL_CALLS = 6;
-    private static final java.util.regex.Pattern PLACE_TOKEN = java.util.regex.Pattern.compile("\\{place:([^{}]*)\\}");
+    private static final Pattern PLACE_TOKEN = Pattern.compile("\\{place:([^{}]*)\\}");
     private final CurrentUser current;
     private final AIConversationService conversations;
     private final AIConversationTurnService turns;
@@ -116,7 +123,7 @@ public class AITravelAssistantService {
         final Set<Long> identifiedTrips = new LinkedHashSet<>();
         final Map<Long, BookingInformation> information = new LinkedHashMap<>();
         final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
-        // Explore stays out of successfulReads: re-running it before saving would spend Google budget again.
+        // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
         final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
         boolean exploreSearched;
         final Instant deadline = Instant.now().plusSeconds(240);
@@ -209,7 +216,7 @@ public class AITravelAssistantService {
                     var requested = response.output().stream().flatMap(o -> o.functionCall().stream()).toList();
                     if (requested.isEmpty()) {
                         String answer = response.output().stream().flatMap(o -> o.message().stream()).flatMap(m -> m.content().stream())
-                                .flatMap(c -> c.outputText().stream()).map(t -> t.text()).collect(java.util.stream.Collectors.joining());
+                                .flatMap(c -> c.outputText().stream()).map(t -> t.text()).collect(Collectors.joining());
                         return complete(parse(answer, Reply.class));
                     }
                     if (calls >= MAX_TOOL_CALLS || requested.size() > MAX_TOOL_CALLS - calls)
@@ -234,11 +241,14 @@ public class AITravelAssistantService {
                         try {
                             call = arguments(function);
                             report(AssistantProgress.Stage.CHECKING);
-                            result = call instanceof ExploreSearch && exploreSearched
-                                    ? new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED, "Only one place search is allowed per turn.")
-                                    : executeTool(call, false);
-                            if (call instanceof ExploreSearch)
-                                exploreSearched |= searchRan(result);
+                            if (call instanceof ExploreSearch && exploreSearched) {
+                                result = new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED,
+                                        "Only one place search is allowed per turn.");
+                            } else {
+                                result = executeTool(call, false);
+                                if (call instanceof ExploreSearch && searchRan(result))
+                                    exploreSearched = true;
+                            }
                         } catch (BookingDaySearch.TimeZoneRequired missing) {
                             result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,
                                     "A valid IANA timezone is required for this day search. Ask the user which timezone to use; do not "
@@ -370,7 +380,7 @@ public class AITravelAssistantService {
                 var bookingsCall = new DiscoverBookings(
                         new BookingDiscoveryCriteria(null, null, null, null, null, null, null, null, null, 0,
                                 TripSummaryPreload.MAX_BOOKINGS, BookingDiscoveryCriteria.Mode.TRIP_WIDE),
-                        target, BookingScope.TRIP);
+                        target, BookingScope.TRIP, null, false);
                 Result trips = executeTool(tripsCall, false), bookings = executeTool(bookingsCall, false);
                 if (!(trips instanceof Trips t) || !(bookings instanceof Discovery d))
                     return;
@@ -475,7 +485,7 @@ public class AITravelAssistantService {
             }
             if (timing.isEmpty())
                 return payload;
-            var node = (tools.jackson.databind.node.ObjectNode) json.readTree(payload);
+            var node = (ObjectNode) json.readTree(payload);
             node.set("temporalContext", json.valueToTree(timing));
             PastBookingStatus.mark(node, PastBookingStatus.pastIds(timing));
             return json.writeValueAsString(node);
@@ -597,7 +607,7 @@ public class AITravelAssistantService {
                 case "findTrips" -> new DiscoverTrips(parse(call.arguments(), TripDiscoveryService.Criteria.class));
                 case "findBookings" -> {
                     var node = json.readTree(call.arguments());
-                    if (!(node instanceof tools.jackson.databind.node.ObjectNode object))
+                    if (!(node instanceof ObjectNode object))
                         throw new IllegalArgumentException("Expected object");
                     var target = object.remove("tripId");
                     Long trip = target == null || target.isNull() ? null : parse(target.toString(), Long.class);
@@ -626,11 +636,11 @@ public class AITravelAssistantService {
             }
         }
 
-        private void flattenGroup(tools.jackson.databind.node.ObjectNode object, String group) {
+        private void flattenGroup(ObjectNode object, String group) {
             var node = object.remove(group);
             if (node == null || node.isNull())
                 return;
-            if (!(node instanceof tools.jackson.databind.node.ObjectNode fields))
+            if (!(node instanceof ObjectNode fields))
                 throw new IllegalArgumentException("Expected object");
             for (var name : fields.propertyNames()) {
                 if (object.has(name))
@@ -680,7 +690,7 @@ public class AITravelAssistantService {
                         var descriptor = new BookingSearch(search.criteria(), d.tripId(), search.scope(), search.daySearch());
                         searchedGroups.remove(descriptor);
                         searchedGroups.put(descriptor, value.candidates().stream().map(candidate -> candidate.reservationId())
-                                .collect(java.util.stream.Collectors.toSet()));
+                                .collect(Collectors.toSet()));
                     }
                     if (value.hasMoreCandidates())
                         pending = new PendingSearch(search.criteria(), value.page() + 1, value.totalMatches(), d.tripId(), search.scope(),
@@ -699,8 +709,8 @@ public class AITravelAssistantService {
                 var shown = new HashSet<String>();
                 outcome.places().forEach(place -> shown.add(place.placeId()));
                 for (var card : outcome.cards())
-                    if (shown.contains(card.placeId()))
-                        offeredPlaces.put(card.placeId(), card);
+                    if (shown.contains(card.place().placeId()))
+                        offeredPlaces.put(card.place().placeId(), card);
             }
         }
 
@@ -853,7 +863,7 @@ public class AITravelAssistantService {
                 long persistenceStarted = System.nanoTime();
                 try {
                     var result = turns.finish(tripId, id, actor, claim.turn().requestId(), answer, context,
-                            shownPlaces.stream().map(ExploreCard::placeId).toList());
+                            shownPlaces.stream().map(card -> card.place().placeId()).toList());
                     saved = true;
                     return result.withPlaces(shownPlaces);
                 } finally {
@@ -866,7 +876,6 @@ public class AITravelAssistantService {
             }
         }
 
-        // Places may only come from this turn's search, and the saved answer may name them only through tokens.
         private List<ExploreCard> referencedPlaces(Reply reply, String answer) {
             var ids = new LinkedHashSet<>(reply.suggestedPlaceIds());
             var token = PLACE_TOKEN.matcher(answer);
@@ -875,16 +884,15 @@ public class AITravelAssistantService {
             var cards = new ArrayList<ExploreCard>();
             for (String placeId : ids) {
                 var card = offeredPlaces.get(placeId);
-                if (card == null)
+                if (!PlaceIds.isValid(placeId) || card == null)
                     throw new TurnFailure("INVALID_PLACE_REFERENCE");
                 cards.add(card);
             }
             for (var card : offeredPlaces.values()) {
-                if (card.name() == null || card.name().isBlank())
+                if (card.name().isBlank())
                     continue;
-                // Letter and digit lookarounds instead of \b, so a name that starts or ends with a symbol is still matched as a whole.
-                var name = java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(card.name().strip())
-                        + "(?![\\p{L}\\p{N}])", java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+                var name = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(card.name().strip()) + "(?![\\p{L}\\p{N}])",
+                        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
                 if (name.matcher(answer).find())
                     throw new TurnFailure("PLACE_NAME_IN_ANSWER");
             }
@@ -935,7 +943,8 @@ public class AITravelAssistantService {
                 message += " The last booking search has more results; its next page is " + pending.nextPage() + " (zero-based).";
             if (pendingTrips != null)
                 message += " The last trip search has more results; its next page is " + pendingTrips.nextPage() + " (zero-based).";
-            return complete(new Reply(message, FocusAction.KEEP, null, List.of(), List.of()));
+            return complete(
+                    new Reply(message, FocusAction.KEEP, null, List.of(), List.of(), FocusAction.KEEP, null, List.of(), null, List.of()));
         }
 
         private void checkAccess() {
@@ -974,7 +983,7 @@ public class AITravelAssistantService {
         return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder().role(EasyInputMessage.Role.of(role)).content(value).build());
     }
 
-    private static long elapsed(long started) { return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started); }
+    private static long elapsed(long started) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started); }
 
     private static final class TurnFailure extends RuntimeException {
         final String code;

@@ -26,10 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/**
- * Builds the Explore request for the assistant and turns the Explore response into what the model sees and what the screen shows.
- * The model gets place IDs and facts about the visit only; names, addresses and links go into cards that live for one reply.
- */
 public final class AssistantExplore {
     public static final int MAX_PLACES = 10;
     private static final int MAX_WARNINGS = 10;
@@ -37,7 +33,6 @@ public final class AssistantExplore {
 
     private AssistantExplore() {}
 
-    /** Empty when the window gives no start point; the traveller then sets one in Explore. */
     public static Optional<ExploreRequest> request(Long actorId, FreeTimeOpportunities.Opportunity window, String scheduleRevision,
             TravellerPreferences preferences, Instant now) {
         Coordinates start = startPoint(window);
@@ -57,9 +52,8 @@ public final class AssistantExplore {
         return null;
     }
 
-    /** The first saved travel mode that Explore understands, otherwise walking. */
     static TravelMode travelMode(TravellerPreferences preferences) {
-        if (preferences == null || preferences.travelModes() == null)
+        if (preferences.travelModes() == null)
             return TravelMode.WALK;
         for (String saved : preferences.travelModes()) {
             var modes = RecommendationFilters.allowedModes(List.of(saved));
@@ -83,36 +77,44 @@ public final class AssistantExplore {
             if (places.size() == MAX_PLACES)
                 break;
             var place = visit.place();
-            if (place == null || !PlaceIds.isValid(place.id()))
+            if (!PlaceIds.isValid(place.id()))
                 continue;
             var opening = openingAt(place, visit.visitStartsAt());
-            boolean usual = opening != null && visit.visitEndsAt() != null
-                    && place.hours().kindFor(visit.visitEndsAt()) == PlaceCandidate.HoursKind.USUAL;
-            Instant opensAt = opening == null ? null : opening.opensAt();
-            Instant closesAt = opening == null ? null : opening.closesAt();
+            boolean usual = false;
+            Instant opensAt = null;
+            Instant closesAt = null;
+            if (opening != null) {
+                opensAt = opening.opensAt();
+                closesAt = opening.closesAt();
+                usual = visit.visitEndsAt() != null && place.hours().kindFor(visit.visitEndsAt()) == PlaceCandidate.HoursKind.USUAL;
+            }
             Long travel = minutes(visit.outbound());
-            places.add(new ExplorePlace(place.id(), whyItFits(place, response.recommendation()), visit.status(), travel,
-                    visit.visitStartsAt(), visit.visitEndsAt(), opensAt, closesAt, usual));
-            cards.add(new ExploreCard(place.id(), place.name(), place.address(), place.mapsUri(), visit.status(), travel,
-                    visit.visitStartsAt(), visit.visitEndsAt(), opensAt, closesAt, usual, attributions(place, visit.outbound())));
+            var shown = new ExplorePlace(place.id(), whyItFits(place, response.recommendation()), visit.status(), travel,
+                    visit.visitStartsAt(), visit.visitEndsAt(), opensAt, closesAt, usual);
+            places.add(shown);
+            cards.add(new ExploreCard(shown, place.name(), place.address(), place.mapsUri(), attributions(place, visit.outbound())));
         }
-        var status = places.isEmpty() ? ExploreStatus.NOTHING_FITS : ExploreStatus.FOUND;
+        var status = ExploreStatus.FOUND;
+        if (places.isEmpty())
+            status = ExploreStatus.NOTHING_FITS;
         return new ExploreOutcome(status, List.of(), places, warnings(response, cards), cards);
     }
 
-    // Built from the traveller's own words and the kind of place, so no Google name can reach the model or the saved answer.
+    // Explore's own sentences can contain Google place names, so only the traveller's interests and the kind of place are used.
     private static String whyItFits(PlaceCandidate place, RecommendationNotes notes) {
-        var fit = notes == null || notes.placeFits() == null ? null : notes.placeFits().get(place.id());
+        var fit = notes.placeFits().get(place.id());
         var parts = new ArrayList<String>();
-        if (fit != null && fit.matchedInterests() != null && !fit.matchedInterests().isEmpty())
+        if (!fit.matchedInterests().isEmpty())
             parts.add("matches your interests: " + String.join(", ", fit.matchedInterests()));
-        if (fit != null && fit.kindGroup() != null && !fit.kindGroup().isBlank())
+        if (fit.kindGroup() != null && !fit.kindGroup().isBlank())
             parts.add("kind: " + fit.kindGroup());
-        return parts.isEmpty() ? "fits the free time" : String.join("; ", parts);
+        if (parts.isEmpty())
+            return "fits the free time";
+        return String.join("; ", parts);
     }
 
     private static PlaceCandidate.OpeningInterval openingAt(PlaceCandidate place, Instant at) {
-        if (at == null || place.hours() == null || place.hours().intervals() == null)
+        if (at == null || place.hours() == null)
             return null;
         for (var interval : place.hours().intervals()) {
             if (!at.isBefore(interval.opensAt()) && at.isBefore(interval.closesAt()))
@@ -122,29 +124,31 @@ public final class AssistantExplore {
     }
 
     private static Long minutes(RouteEstimate route) {
-        if (route == null || route.departureAt() == null || route.arrivalAt() == null)
+        if (route == null)
             return null;
         return (Duration.between(route.departureAt(), route.arrivalAt()).toSeconds() + 59) / 60;
     }
 
     private static List<ExploreAttribution> attributions(PlaceCandidate place, RouteEstimate route) {
         var all = new ArrayList<ExploreAttribution>();
-        if (place.attributions() != null)
-            place.attributions().forEach(a -> all.add(new ExploreAttribution(a.name(), a.uri())));
-        if (route != null && route.attributions() != null)
+        place.attributions().forEach(a -> all.add(new ExploreAttribution(a.name(), a.uri())));
+        if (route != null)
             route.attributions().forEach(a -> all.add(new ExploreAttribution(a.name(), a.uri())));
         return all;
     }
 
-    // A warning that mentions a card's name is dropped, so the model never sees a Google name.
+    // Warnings can contain Google place names, so any that mention a card's name are dropped.
     private static List<String> warnings(ExploreResponse response, List<ExploreCard> cards) {
         var kept = new ArrayList<String>();
-        for (String warning : response.warnings() == null ? List.<String>of() : response.warnings()) {
+        for (String warning : response.warnings()) {
             if (kept.size() == MAX_WARNINGS)
                 break;
-            if (warning == null || warning.isBlank() || mentionsAName(warning, cards))
+            if (mentionsAName(warning, cards))
                 continue;
-            kept.add(warning.length() > MAX_WARNING_LENGTH ? warning.substring(0, MAX_WARNING_LENGTH) : warning);
+            String text = warning;
+            if (text.length() > MAX_WARNING_LENGTH)
+                text = text.substring(0, MAX_WARNING_LENGTH);
+            kept.add(text);
         }
         return kept;
     }
@@ -152,7 +156,7 @@ public final class AssistantExplore {
     private static boolean mentionsAName(String text, List<ExploreCard> cards) {
         String lower = text.toLowerCase(Locale.ROOT);
         for (var card : cards) {
-            if (card.name() != null && !card.name().isBlank() && lower.contains(card.name().toLowerCase(Locale.ROOT)))
+            if (!card.name().isBlank() && lower.contains(card.name().toLowerCase(Locale.ROOT)))
                 return true;
         }
         return false;

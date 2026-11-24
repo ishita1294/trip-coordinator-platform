@@ -35,14 +35,11 @@ public final class AssistantModelContract {
             Similar trips require clarification for a specific-trip question; never choose the first candidate.
             Do not load all trips' details into context. Trip discovery, booking discovery, booking information and place
             search are the connected capabilities. Explain unavailable itinerary, routing or group operations honestly.
-            To suggest places to visit, use explorePlaces. Start by calling it with no windowId: it searches the traveller's
-            only free-time window, or lists several windows. When it lists several, ask the traveller which one and search
-            only after they choose; pass that window's id. Search at most once per turn. If a code says there is no free time,
-            no start point or a limit, explain it plainly and, for a missing start point, ask the traveller to set one in Explore.
-            Refer to a suggested place only with a token {place:ID}, using an id from this turn's explorePlaces result.
-            Never write a place's name, address or link yourself and never use an id from earlier turns or from your own memory;
-            the app replaces each token with the place's details. Put the ids of the places you suggest in suggestedPlaceIds,
-            and leave it empty when you suggest none.
+            To suggest places, first call explorePlaces with no windowId. One free-time window is searched at once. When several
+            are listed, ask which one the traveller wants and then pass its id. Search once per turn. When a code reports no free
+            time, no start point or a limit, say so plainly; for a missing start point, ask the traveller to set one in Explore.
+            Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
+            (empty when there are none). Leave out place names, addresses and links: the app fills them in.
             You cannot change, cancel or confirm bookings or perform other actions. Never suggest that you did.
             Interpret the user's meaning and references using the conversation and context. Initial booking focus
             is only a starting hint: support switching bookings, comparing bookings and clarifying ambiguity.
@@ -193,21 +190,13 @@ public final class AssistantModelContract {
     public record SourceReference(Long reservationId,SourceKind kind) {}
     public record Reply(String answer,FocusAction focusAction,Long focusReservationId,
             List<Long> discussedReservationIds,List<SourceReference> sources,FocusAction tripFocusAction,Long focusTripId,
-                    List<Long> discussedTripIds,FocusAction groupAction,List<String> suggestedPlaceIds) {
+                    List<Long> discussedTripIds, FocusAction groupAction, List<String> suggestedPlaceIds) {
         public Reply {
             tripFocusAction=tripFocusAction==null?FocusAction.KEEP:tripFocusAction;
             discussedTripIds=discussedTripIds==null?List.of():List.copyOf(discussedTripIds);
-            suggestedPlaceIds=suggestedPlaceIds==null?List.of():suggestedPlaceIds.stream().filter(Objects::nonNull).distinct()
-                    .limit(AssistantExplore.MAX_PLACES).toList();
-        }
-        public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,
-                List<SourceReference> sources,
-                FocusAction tripFocusAction,Long focusTripId,List<Long> discussedTripIds){
-            this(answer,focusAction,focusReservationId,discussedReservationIds,sources,tripFocusAction,focusTripId,discussedTripIds,null,null);
-        }
-        public Reply(String answer,FocusAction focusAction,Long focusReservationId,List<Long> discussedReservationIds,
-                List<SourceReference> sources){
-            this(answer,focusAction,focusReservationId,discussedReservationIds,sources,FocusAction.KEEP,null,List.of());
+            if (suggestedPlaceIds == null)
+                suggestedPlaceIds = List.of();
+            suggestedPlaceIds = suggestedPlaceIds.stream().filter(Objects::nonNull).distinct().limit(AssistantExplore.MAX_PLACES).toList();
         }
     }
 
@@ -256,8 +245,9 @@ public final class AssistantModelContract {
         for(String key:List.of("date","fromDate","toDate"))tripCriteria.put(key,ordered("type",List.of("string","null"),"format","date"));
         tripCriteria.put("page",ordered("type",List.of("integer","null"),"minimum",0));
         tripCriteria.put("pageSize",ordered("type",List.of("integer","null"),"minimum",1,"maximum",100));
-        var exploreCriteria=new LinkedHashMap<String,Object>();
-        exploreCriteria.put("windowId",ordered("type",List.of("string","null"),"maxLength",ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
+        var exploreCriteria = new LinkedHashMap<String, Object>();
+        exploreCriteria.put("windowId",
+                ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
         return List.of(tool("findTrips",
                 "Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. " +
                 "Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
@@ -271,10 +261,10 @@ public final class AssistantModelContract {
                         object(ordered("reservationId",ordered("type","integer","minimum",1),"tripId",
                                 ordered("type","integer","minimum",1)))),
                 tool("explorePlaces",
-                        "Suggest places that fit one of the signed-in traveller's free-time windows in this conversation's trip. The " +
-                        "server supplies the traveller, trip, saved preferences, hidden places and planned places. Leave windowId null to " +
-                        "get the windows: a single window is searched at once, several are listed for the traveller to choose, and a " +
-                        "chosen window's id is then passed here. One search per turn. Results carry place ids only.",
+                        "Suggest places that fit one of the signed-in traveller's free-time windows in this conversation's trip. "
+                        + "The server supplies the traveller, trip, saved preferences, hidden places and planned places. Leave windowId "
+                        + "null to get the windows: a single window is searched at once, several are listed for the traveller to "
+                        + "choose, and the chosen window's id is then passed here. One search per turn. Results carry place ids only.",
                         object(exploreCriteria)));
     }
     public static Map<String,Object> replySchema(){
@@ -284,8 +274,8 @@ public final class AssistantModelContract {
                         ordered("type","integer","minimum",1)),"answer",ordered("type","string","minLength",1,"maxLength",14000),
                 "focusAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),"focusReservationId",nullable("integer"),
                 "discussedReservationIds",ordered("type","array","maxItems",20,"items",ordered("type","integer","minimum",1)),
-                "suggestedPlaceIds",ordered("type","array","maxItems",AssistantExplore.MAX_PLACES,"items",
-                        ordered("type","string","minLength",1,"maxLength",200)),
+                "suggestedPlaceIds", ordered("type", "array", "maxItems", AssistantExplore.MAX_PLACES, "items",
+                        ordered("type", "string", "minLength", 1, "maxLength", 200)),
                 "sources",ordered("type","array","maxItems",20,"items",object(ordered("reservationId",ordered("type","integer","minimum",1),
                         "kind",ordered("type","string","enum",List.of("CURRENT_BOOKING","ORIGINAL_DOCUMENT","ACCEPTED_CORRECTION")))))));
     }

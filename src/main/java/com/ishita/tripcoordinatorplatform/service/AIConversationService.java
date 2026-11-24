@@ -3,8 +3,8 @@ package com.ishita.tripcoordinatorplatform.service;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantExplore;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.ResourceReference;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
-import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.model.*;
 import com.ishita.tripcoordinatorplatform.repository.*;
 import org.springframework.stereotype.Service;
@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import java.time.*;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import java.util.regex.Pattern;
@@ -40,18 +41,15 @@ public class AIConversationService {
     private final ReservationRepository reservations;
     private final TripAccessService access;
     @Autowired
-    public AIConversationService(AIConversationRepository conversations,AIMessageRepository messages,AIMessagePlaceRepository messagePlaces,
-            TripRepository trips,UserRepository users,ReservationRepository reservations,TripAccessService access,
-            AIConversationTurnRepository turns,@Value("${app.ai.assistant.retention-seconds:86400}") long retentionSeconds){
-        this(conversations,messages,messagePlaces,trips,users,reservations,access,turns,retentionSeconds,Clock.systemUTC());
-    }
-    AIConversationService(AIConversationRepository conversations,AIMessageRepository messages,AIMessagePlaceRepository messagePlaces,
-            TripRepository trips,UserRepository users,ReservationRepository reservations,TripAccessService access,
-            AIConversationTurnRepository turns,long retentionSeconds,Clock clock){
+    public AIConversationService(AIConversationRepository conversations, AIMessageRepository messages,
+            AIMessagePlaceRepository messagePlaces, TripRepository trips, UserRepository users, ReservationRepository reservations,
+            TripAccessService access, AIConversationTurnRepository turns,
+            @Value("${app.ai.assistant.retention-seconds:86400}") long retentionSeconds, ObjectProvider<Clock> clocks) {
         if(retentionSeconds<1)throw new IllegalArgumentException("Conversation retention must be positive.");
-        this.conversations=conversations;this.messages=messages;this.messagePlaces=messagePlaces;this.trips=trips;this.users=users;this.reservations=reservations;
+        this.conversations=conversations;this.messages=messages;this.trips=trips;this.users=users;this.reservations=reservations;
+        this.messagePlaces = messagePlaces;
         this.access=access;
-        this.turns=turns;this.retention=Duration.ofSeconds(retentionSeconds);this.clock=clock;
+        this.turns=turns;this.retention=Duration.ofSeconds(retentionSeconds);this.clock=clocks.getIfAvailable(Clock::systemUTC);
     }
 
     @Transactional
@@ -81,9 +79,9 @@ public class AIConversationService {
         var conversation=owned(tripId,id,actorId,false);pageSize(pageSize);
         if(afterSequence<0)throw invalid("Message cursor cannot be negative.");
         var rows=messages.findByConversation_IdAndSequenceGreaterThanOrderBySequenceAsc(id,afterSequence,PageRequest.of(0,pageSize+1));
-        var shown=rows.stream().limit(pageSize).toList();
-        var placeIds=placeIds(shown.stream().map(AIMessage::getId).toList());
-        var visible=shown.stream().map(m->message(m,placeIds.getOrDefault(m.getId(),List.of()))).toList();
+        var shown = rows.stream().limit(pageSize).toList();
+        var placeIds = placeIds(shown.stream().map(AIMessage::getId).toList());
+        var visible = shown.stream().map(m -> message(m, placeIds.getOrDefault(m.getId(), List.of()))).toList();
         return new Detail(summary(conversation),visible,afterSequence,pageSize,
                 visible.isEmpty()?afterSequence:visible.getLast().sequence(),rows.size()>pageSize);
     }
@@ -108,24 +106,26 @@ public class AIConversationService {
     private Message append(Long tripId,UUID id,Long actorId,AIMessage.Role role,String text){
         var conversation=owned(tripId,id,actorId,true);
         requireIdle(conversation);
-        return appendOwned(conversation,role,text);
+        return appendOwned(conversation, role, text, List.of());
     }
-    Message appendOwned(AIConversation conversation,AIMessage.Role role,String text){return appendOwned(conversation,role,text,List.of());}
-    /** Saves the message and its place IDs together, so a rolled-back message leaves no place rows behind. */
-    Message appendOwned(AIConversation conversation,AIMessage.Role role,String text,List<String> placeIds){
+    Message appendOwned(AIConversation conversation, AIMessage.Role role, String text, List<String> placeIds) {
         validateMessage(text);
-        if(placeIds.size()>AssistantExplore.MAX_PLACES || !placeIds.stream().allMatch(PlaceIds::isValid)
-                || role!=AIMessage.Role.ASSISTANT && !placeIds.isEmpty())throw invalid("Place IDs are not valid for this message.");
-        var message=new AIMessage(conversation,conversation.allocateSequence(),role,text);
-        messages.saveAndFlush(message);conversations.saveAndFlush(conversation);
-        for(int i=0;i<placeIds.size();i++)messagePlaces.saveAndFlush(new AIMessagePlace(message,i,placeIds.get(i)));
-        return message(message,placeIds);
+        if (placeIds.size() > AssistantExplore.MAX_PLACES || (role != AIMessage.Role.ASSISTANT && !placeIds.isEmpty()))
+            throw invalid("Place IDs are not valid for this message.");
+        var message = new AIMessage(conversation, conversation.allocateSequence(), role, text);
+        messages.saveAndFlush(message);
+        conversations.saveAndFlush(conversation);
+        for (int i = 0; i < placeIds.size(); i++)
+            messagePlaces.saveAndFlush(new AIMessagePlace(message, i, placeIds.get(i)));
+        return message(message, placeIds);
     }
-    Map<Long,List<String>> placeIds(Collection<Long> messageIds){
-        var byMessage=new HashMap<Long,List<String>>();
-        if(messageIds.isEmpty())return byMessage;
-        for(var place:messagePlaces.findByMessage_IdInOrderByMessage_IdAscPositionAsc(messageIds))
-            byMessage.computeIfAbsent(place.getMessageId(),id->new ArrayList<>()).add(place.getPlaceId());
+
+    Map<Long, List<String>> placeIds(Collection<Long> messageIds) {
+        var byMessage = new HashMap<Long, List<String>>();
+        if (messageIds.isEmpty())
+            return byMessage;
+        for (var place : messagePlaces.findByMessage_IdInOrderByMessage_IdAscPositionAsc(messageIds))
+            byMessage.computeIfAbsent(place.getMessageId(), id -> new ArrayList<>()).add(place.getPlaceId());
         return byMessage;
     }
     static void validateMessage(String text){
@@ -189,9 +189,9 @@ public class AIConversationService {
             if(search!=null){
                 var criteria=search.criteria();
                 if(criteria==null || criteria.page()<0 || criteria.pageSize()<1 || criteria.pageSize()>100
-                        || search.scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.ALL_ACCESSIBLE_TRIPS
+                        || search.scope()==BookingScope.ALL_ACCESSIBLE_TRIPS
                                 && search.tripId()!=null
-                        || search.scope()==com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope.TRIP
+                        || search.scope()==BookingScope.TRIP
                                 && (search.tripId()==null || search.tripId()<=0))throw invalid("Invalid working search.");
                 if(search.daySearch()!=null)try{search.daySearch().requireResolved();
                 }catch(RuntimeException invalid){throw invalid("Invalid working search day.");}
@@ -254,8 +254,8 @@ public class AIConversationService {
         var refs=new LinkedHashSet<>(context.discussed());if(context.focus()!=null)refs.add(context.focus());
         if(context.workingSet()!=null)refs.addAll(context.workingSet().group());return refs;
     }
-    private static Message message(AIMessage m,List<String> placeIds){
-        return new Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt(),List.copyOf(placeIds));
+    private static Message message(AIMessage m, List<String> placeIds) {
+        return new Message(m.getId(), m.getSequence(), m.getRole(), m.getContent(), m.getCreatedAt(), List.copyOf(placeIds));
     }
     private static void pageSize(int size){if(size<1 || size>100)throw invalid("Page size must be between 1 and 100.");}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,

@@ -24,10 +24,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Service;
 
-/**
- * Runs the assistant's Explore search for the signed-in traveller in the conversation's own trip. A failed search is reported as a code
- * and is not retried.
- */
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AssistantExploreSearch {
@@ -61,7 +57,8 @@ public class AssistantExploreSearch {
         if (usable.isEmpty())
             return new Failure(Error.NO_FREE_TIME, "There is no free-time window to search. Ask the traveller to check their itinerary.");
         if (call.windowId() == null && usable.size() > 1)
-            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, usable.stream().map(AssistantExplore::window).toList(), null, null, null);
+            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, usable.stream().map(AssistantExplore::window).toList(), List.of(),
+                    List.of(), List.of());
         var chosen = choose(usable, call.windowId());
         if (chosen == null)
             return new Failure(Error.INVALID_ARGUMENT, "That free-time window is not available. Ask for the windows again.");
