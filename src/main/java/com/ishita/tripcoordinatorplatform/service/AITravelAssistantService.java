@@ -125,6 +125,7 @@ public class AITravelAssistantService {
         final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
         // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
         final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
+        String offeredWindowId;
         String offeredTimeZone;
         boolean exploreSearched;
         final Instant deadline = Instant.now().plusSeconds(240);
@@ -707,6 +708,7 @@ public class AITravelAssistantService {
                 identifiedTrips.add(i.tripId());
                 successfulReads.put(call, serialized);
             } else if (result instanceof ExploreOutcome outcome) {
+                offeredWindowId = outcome.windowId();
                 offeredTimeZone = outcome.timeZone();
                 var shown = new HashSet<String>();
                 outcome.places().forEach(place -> shown.add(place.placeId()));
@@ -867,7 +869,7 @@ public class AITravelAssistantService {
                     var result = turns.finish(tripId, id, actor, claim.turn().requestId(), answer, context,
                             shownPlaces.stream().map(card -> card.place().placeId()).toList());
                     saved = true;
-                    return result.withPlaces(shownPlaces, offeredTimeZone);
+                    return result.withPlaces(shownPlaces, offeredWindowId, offeredTimeZone);
                 } finally {
                     log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", claim.turn().requestId(),
                             elapsed(persistenceStarted), saved ? "saved" : "failed");

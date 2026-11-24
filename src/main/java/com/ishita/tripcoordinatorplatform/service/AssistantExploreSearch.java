@@ -8,11 +8,13 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Explor
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failure;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreRequest;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
 import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferencesService;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -27,6 +29,8 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AssistantExploreSearch {
+    // The plan preview needs a start that is still in the future when it runs.
+    private static final Duration PLAN_START_DELAY = Duration.ofMinutes(5);
     private final TripAccessService access;
     private final FreeTimeOpportunities opportunities;
     private final TravellerPreferencesService preferences;
@@ -57,23 +61,42 @@ public class AssistantExploreSearch {
         if (usable.isEmpty())
             return new Failure(Error.NO_FREE_TIME, "There is no free-time window to search. Ask the traveller to check their itinerary.");
         if (call.windowId() == null && usable.size() > 1)
-            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, usable.stream().map(AssistantExplore::window).toList(), List.of(),
-                    List.of(), List.of());
+            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, null,
+                    usable.stream().map(AssistantExplore::window).toList(), List.of(), List.of(), List.of());
         var chosen = choose(usable, call.windowId());
         if (chosen == null)
             return new Failure(Error.INVALID_ARGUMENT, "That free-time window is not available. Ask for the windows again.");
-        var request = AssistantExplore.request(actorId, chosen, schedule.revision(), preferences.effective(tripId, actorId), now);
+        var request = AssistantExplore.request(actorId, chosen, schedule.revision(), preferences.effective(tripId, actorId), now, null);
         if (request.isEmpty())
             return new Failure(Error.NO_START_POINT, "This window has no start point. Ask the traveller to set one in Explore.");
         if (!allowSearch(conversationId, now))
             return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
         try {
-            return AssistantExplore.result(explore.explore(tripId, request.get(), actorId, true), chosen.timeZone());
+            return AssistantExplore.result(explore.explore(tripId, request.get(), actorId, true), chosen.id(),
+                    chosen.timeZone());
         } catch (IllegalArgumentException | DateTimeException invalid) {
             return new Failure(Error.INVALID_ARGUMENT, "This search was not accepted.");
         } catch (ProviderUnavailableException unavailable) {
             return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
         }
+    }
+
+    public ExploreRequest planContext(Long tripId, Long actorId, String windowId) {
+        access.requireMembership(tripId, actorId);
+        Instant now = Instant.now();
+        var schedule = opportunities.read(tripId, actorId, Map.of(), now);
+        var usable = schedule.opportunities().stream().filter(window -> usable(window, now)).toList();
+        var chosen = windowId == null ? null : choose(usable, windowId);
+        if (chosen == null)
+            throw new IllegalArgumentException("That free-time window is not available.");
+        Instant requestedAt = now.plus(PLAN_START_DELAY);
+        if (requestedAt.isBefore(chosen.earliestStart()))
+            requestedAt = chosen.earliestStart();
+        if (!requestedAt.isBefore(chosen.latestEnd()))
+            throw new IllegalArgumentException("This window ends too soon to plan.");
+        var start = new ExploreRequest.StartContext(null, null, null, requestedAt, null);
+        return AssistantExplore.request(actorId, chosen, schedule.revision(), preferences.effective(tripId, actorId), now, start)
+                .orElseThrow(() -> new IllegalArgumentException("This window has no start point."));
     }
 
     // A window that Explore would refuse to search is not offered.

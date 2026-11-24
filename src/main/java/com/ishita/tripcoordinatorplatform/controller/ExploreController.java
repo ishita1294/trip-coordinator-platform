@@ -7,6 +7,7 @@ import com.ishita.tripcoordinatorplatform.intelligence.commitment.CommitmentReso
 import com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates;
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceDestination;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
+import com.ishita.tripcoordinatorplatform.service.AssistantExploreSearch;
 import com.ishita.tripcoordinatorplatform.service.CodedStatusException;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -49,17 +50,24 @@ public class ExploreController {
     private final ExploreLookups lookups;
     private final FreeTimeOpportunities opportunities;
     private final ExploreScenarios scenarios;
+    private final AssistantExploreSearch assistantSearch;
     public ExploreController(ExploreService explore, ExploreLookups lookups, FreeTimeOpportunities opportunities,
-            ExploreScenarios scenarios, CurrentUser currentUser, TripAccessService access) {
+            ExploreScenarios scenarios, AssistantExploreSearch assistantSearch, CurrentUser currentUser, TripAccessService access) {
         this.currentUser = currentUser;
         this.access = access;
         this.explore = explore;
         this.lookups = lookups;
         this.opportunities = opportunities;
         this.scenarios = scenarios;
+        this.assistantSearch = assistantSearch;
     }
     @Autowired private ExploreRestPlanning restPlanning;
     @Autowired private ExplorePlanService plans;
+    @PostMapping("/assistant-plan-context")
+    public ResponseEntity<ExploreRequest> assistantPlanContext(@PathVariable Long tripId, @RequestParam String windowId) {
+        Long actor = currentUser.require().getId();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(assistantSearch.planContext(tripId, actor, windowId));
+    }
     // Preview performs checks only. The separate Add endpoint requires explicit approval and rechecks them.
     @PostMapping("/plan/preview")
     public ResponseEntity<ExplorePlanService.Preview> planPreview(@PathVariable Long tripId,

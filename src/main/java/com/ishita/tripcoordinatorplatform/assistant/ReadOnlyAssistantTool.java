@@ -56,8 +56,8 @@ public final class ReadOnlyAssistantTool {
     // Google content, so it is only shown for the live reply: not saved and not sent to the model.
     public record ExploreCard(ExplorePlace place, String name, String address, String mapsUri, List<ExploreAttribution> attributions) {}
 
-    public record ExploreOutcome(ExploreStatus status, String timeZone, List<ExploreWindow> windows, List<ExplorePlace> places,
-            List<String> warnings, @JsonIgnore List<ExploreCard> cards) implements Result {
+    public record ExploreOutcome(ExploreStatus status, String windowId, String timeZone, List<ExploreWindow> windows,
+            List<ExplorePlace> places, List<String> warnings, @JsonIgnore List<ExploreCard> cards) implements Result {
         public ExploreOutcome {
             windows = List.copyOf(windows);
             places = List.copyOf(places);

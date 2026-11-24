@@ -34,14 +34,14 @@ public final class AssistantExplore {
     private AssistantExplore() {}
 
     public static Optional<ExploreRequest> request(Long actorId, FreeTimeOpportunities.Opportunity window, String scheduleRevision,
-            TravellerPreferences preferences, Instant now) {
+            TravellerPreferences preferences, Instant now, ExploreRequest.StartContext startContext) {
         Coordinates start = startPoint(window);
         if (start == null)
             return Optional.empty();
         var location = new LocationObservation(start, LocationObservation.Source.SELECTED, now, null);
         var selection = new FreeTimeOpportunities.Selection(window.id(), scheduleRevision, null, null);
         return Optional.of(new ExploreRequest(actorId, location, travelMode(preferences), null, null, null, null, null, null, null,
-                selection, null, ExploreRequest.Workflow.AUTO, null, null, null, null, null));
+                selection, null, ExploreRequest.Workflow.AUTO, null, startContext, null, null, null));
     }
 
     private static Coordinates startPoint(FreeTimeOpportunities.Opportunity window) {
@@ -68,7 +68,7 @@ public final class AssistantExplore {
                 window.localLatestEnd(), window.calendarMinutes());
     }
 
-    public static ExploreOutcome result(ExploreResponse response, String timeZone) {
+    public static ExploreOutcome result(ExploreResponse response, String windowId, String timeZone) {
         var visits = new ArrayList<>(response.feasible());
         visits.addAll(response.conditional());
         var places = new ArrayList<ExplorePlace>();
@@ -97,7 +97,7 @@ public final class AssistantExplore {
         var status = ExploreStatus.FOUND;
         if (places.isEmpty())
             status = ExploreStatus.NOTHING_FITS;
-        return new ExploreOutcome(status, timeZone, List.of(), places, warnings(response, cards), cards);
+        return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards);
     }
 
     // Explore's own sentences can contain Google place names, so only the traveller's interests and the kind of place are used.
