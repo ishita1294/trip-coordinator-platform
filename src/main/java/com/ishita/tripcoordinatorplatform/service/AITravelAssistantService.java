@@ -125,6 +125,7 @@ public class AITravelAssistantService {
         final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
         // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
         final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
+        final Map<String, Pattern> offeredNames = new LinkedHashMap<>();
         String offeredWindowId;
         String offeredTimeZone;
         boolean exploreSearched;
@@ -243,14 +244,13 @@ public class AITravelAssistantService {
                         try {
                             call = arguments(function);
                             report(AssistantProgress.Stage.CHECKING);
-                            if (call instanceof ExploreSearch && exploreSearched) {
+                            if (call instanceof ExploreSearch && exploreSearched)
                                 result = new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED,
                                         "Only one place search is allowed per turn.");
-                            } else {
+                            else
                                 result = executeTool(call, false);
-                                if (call instanceof ExploreSearch && searchRan(result))
-                                    exploreSearched = true;
-                            }
+                            if (call instanceof ExploreSearch && searchRan(result))
+                                exploreSearched = true;
                         } catch (BookingDaySearch.TimeZoneRequired missing) {
                             result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,
                                     "A valid IANA timezone is required for this day search. Ask the user which timezone to use; do not "
@@ -713,8 +713,11 @@ public class AITravelAssistantService {
                 var shown = new HashSet<String>();
                 outcome.places().forEach(place -> shown.add(place.placeId()));
                 for (var card : outcome.cards())
-                    if (shown.contains(card.place().placeId()))
+                    if (shown.contains(card.place().placeId())) {
                         offeredPlaces.put(card.place().placeId(), card);
+                        if (!card.name().isBlank())
+                            offeredNames.put(card.place().placeId(), wholeWord(card.name().strip()));
+                    }
             }
         }
 
@@ -892,11 +895,7 @@ public class AITravelAssistantService {
                     throw new TurnFailure("INVALID_PLACE_REFERENCE");
                 cards.add(card);
             }
-            for (var card : offeredPlaces.values()) {
-                if (card.name().isBlank())
-                    continue;
-                var name = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(card.name().strip()) + "(?![\\p{L}\\p{N}])",
-                        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            for (var name : offeredNames.values()) {
                 if (name.matcher(answer).find())
                     throw new TurnFailure("PLACE_NAME_IN_ANSWER");
             }
@@ -987,7 +986,14 @@ public class AITravelAssistantService {
         return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder().role(EasyInputMessage.Role.of(role)).content(value).build());
     }
 
-    private static long elapsed(long started) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started); }
+    private static Pattern wholeWord(String name) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name) + "(?![\\p{L}\\p{N}])",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+
+    private static long elapsed(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+    }
 
     private static final class TurnFailure extends RuntimeException {
         final String code;

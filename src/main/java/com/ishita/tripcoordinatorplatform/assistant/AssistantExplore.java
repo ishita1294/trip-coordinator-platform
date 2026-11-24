@@ -100,7 +100,7 @@ public final class AssistantExplore {
         return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards);
     }
 
-    // Explore's own sentences can contain Google place names, so only the traveller's interests and the kind of place are used.
+    // Explore's sentences may name places, so the fit text uses only the matched interests and the kind of place.
     private static String whyItFits(PlaceCandidate place, RecommendationNotes notes) {
         var fit = notes.placeFits().get(place.id());
         var parts = new ArrayList<String>();

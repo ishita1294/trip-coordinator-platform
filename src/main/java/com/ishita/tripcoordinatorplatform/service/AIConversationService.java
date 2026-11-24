@@ -15,7 +15,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import java.time.*;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import java.util.regex.Pattern;
 import static com.ishita.tripcoordinatorplatform.response.AIConversationResponse.*;
@@ -40,7 +39,6 @@ public class AIConversationService {
     private final UserRepository users;
     private final ReservationRepository reservations;
     private final TripAccessService access;
-    @Autowired
     public AIConversationService(AIConversationRepository conversations, AIMessageRepository messages,
             AIMessagePlaceRepository messagePlaces, TripRepository trips, UserRepository users, ReservationRepository reservations,
             TripAccessService access, AIConversationTurnRepository turns,

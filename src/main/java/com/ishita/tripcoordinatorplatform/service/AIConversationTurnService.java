@@ -10,7 +10,6 @@ import java.security.*;
 import java.time.Clock;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,7 +28,6 @@ public class AIConversationTurnService {
     private final AIConversationTurnRepository turns;
     private final AIMessageRepository messages;
     private final Clock clock;
-    @Autowired
     public AIConversationTurnService(AIConversationService conversations, AIConversationTurnRepository turns,
             AIMessageRepository messages, ObjectProvider<Clock> clocks) {
         this.conversations = conversations;

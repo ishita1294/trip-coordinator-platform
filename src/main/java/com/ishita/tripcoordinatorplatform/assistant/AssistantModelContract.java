@@ -39,7 +39,7 @@ public final class AssistantModelContract {
             are listed, ask which one the traveller wants and then pass its id. Search once per turn. When a code reports no free
             time, no start point or a limit, say so plainly; for a missing start point, ask the traveller to set one in Explore.
             Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
-            (empty when there are none). Leave out place names, addresses and links: the app fills them in.
+            (empty when there are none). Leave out place names, addresses and links.
             You cannot change, cancel or confirm bookings or perform other actions. Never suggest that you did.
             Interpret the user's meaning and references using the conversation and context. Initial booking focus
             is only a starting hint: support switching bookings, comparing bookings and clarifying ambiguity.
@@ -202,8 +202,6 @@ public final class AssistantModelContract {
 
     /**
      * The lookups the assistant may ask the server to run (find trips, find bookings, read one booking, explore places).
-     * Why: the model must write every field of a lookup, so rarely used filters live in two optional groups to keep
-     * each request short and quick to produce.
      */
     public static List<FunctionTool> tools(){
         var criteria=new LinkedHashMap<String,Object>();

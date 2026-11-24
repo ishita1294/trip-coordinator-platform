@@ -41,27 +41,24 @@ export default function PlacePlan({ tripId, windowId, timeZone, place }) {
   async function start() {
     setBusy('loading');
     setMessage('');
-    let found;
     try {
-      found = await api.readDestinations(tripId);
+      const found = await api.readDestinations(tripId);
+      if (found.length === 0) {
+        setMessage('Add a destination to this trip first.');
+        return;
+      }
+      setDestinations(found);
+      if (found.length > 1) {
+        setChoosing(true);
+        return;
+      }
+      setDestinationId(String(found[0].id));
+      await check(found[0].id, place.visitStartsAt);
     } catch (error) {
       setMessage(error.message);
+    } finally {
       setBusy('');
-      return;
     }
-    if (found.length === 0) {
-      setMessage('Add a destination to this trip first.');
-      setBusy('');
-      return;
-    }
-    setDestinations(found);
-    if (found.length > 1) {
-      setChoosing(true);
-      setBusy('');
-      return;
-    }
-    setDestinationId(String(found[0].id));
-    await check(found[0].id, place.visitStartsAt);
   }
 
   async function add() {
@@ -73,6 +70,7 @@ export default function PlacePlan({ tripId, windowId, timeZone, place }) {
         throw new Error('The save response was incomplete.');
       setPreview(null);
       setAdded(true);
+      // Best effort: a failed feedback note must not undo the add.
       sendFeedback(tripId, { placeId: place.placeId, action: 'added' }).catch(() => {});
     } catch (error) {
       if (error.code === 'PREVIEW_STALE') {
@@ -80,8 +78,9 @@ export default function PlacePlan({ tripId, windowId, timeZone, place }) {
         return;
       }
       setMessage(error.message);
+    } finally {
+      setBusy('');
     }
-    setBusy('');
   }
 
   if (added) return <p role="status">Added to your plan</p>;
