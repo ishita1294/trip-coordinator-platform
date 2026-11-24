@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 
 import java.time.*;
 import java.util.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Component
 public class GoogleRoutingProvider implements RoutingProvider {
@@ -95,7 +97,7 @@ public class GoogleRoutingProvider implements RoutingProvider {
     }
     private long seconds(String value) {
         if (!value.matches("[0-9]+(\\.[0-9]+)?s")) throw new ProviderUnavailableException("Google returned an incomplete route duration");
-        return new java.math.BigDecimal(value.substring(0, value.length() - 1))
-                .setScale(0, java.math.RoundingMode.CEILING).longValueExact();
+        return new BigDecimal(value.substring(0, value.length() - 1))
+                .setScale(0, RoundingMode.CEILING).longValueExact();
     }
 }

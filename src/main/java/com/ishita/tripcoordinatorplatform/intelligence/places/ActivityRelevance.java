@@ -1,52 +1,64 @@
 package com.ishita.tripcoordinatorplatform.intelligence.places;
 
 import java.util.*;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePreference;
 
-/** Evidence for a visitor activity, independent of reputation, routing and schedule fit. */
 public final class ActivityRelevance {
     private ActivityRelevance() {}
     private static final Set<String> ROAD = Set.of("intersection", "route", "street_address", "road", "roundabout", "traffic_circle");
-    private static final Set<String> VISITOR = Set.of("museum", "art_gallery", "history_museum", "art_museum", "castle",
-            "historical_place", "cultural_center", "observation_deck", "monument", "sculpture", "park", "garden", "botanical_garden",
-            "shopping_mall", "market", "cafe", "coffee_shop", "restaurant", "movie_theater", "performing_arts_theater");
-    private static final Set<String> WORSHIP = Set.of("hindu_temple", "buddhist_temple", "church", "mosque", "synagogue");
-
+    private static final Set<String> ALWAYS_ROAD = Set.of("intersection", "street_address", "road", "roundabout", "traffic_circle");
+    private static final Set<String> WORSHIP = PlaceTypeGroups.WORSHIP;
     public static boolean entertainmentVenue(PlaceCandidate place) {
-        return Set.of("movie_theater", "performing_arts_theater", "bowling_alley", "amusement_center", "amusement_park",
-                "video_arcade", "concert_hall", "comedy_club", "aquarium", "zoo").contains(Objects.toString(place.primaryType(), ""));
-    }
-    public static String rejection(PlaceCandidate place) {
         String primary = Objects.toString(place.primaryType(), "");
-        // Explicit road evidence wins even when Google also supplies activity classifications.
-        if (ROAD.contains(primary) || place.types().stream().anyMatch(ROAD::contains))
-            return "ROAD_INFRASTRUCTURE_NOT_VISITOR_ACTIVITY";
-        boolean roadName = place.name().toLowerCase(Locale.ROOT).matches(".*\\b(junction|intersection|roundabout|traffic circle|chauraha|chouraha|choraha|square|chowk|chauk)\\b.*");
-        // Secondary types are not independent evidence: mixed landmark/park tags caused the bypass.
-        boolean specificPrimary = VISITOR.contains(primary)
-                && !Set.of("monument", "sculpture").contains(primary);
-        // Existing provider-neutral source-backed experience facts can establish visitor value.
-        // Google currently supplies no verified experience duration; never infer one from ratings/types.
-        boolean verifiedExperience = place.verifiedDuration() != null
+        return Set.of("movie_theater", "performing_arts_theater", "bowling_alley", "amusement_center", "amusement_park",
+                "video_arcade", "concert_hall", "comedy_club", "aquarium", "zoo").contains(primary)
+                || PlaceTypeGroups.PURPOSE_ENTERTAINMENT.contains(primary)
+                || (PlaceTypeGroups.PURPOSE_ACTIVITY.contains(primary) && !"spa".equals(primary));
+    }
+    private static boolean isRoad(PlaceCandidate place, String primary) {
+        boolean roadEvidence = ROAD.contains(primary) || place.types().stream().anyMatch(ROAD::contains);
+        if (!roadEvidence) return false;
+        boolean hardRoad = ALWAYS_ROAD.contains(primary) || place.types().stream().anyMatch(ALWAYS_ROAD::contains);
+        // The exception is only for an attraction or landmark that also carries a route type, never for a place whose main type is a road.
+        boolean walkableStreet = AreaTypes.isRouteOrStreet(place) && place.searchedForSights() && !ROAD.contains(primary);
+        return hardRoad || !walkableStreet;
+    }
+
+    /** Only Google place types decide this; the name is never read. */
+    public static String notVisitableReason(PlaceCandidate place) {
+        String primary = Objects.toString(place.primaryType(), "");
+        // A street also listed as an attraction is a stroll, not traffic infrastructure, when a sight or area search found it.
+        if (isRoad(place, primary)) return "ROAD_INFRASTRUCTURE_NOT_VISITOR_ACTIVITY";
+        return null;
+    }
+
+    private static boolean hasVerifiedExperience(PlaceCandidate place) {
+        return place.verifiedDuration() != null
                 && !place.verifiedDuration().isNegative() && !place.verifiedDuration().isZero()
                 && place.durationSource() != null && !place.durationSource().isBlank();
-        if (roadName && !specificPrimary && !verifiedExperience)
-            return "LANDMARK_VISITOR_VALUE_UNVERIFIED";
+    }
+
+    public static String rejection(PlaceCandidate place) {
+        String notVisitable = notVisitableReason(place);
+        if (notVisitable != null) return notVisitable;
+        String primary = Objects.toString(place.primaryType(), "");
         if (Set.of("plaza", "fountain", "historical_landmark", "cultural_landmark").contains(primary)
-                && !verifiedExperience)
+                && !hasVerifiedExperience(place) && !place.searchedForSights())
             return "GENERIC_LANDMARK_VISITOR_VALUE_UNVERIFIED";
         if (place.interests().isEmpty()) return "ACTIVITY_RELEVANCE_UNVERIFIED";
         return null;
     }
     public static String family(PlaceCandidate place) {
         if (WORSHIP.contains(Objects.toString(place.primaryType(),""))) return "SPIRITUAL_HERITAGE";
-        return place.interests().stream().filter(p -> p != com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePreference.RELAXATION)
+        return place.interests().stream().filter(p -> p != ExplorePreference.RELAXATION)
                 .sorted().findFirst().map(Enum::name).orElse("UNVERIFIED");
     }
     public static String evidence(PlaceCandidate place) {
         if (rejection(place) != null) return "Visitor activity evidence is insufficient.";
         return switch (Objects.toString(place.primaryType(), "")) {
             case "movie_theater" -> "A cinema option if you feel like watching a film.";
-            case "performing_arts_theater", "concert_hall", "comedy_club" -> "A venue for live entertainment; check what is on before going.";
+            case "performing_arts_theater", "concert_hall", "comedy_club" ->
+                    "A venue for live entertainment; check what is on before going.";
             case "bowling_alley" -> "An option for a bowling outing.";
             case "video_arcade", "amusement_center", "amusement_park" -> "An option for games or amusement activities.";
             case "shopping_mall" -> "A shopping centre for browsing several shops in one stop.";

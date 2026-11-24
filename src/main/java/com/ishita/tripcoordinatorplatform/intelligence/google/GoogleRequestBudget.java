@@ -21,18 +21,15 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.concurrent.Future;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/**
- * Keeps the number of Google calls small. Each Explore request gets its own allowance (47 calls by default), and
- * all requests together share an hourly allowance (120 calls by default) so a runaway loop cannot flood Google.
- * Once an allowance is used up, further calls are refused and Explore reports its results as incomplete.
- * <p>
- * Within one request the same Google question is asked only once, and the answer is shared with every part of
- * that request that needs it. Nothing Google returns is kept after the request ends.
- */
+// TODO: the hourly allowance is in memory per server, not shared across ECS tasks.
+/** Nothing Google returns is kept after the request ends. */
 @Component
 public class GoogleRequestBudget {
-    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GoogleRequestBudget.class);
+    private static final Logger log = LoggerFactory.getLogger(GoogleRequestBudget.class);
     private static final int WINDOW_SECONDS = 3600;
 
     private final int requestLimit;
@@ -45,7 +42,6 @@ public class GoogleRequestBudget {
     @Value("${app.explore.parallel-evaluations:3}")
     private int parallelism = 3;
 
-    /** Everything we track for one request: its call count, shared answers and timings. */
     private static final class Scope {
         final String kind;
         final Long actor;
@@ -64,7 +60,6 @@ public class GoogleRequestBudget {
         }
     }
 
-    /** What the screen and the log report about one request: how many calls were made and what is left. */
     public record Usage(
             int requestCalls,
             int requestLimit,
@@ -84,7 +79,6 @@ public class GoogleRequestBudget {
         this(requestLimit, hourlyLimit, Clock.systemUTC());
     }
 
-    /** Lets tests supply their own clock so the hourly window can be moved forward without waiting. */
     GoogleRequestBudget(int requestLimit, int hourlyLimit, Clock clock) {
         if (requestLimit < 1 || hourlyLimit < 1) {
             throw new IllegalArgumentException("Google call limits must be positive");
@@ -95,15 +89,10 @@ public class GoogleRequestBudget {
         this.windowStarted = clock.instant();
     }
 
-    public void begin() {
-        begin("explore");
-    }
-
     public void begin(String kind) {
         begin(kind, null);
     }
 
-    /** Starts a new request allowance on this thread. Call {@link #end()} when the request is finished. */
     public void begin(String kind, Long actor) {
         scopes.set(new Scope(kind, actor));
     }
@@ -122,7 +111,6 @@ public class GoogleRequestBudget {
         return requested.isBefore(earliest) ? earliest : requested;
     }
 
-    /** Ends the request on this thread: logs how many calls it used and drops the shared answers. */
     public void end() {
         var scope = scopes.get();
         if (scope != null) {
@@ -137,7 +125,6 @@ public class GoogleRequestBudget {
         scopes.remove();
     }
 
-    /** Starts a fresh hourly count once an hour has passed. */
     private void resetWindow() {
         if (!clock.instant().isBefore(windowStarted.plusSeconds(WINDOW_SECONDS))) {
             windowStarted = clock.instant();
@@ -145,7 +132,6 @@ public class GoogleRequestBudget {
         }
     }
 
-    /** How many more Google calls this request may make, taking the smaller of the request and hourly allowances. */
     public synchronized int remaining() {
         resetWindow();
         var scope = scopes.get();
@@ -153,18 +139,16 @@ public class GoogleRequestBudget {
         return Math.min(requestLimit - usedByRequest, hourlyLimit - hourlyCalls);
     }
 
-    synchronized void consume() {
-        consume("unspecified");
-    }
-
-    /** Counts one Google call, or refuses it when the hourly or per-request allowance is already used up. */
-    private synchronized void consume(String operation) {
+    synchronized void consume(String operation) {
         resetWindow();
         var scope = scopes.get();
         if (hourlyCalls >= hourlyLimit) {
-            throw new ProviderUnavailableException("Google application hourly call budget reached (" + hourlyLimit
-                    + " attempts across all users/searches/comparisons). Results are incomplete; resets at "
-                    + windowStarted.plusSeconds(WINDOW_SECONDS) + ".");
+            var resetsAt = windowStarted.plusSeconds(WINDOW_SECONDS);
+            String detail = "Google application hourly call budget reached (" + hourlyLimit
+                    + " attempts across all users/searches/comparisons). Results are incomplete; resets at " + resetsAt + ".";
+            log.warn(detail);
+            // The code and reset time let the screen tell the traveller in their own time.
+            throw new ProviderUnavailableException(detail, "GOOGLE_HOURLY_LIMIT", resetsAt);
         }
         if (scope != null && scope.calls >= requestLimit) {
             throw new ProviderUnavailableException("Google per-request call budget reached (" + requestLimit
@@ -177,7 +161,6 @@ public class GoogleRequestBudget {
         }
     }
 
-    /** A snapshot of the calls used so far by the request on this thread, and of the shared hourly count. */
     public synchronized Usage usage() {
         resetWindow();
         var scope = scopes.get();
@@ -193,7 +176,6 @@ public class GoogleRequestBudget {
                 scope == null ? null : scope.requestId);
     }
 
-    /** Runs the work and adds the time it took under the given stage name, for the request's timing report. */
     public <T> T timed(String stage, Supplier<T> work) {
         long start = System.nanoTime();
         try {
@@ -208,10 +190,6 @@ public class GoogleRequestBudget {
         }
     }
 
-    /**
-     * Makes one Google call that counts against the allowances. If the same question (same identity) was already
-     * asked during this request, the earlier answer is reused and no new call is counted.
-     */
     @SuppressWarnings("unchecked")
     <T> T call(String operation, Object identity, Supplier<T> work) {
         var scope = scopes.get();
@@ -242,7 +220,6 @@ public class GoogleRequestBudget {
         }
     }
 
-    /** The explanation shown when Explore stops early because an allowance ran out. */
     public String stoppedMessage() {
         var usage = usage();
         if (usage.hourlyCalls() >= usage.hourlyLimit()) {
@@ -271,7 +248,6 @@ public class GoogleRequestBudget {
         return Math.max(1, Math.min(3, parallelism));
     }
 
-    /** Runs independent candidate checks side by side while all of them share this request's one allowance. */
     public <T, R> List<R> parallel(List<T> values, Function<T, R> work) {
         if (values.size() <= 1) {
             return values.stream().map(work).toList();
@@ -294,7 +270,7 @@ public class GoogleRequestBudget {
         }
     }
 
-    private <R> R finished(java.util.concurrent.Future<R> task) {
+    private <R> R finished(Future<R> task) {
         try {
             return task.get();
         } catch (InterruptedException failure) {
