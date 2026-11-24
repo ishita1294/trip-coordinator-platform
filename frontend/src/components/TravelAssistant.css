@@ -17,6 +17,14 @@
 .assistant-message-text li { margin: .25em 0; }
 .assistant-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .assistant-sources span { border: 1px solid #d9e0eb; border-radius: 12px; padding: 3px 9px; font-size: .78rem; color: #435a77; }
+.assistant-places { margin-top: 12px; padding: 10px 12px; border: 1px solid #cfd9e8; border-left: 4px solid #4a78b8; border-radius: 10px;
+  background: #f5f8fd; }
+.assistant-places-label { margin: 0 0 8px; font-size: .76rem; font-weight: 700; color: #4a5f7d; }
+.assistant-places ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.assistant-place { display: grid; gap: 2px; padding: 8px 10px; background: #fff; border: 1px solid #dde5f0; border-radius: 8px;
+  font-size: .9rem; }
+.assistant-place span { color: #435a77; }
+.assistant-places-sources { margin: 8px 0 0; font-size: .78rem; color: #5b677a; }
 .assistant-composer { border-top: 1px solid #e8edf4; padding: 16px 24px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 12px; align-items: end; }
 .assistant-composer label { grid-column: 1 / -1; font-weight: 600; font-size: .88rem; }

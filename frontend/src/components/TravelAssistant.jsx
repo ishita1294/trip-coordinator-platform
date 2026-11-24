@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
+import { formatTime } from '../utils/dateFormat.js';
 import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
 import './TravelAssistant.css';
 
@@ -28,26 +29,39 @@ function mergeMessages(previous, incoming) {
   return [...messages.values()].sort((a, b) => a.sequence - b.sequence);
 }
 
-function inlineMessageText(text) {
+const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
+
+function placeLabels(content, places) {
+  const names = new Map(places.map(card => [card.place.placeId, card.name]));
+  const labels = new Map();
+  let unnamed = 0;
+  for (const [, placeId] of content.matchAll(PLACE_TOKEN)) {
+    if (!labels.has(placeId)) labels.set(placeId, names.get(placeId) || `Suggested place ${++unnamed}`);
+  }
+  return labels;
+}
+
+function inlineMessageText(text, labels) {
+  const named = value => value.replace(PLACE_TOKEN, (token, placeId) => labels.get(placeId) ?? token);
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g).map((part, index) => {
-    if (index % 2 === 0) return part;
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={index}>{part.slice(1, -1)}</code>;
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) return <em key={index}>{part.slice(1, -1)}</em>;
+    if (index % 2 === 0) return named(part);
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={index}>{named(part.slice(1, -1))}</code>;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={index}>{named(part.slice(2, -2))}</strong>;
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) return <em key={index}>{named(part.slice(1, -1))}</em>;
     return part;
   });
 }
 
-function formattedMessageBlocks(content) {
+function formattedMessageBlocks(content, labels) {
   const blocks = [];
   let lines = [], kind = null, start = 1;
   function flush() {
     if (!lines.length) return;
     const key = blocks.length;
     if (kind === 'ul' || kind === 'ol') {
-      const items = lines.map((line, index) => <li key={index}>{inlineMessageText(line)}</li>);
+      const items = lines.map((line, index) => <li key={index}>{inlineMessageText(line, labels)}</li>);
       blocks.push(kind === 'ul' ? <ul key={key}>{items}</ul> : <ol key={key} start={start}>{items}</ol>);
-    } else blocks.push(<p key={key}>{inlineMessageText(lines.join('\n'))}</p>);
+    } else blocks.push(<p key={key}>{inlineMessageText(lines.join('\n'), labels)}</p>);
     lines = [];
   }
   for (const line of content.split('\n')) {
@@ -64,7 +78,41 @@ function formattedMessageBlocks(content) {
 
 // The backend appends a "Sources:" footer to answers. It is never shown as text: readable labels replace it, and
 // any part of it that is not a recognised source is dropped rather than leaking database IDs into the chat.
-function MessageText({ message }) {
+function zoneLabel(value, zone) {
+  if (!zone) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(value));
+    return parts.find(part => part.type === 'timeZoneName')?.value || '';
+  } catch {
+    return '';
+  }
+}
+
+function PlaceCards({ places, timeZone }) {
+  const cards = places.filter(card => card?.place?.placeId && typeof card.name === 'string');
+  if (!cards.length) return null;
+  const zoneText = zoneLabel(cards[0].place.visitStartsAt, timeZone);
+  const clock = value => formatTime(value, { zone: timeZone });
+  const credits = cards.flatMap(card => card.attributions || []);
+  const sources = [...new Map(credits.map(source => [`${source.name}|${source.uri}`, source])).values()];
+  return <section className="assistant-places" aria-label="Suggested places">
+    <p className="assistant-places-label">Google places{zoneText && ` · times in ${zoneText}`}</p>
+    <ul>{cards.map(({ place, name }) => <li key={place.placeId} className="assistant-place">
+      <strong>{name}</strong>
+      {place.travelMinutes != null && <span>{place.travelMinutes} min travel</span>}
+      {zoneText ? <span>Visit {clock(place.visitStartsAt)} – {clock(place.visitEndsAt)}</span>
+        : <span>Times unavailable: the time zone is unknown</span>}
+      {zoneText && <span>{place.opensAt && place.closesAt
+        ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
+        : 'Opening hours not listed'}</span>}
+    </li>)}</ul>
+    {sources.length > 0 && <p className="assistant-places-sources">{sources.map((source, index) => <span key={index}>
+      {index > 0 && ' · '}{/^https:\/\//i.test(source.uri || '')
+        ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>}
+  </section>;
+}
+
+function MessageText({ message, places = [], timeZone = null }) {
   let content = message.content;
   let sources = [];
   if (message.role === 'ASSISTANT') {
@@ -78,9 +126,11 @@ function MessageText({ message }) {
         : ref.includes('original document') ? 'Original document' : 'Saved booking'))];
     }
   }
+  const labels = message.role === 'ASSISTANT' ? placeLabels(content, places) : null;
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
-    ? formattedMessageBlocks(content) : <p>{content}</p>}</div>{sources.length > 0 &&
-    <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}</>;
+    ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
+    <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
+    {message.role === 'ASSISTANT' && places.length > 0 && <PlaceCards places={places} timeZone={timeZone} />}</>;
 }
 
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null }) {
@@ -171,6 +221,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   const [busy, setBusy] = useState(false);
   const [optimisticText, setOptimisticText] = useState('');
   const [failedText, setFailedText] = useState('');
+  const [placeCards, setPlaceCards] = useState({});
   const requests = useRef(new Set());
   const timer = useRef(null);
   const inFlight = useRef(false);
@@ -189,6 +240,11 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     const incoming = mergeMessages([], [result.userMessage, result.assistantMessage].filter(Boolean));
     setMessages(previous => mergeMessages(previous, incoming));
     if (result.userMessage) setOptimisticText('');
+    if (result.status === 'COMPLETED' && result.assistantMessage && result.places?.length > 0) {
+      setPlaceCards(previous => ({
+        ...previous, [result.assistantMessage.sequence]: { cards: result.places, timeZone: result.placesTimeZone },
+      }));
+    }
     if (result.status === 'RUNNING') {
       rememberPending({
         ...pendingRef.current, userPersisted: !!result.userMessage || pendingRef.current?.userPersisted, status: 'running',
@@ -311,7 +367,9 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     }} role="log" aria-label="Conversation messages" aria-live="polite" aria-relevant="additions text">
       {messages.map(message => <article key={message.sequence}
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
-        <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span><MessageText message={message} /></article>)}
+        <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
+        <MessageText message={message} places={placeCards[message.sequence]?.cards}
+          timeZone={placeCards[message.sequence]?.timeZone} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}
       {loading && <p role="status">Loading messages…</p>}

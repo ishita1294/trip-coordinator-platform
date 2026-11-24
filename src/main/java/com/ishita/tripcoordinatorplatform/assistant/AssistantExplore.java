@@ -68,7 +68,7 @@ public final class AssistantExplore {
                 window.localLatestEnd(), window.calendarMinutes());
     }
 
-    public static ExploreOutcome result(ExploreResponse response) {
+    public static ExploreOutcome result(ExploreResponse response, String timeZone) {
         var visits = new ArrayList<>(response.feasible());
         visits.addAll(response.conditional());
         var places = new ArrayList<ExplorePlace>();
@@ -97,7 +97,7 @@ public final class AssistantExplore {
         var status = ExploreStatus.FOUND;
         if (places.isEmpty())
             status = ExploreStatus.NOTHING_FITS;
-        return new ExploreOutcome(status, List.of(), places, warnings(response, cards), cards);
+        return new ExploreOutcome(status, timeZone, List.of(), places, warnings(response, cards), cards);
     }
 
     // Explore's own sentences can contain Google place names, so only the traveller's interests and the kind of place are used.

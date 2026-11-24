@@ -57,7 +57,7 @@ public class AssistantExploreSearch {
         if (usable.isEmpty())
             return new Failure(Error.NO_FREE_TIME, "There is no free-time window to search. Ask the traveller to check their itinerary.");
         if (call.windowId() == null && usable.size() > 1)
-            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, usable.stream().map(AssistantExplore::window).toList(), List.of(),
+            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, usable.stream().map(AssistantExplore::window).toList(), List.of(),
                     List.of(), List.of());
         var chosen = choose(usable, call.windowId());
         if (chosen == null)
@@ -68,7 +68,7 @@ public class AssistantExploreSearch {
         if (!allowSearch(conversationId, now))
             return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
         try {
-            return AssistantExplore.result(explore.explore(tripId, request.get(), actorId, true));
+            return AssistantExplore.result(explore.explore(tripId, request.get(), actorId, true), chosen.timeZone());
         } catch (IllegalArgumentException | DateTimeException invalid) {
             return new Failure(Error.INVALID_ARGUMENT, "This search was not accepted.");
         } catch (ProviderUnavailableException unavailable) {
