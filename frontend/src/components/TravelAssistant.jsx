@@ -31,11 +31,12 @@ function mergeMessages(previous, incoming) {
 
 const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
 
-function placeLabels(content, places) {
+function placeLabels(content, places, savedIds) {
   const names = new Map(places.map(card => [card.place.placeId, card.name]));
   const labels = new Map();
   let unnamed = 0;
-  for (const [, placeId] of content.matchAll(PLACE_TOKEN)) {
+  const ids = [...[...content.matchAll(PLACE_TOKEN)].map(match => match[1]), ...savedIds];
+  for (const placeId of ids) {
     if (!labels.has(placeId)) labels.set(placeId, names.get(placeId) || `Suggested place ${++unnamed}`);
   }
   return labels;
@@ -93,8 +94,6 @@ function PlaceCards({ places, timeZone }) {
   if (!cards.length) return null;
   const zoneText = zoneLabel(cards[0].place.visitStartsAt, timeZone);
   const clock = value => formatTime(value, { zone: timeZone });
-  const credits = cards.flatMap(card => card.attributions || []);
-  const sources = [...new Map(credits.map(source => [`${source.name}|${source.uri}`, source])).values()];
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places{zoneText && ` · times in ${zoneText}`}</p>
     <ul>{cards.map(({ place, name }) => <li key={place.placeId} className="assistant-place">
@@ -106,13 +105,40 @@ function PlaceCards({ places, timeZone }) {
         ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
         : 'Opening hours not listed'}</span>}
     </li>)}</ul>
-    {sources.length > 0 && <p className="assistant-places-sources">{sources.map((source, index) => <span key={index}>
-      {index > 0 && ' · '}{/^https:\/\//i.test(source.uri || '')
-        ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>}
+    <Credits attributions={cards.flatMap(card => card.attributions || [])} />
   </section>;
 }
 
-function MessageText({ message, places = [], timeZone = null }) {
+function Credits({ attributions }) {
+  const sources = [...new Map(attributions.map(source => [`${source.name}|${source.uri}`, source])).values()];
+  if (!sources.length) return null;
+  return <p className="assistant-places-sources">{sources.map((source, index) => <span key={index}>
+    {index > 0 && ' · '}{/^https:\/\//i.test(source.uri || '')
+      ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>;
+}
+
+function SavedPlaces({ placeIds, labels, details, onShowDetails }) {
+  return <section className="assistant-places" aria-label="Suggested places">
+    <p className="assistant-places-label">Google places</p>
+    <ul>{placeIds.map(placeId => {
+      const found = details[placeId];
+      const place = found?.status === 'ready' ? found.place : null;
+      return <li key={placeId} className="assistant-place">
+        <span>{labels.get(placeId)}</span>
+        {place && <strong>{place.name}</strong>}
+        {place?.address && <span>{place.address}</span>}
+        {place && /^https:\/\//i.test(place.mapsUri || '')
+          && <a href={place.mapsUri} target="_blank" rel="noreferrer">Open in Google Maps</a>}
+        {place && <Credits attributions={place.attributions || []} />}
+        {found?.status === 'failed' && <span role="alert">Details could not be loaded.</span>}
+        {!place && <button type="button" disabled={found?.status === 'loading'} onClick={() => onShowDetails(placeId)}>
+          {found?.status === 'loading' ? 'Loading…' : 'Show details'}</button>}
+      </li>;
+    })}</ul>
+  </section>;
+}
+
+function MessageText({ message, places = [], timeZone = null, details = {}, onShowDetails = null }) {
   let content = message.content;
   let sources = [];
   if (message.role === 'ASSISTANT') {
@@ -126,11 +152,14 @@ function MessageText({ message, places = [], timeZone = null }) {
         : ref.includes('original document') ? 'Original document' : 'Saved booking'))];
     }
   }
-  const labels = message.role === 'ASSISTANT' ? placeLabels(content, places) : null;
+  const savedIds = message.role === 'ASSISTANT' && places.length === 0 ? message.placeIds || [] : [];
+  const labels = message.role === 'ASSISTANT' ? placeLabels(content, places, savedIds) : null;
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
-    {message.role === 'ASSISTANT' && places.length > 0 && <PlaceCards places={places} timeZone={timeZone} />}</>;
+    {message.role === 'ASSISTANT' && places.length > 0 && <PlaceCards places={places} timeZone={timeZone} />}
+    {savedIds.length > 0 && onShowDetails
+      && <SavedPlaces placeIds={savedIds} labels={labels} details={details} onShowDetails={onShowDetails} />}</>;
 }
 
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null }) {
@@ -222,6 +251,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   const [optimisticText, setOptimisticText] = useState('');
   const [failedText, setFailedText] = useState('');
   const [placeCards, setPlaceCards] = useState({});
+  const [placeDetails, setPlaceDetails] = useState({});
   const requests = useRef(new Set());
   const timer = useRef(null);
   const inFlight = useRef(false);
@@ -352,6 +382,17 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     } finally { requests.current.delete(controller); inFlight.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
 
+  async function showPlaceDetails(placeId) {
+    setPlaceDetails(previous => ({ ...previous, [placeId]: { status: 'loading' } }));
+    try {
+      const place = await api.readPlace(tripId, actorId, placeId);
+      if (place?.id !== placeId) throw new Error('Unexpected place');
+      setPlaceDetails(previous => ({ ...previous, [placeId]: { status: 'ready', place } }));
+    } catch {
+      setPlaceDetails(previous => ({ ...previous, [placeId]: { status: 'failed' } }));
+    }
+  }
+
   function startNewChat() {
     requests.current.forEach(controller => controller.abort());
     forgetSavedChat({ actorId, tripId, conversationId: activeId.current });
@@ -369,7 +410,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
         <MessageText message={message} places={placeCards[message.sequence]?.cards}
-          timeZone={placeCards[message.sequence]?.timeZone} /></article>)}
+          timeZone={placeCards[message.sequence]?.timeZone} details={placeDetails}
+          onShowDetails={tripId == null ? null : showPlaceDetails} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}
       {loading && <p role="status">Loading messages…</p>}

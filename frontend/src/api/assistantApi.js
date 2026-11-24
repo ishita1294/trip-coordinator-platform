@@ -34,5 +34,9 @@ export const submitMessage =
 export const readTurn = (id, requestId, signal) => request(
   `${conversation(id)}/turns/${encodeURIComponent(requestId)}`, signal);
 
+export const readPlace = (tripId, userId, placeId, signal) => request(
+  `/api/trips/${encodeURIComponent(tripId)}/explore/origin-place?userId=${encodeURIComponent(userId)}`
+    + `&placeId=${encodeURIComponent(placeId)}`, signal);
+
 export const readStage = (id, requestId, signal) => request(
   `${conversation(id)}/turns/${encodeURIComponent(requestId)}/stage`, signal);
