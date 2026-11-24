@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import * as api from '../api/assistantApi.js';
+import { sendFeedback } from '../api/recommendationsApi.js';
 import PlanPreview from './PlanPreview.jsx';
 import { roundUpToFive } from '../utils/visitTimes.js';
 
@@ -72,6 +73,7 @@ export default function PlacePlan({ tripId, windowId, timeZone, place }) {
         throw new Error('The save response was incomplete.');
       setPreview(null);
       setAdded(true);
+      sendFeedback(tripId, { placeId: place.placeId, action: 'added' }).catch(() => {});
     } catch (error) {
       if (error.code === 'PREVIEW_STALE') {
         await check(destinationId, place.visitStartsAt, STALE_NOTICE);
