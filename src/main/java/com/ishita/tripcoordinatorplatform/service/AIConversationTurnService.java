@@ -61,7 +61,7 @@ public class AIConversationTurnService {
         var history=new ArrayList<AIConversationResponse.Message>();int length=0;
         for(var m:recent){if(m.getSequence()<=c.getContext().historyAfterSequence())continue;
         if(history.size()==20 || length+m.getContent().length()>48_000)break;
-            history.addFirst(new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt()));
+            history.addFirst(new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt(),List.of()));
             length+=m.getContent().length();}
         boolean omitted=recent.size()>history.size();
         // Do not pass old trip facts back to the model after access to a referenced trip is revoked.
@@ -87,13 +87,14 @@ public class AIConversationTurnService {
         return new Claim(true,response(id,turn),c.getContext(),List.copyOf(history),omitted);
     }
     @Transactional
-    public AIConversationTurnResponse finish(Long tripId,UUID id,Long actor,UUID requestId,String answer,ConversationContext context){
+    public AIConversationTurnResponse finish(Long tripId,UUID id,Long actor,UUID requestId,String answer,ConversationContext context,
+            List<String> placeIds){
         var c=conversations.owned(tripId,id,actor,true);var turn=turns.findByConversation_IdAndRequestId(id,requestId).orElseThrow();
         requireRunning(c,turn);
         if(context.historyAfterSequence()<c.getContext()
                 .historyAfterSequence())throw conflict("Conversation history changed; no answer was saved.");
         conversations.validateContext(c.getInitialTripId(),actor,context,c.getContext());
-        var assistant=conversations.appendOwned(c,AIMessage.Role.ASSISTANT,answer);
+        var assistant=conversations.appendOwned(c,AIMessage.Role.ASSISTANT,answer,placeIds);
         c.changeContext(context);c.setActiveTurnId(null);turn.complete(assistant.sequence());turns.saveAndFlush(turn);
         return response(id,turn);
     }
@@ -132,11 +133,12 @@ public class AIConversationTurnService {
     private AIConversationTurnResponse response(UUID id,AIConversationTurn turn){
         return new AIConversationTurnResponse(turn.getRequestId(),turn.getStatus(),message(id,turn.getUserSequence()),
                 turn.getAssistantSequence()==null?null:message(id,
-                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt());
+                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt(),null);
     }
     private AIConversationResponse.Message message(UUID id,long sequence){
         var m=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow();
-        return new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt());
+        var placeIds=conversations.placeIds(List.of(m.getId())).getOrDefault(m.getId(),List.of());
+        return new AIConversationResponse.Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt(),placeIds);
     }
     private static String hash(String value){
             try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}

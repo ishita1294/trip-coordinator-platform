@@ -852,7 +852,8 @@ public class AITravelAssistantService {
                 checkAccess();
                 long persistenceStarted = System.nanoTime();
                 try {
-                    var result = turns.finish(tripId, id, actor, claim.turn().requestId(), answer, context);
+                    var result = turns.finish(tripId, id, actor, claim.turn().requestId(), answer, context,
+                            shownPlaces.stream().map(ExploreCard::placeId).toList());
                     saved = true;
                     return result.withPlaces(shownPlaces);
                 } finally {

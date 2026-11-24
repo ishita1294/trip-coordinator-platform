@@ -1,8 +1,10 @@
 package com.ishita.tripcoordinatorplatform.service;
 
+import com.ishita.tripcoordinatorplatform.assistant.AssistantExplore;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.ResourceReference;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
+import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.model.*;
 import com.ishita.tripcoordinatorplatform.repository.*;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class AIConversationService {
                     + "|\\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i:Bearer\\s+[A-Za-z0-9._~+/-]{16,}=*)");
     private final AIConversationRepository conversations;
     private final AIMessageRepository messages;
+    private final AIMessagePlaceRepository messagePlaces;
     private final AIConversationTurnRepository turns;
     private final Duration retention;
     private final Clock clock;
@@ -37,16 +40,16 @@ public class AIConversationService {
     private final ReservationRepository reservations;
     private final TripAccessService access;
     @Autowired
-    public AIConversationService(AIConversationRepository conversations,AIMessageRepository messages,TripRepository trips,
-            UserRepository users,ReservationRepository reservations,TripAccessService access,AIConversationTurnRepository turns,
-            @Value("${app.ai.assistant.retention-seconds:86400}") long retentionSeconds){
-        this(conversations,messages,trips,users,reservations,access,turns,retentionSeconds,Clock.systemUTC());
+    public AIConversationService(AIConversationRepository conversations,AIMessageRepository messages,AIMessagePlaceRepository messagePlaces,
+            TripRepository trips,UserRepository users,ReservationRepository reservations,TripAccessService access,
+            AIConversationTurnRepository turns,@Value("${app.ai.assistant.retention-seconds:86400}") long retentionSeconds){
+        this(conversations,messages,messagePlaces,trips,users,reservations,access,turns,retentionSeconds,Clock.systemUTC());
     }
-    AIConversationService(AIConversationRepository conversations,AIMessageRepository messages,TripRepository trips,
-            UserRepository users,ReservationRepository reservations,TripAccessService access,AIConversationTurnRepository turns,
-            long retentionSeconds,Clock clock){
+    AIConversationService(AIConversationRepository conversations,AIMessageRepository messages,AIMessagePlaceRepository messagePlaces,
+            TripRepository trips,UserRepository users,ReservationRepository reservations,TripAccessService access,
+            AIConversationTurnRepository turns,long retentionSeconds,Clock clock){
         if(retentionSeconds<1)throw new IllegalArgumentException("Conversation retention must be positive.");
-        this.conversations=conversations;this.messages=messages;this.trips=trips;this.users=users;this.reservations=reservations;
+        this.conversations=conversations;this.messages=messages;this.messagePlaces=messagePlaces;this.trips=trips;this.users=users;this.reservations=reservations;
         this.access=access;
         this.turns=turns;this.retention=Duration.ofSeconds(retentionSeconds);this.clock=clock;
     }
@@ -78,7 +81,9 @@ public class AIConversationService {
         var conversation=owned(tripId,id,actorId,false);pageSize(pageSize);
         if(afterSequence<0)throw invalid("Message cursor cannot be negative.");
         var rows=messages.findByConversation_IdAndSequenceGreaterThanOrderBySequenceAsc(id,afterSequence,PageRequest.of(0,pageSize+1));
-        var visible=rows.stream().limit(pageSize).map(AIConversationService::message).toList();
+        var shown=rows.stream().limit(pageSize).toList();
+        var placeIds=placeIds(shown.stream().map(AIMessage::getId).toList());
+        var visible=shown.stream().map(m->message(m,placeIds.getOrDefault(m.getId(),List.of()))).toList();
         return new Detail(summary(conversation),visible,afterSequence,pageSize,
                 visible.isEmpty()?afterSequence:visible.getLast().sequence(),rows.size()>pageSize);
     }
@@ -105,10 +110,23 @@ public class AIConversationService {
         requireIdle(conversation);
         return appendOwned(conversation,role,text);
     }
-    Message appendOwned(AIConversation conversation,AIMessage.Role role,String text){
+    Message appendOwned(AIConversation conversation,AIMessage.Role role,String text){return appendOwned(conversation,role,text,List.of());}
+    /** Saves the message and its place IDs together, so a rolled-back message leaves no place rows behind. */
+    Message appendOwned(AIConversation conversation,AIMessage.Role role,String text,List<String> placeIds){
         validateMessage(text);
+        if(placeIds.size()>AssistantExplore.MAX_PLACES || !placeIds.stream().allMatch(PlaceIds::isValid)
+                || role!=AIMessage.Role.ASSISTANT && !placeIds.isEmpty())throw invalid("Place IDs are not valid for this message.");
         var message=new AIMessage(conversation,conversation.allocateSequence(),role,text);
-        messages.saveAndFlush(message);conversations.saveAndFlush(conversation);return message(message);
+        messages.saveAndFlush(message);conversations.saveAndFlush(conversation);
+        for(int i=0;i<placeIds.size();i++)messagePlaces.saveAndFlush(new AIMessagePlace(message,i,placeIds.get(i)));
+        return message(message,placeIds);
+    }
+    Map<Long,List<String>> placeIds(Collection<Long> messageIds){
+        var byMessage=new HashMap<Long,List<String>>();
+        if(messageIds.isEmpty())return byMessage;
+        for(var place:messagePlaces.findByMessage_IdInOrderByMessage_IdAscPositionAsc(messageIds))
+            byMessage.computeIfAbsent(place.getMessageId(),id->new ArrayList<>()).add(place.getPlaceId());
+        return byMessage;
     }
     static void validateMessage(String text){
         if(text==null || text.isBlank() || text.length()>MAX_MESSAGE_LENGTH)throw invalid("Message must contain 1–16000 characters.");
@@ -236,7 +254,9 @@ public class AIConversationService {
         var refs=new LinkedHashSet<>(context.discussed());if(context.focus()!=null)refs.add(context.focus());
         if(context.workingSet()!=null)refs.addAll(context.workingSet().group());return refs;
     }
-    private static Message message(AIMessage m){return new Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt());}
+    private static Message message(AIMessage m,List<String> placeIds){
+        return new Message(m.getId(),m.getSequence(),m.getRole(),m.getContent(),m.getCreatedAt(),List.copyOf(placeIds));
+    }
     private static void pageSize(int size){if(size<1 || size>100)throw invalid("Page size must be between 1 and 100.");}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,
             "Conversation or resource is unavailable.");}
