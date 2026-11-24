@@ -19,54 +19,41 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * Reads one trip's itinerary, as one traveller is allowed to see it, in a single database query. It exists so that
- * everything the Explore feature knows about the schedule comes from one consistent, authorised snapshot: it builds
- * plain records, never database entities, and never keeps any place content from a map provider.
- */
+/** Plain records, never entities; no map-provider content is kept. */
 @Service
 public class CommitmentReader {
-    /** Where the time zone of an item came from; its name is what the records carry. */
     enum TimeZoneSource { DESTINATION, RESERVATION, FLIGHT_SEGMENT, ITEM }
 
-    /** Where a tour or activity is known to end, for planning what to do after it. */
     public record EndingEvidence(Long reservationId, Coordinates coordinates, String name, String address,
                                  String placeId, long version, boolean confirmed) {}
 
-    /**
-     * One item the traveller is committed to. The field names and order are part of the schedule revision fingerprint
-     * (built from this record's text form), so they must not be renamed or reordered.
-     */
+    /** Field names and order are part of the schedule revision fingerprint; do not rename or reorder. */
     public record Scheduled(Long id, String title, LocalDateTime start, String timeZone, String zoneSource,
                             Coordinates coordinates, String placeName, String address, String locality,
                             boolean flight, LocalDateTime end, String endTimeZone, Long reservationId,
                             Integer documentedArrivalLeadMinutes, boolean hard, String arrivalRequirementIssue,
-                            ConfirmedArrivalEvidence.Source arrivalSource, EndingEvidence endingEvidence) {
-        /** The same item with its arrival lead and any arrival problem worked out again for the given time zone. */
+                            ConfirmedArrivalEvidence.Source arrivalSource, EndingEvidence endingEvidence,
+                            String googlePlaceId) {
+
         public Scheduled withArrivalZone(String zone) {
             if (arrivalSource == null) return this;
             var evidence = arrivalSource.resolve(start, zone);
             return new Scheduled(id, title, start, timeZone, zoneSource, coordinates, placeName, address, locality,
                     flight, end, endTimeZone, reservationId, evidence.leadMinutes(), hard, evidence.issue(),
-                    arrivalSource, endingEvidence);
+                    arrivalSource, endingEvidence, googlePlaceId);
         }
     }
 
-    /** A fixed-time item on a group trip that nobody has been assigned to yet. */
     public record Unassigned(Long id, LocalDateTime start, LocalDateTime end) {}
 
-    /** Everything read for one traveller on one trip. */
     public record SourceSnapshot(LocalDate tripStart, LocalDate tripEnd, List<Scheduled> assigned,
                                  List<Unassigned> unassigned, String explorationHours, long hoursVersion) {}
 
-    /** One result row turned into plain values: the trip-level facts, plus at most one of the two item kinds. */
     private record Row(LocalDate tripStart, LocalDate tripEnd, String explorationHours, long hoursVersion,
                        Scheduled scheduled, Unassigned unassigned) {}
 
-    /** A booking's address and map point. */
     private record BookingLocation(String address, Coordinates coordinates) {}
 
-    /** A time zone together with where we learned it. */
     private record Zone(String id, TimeZoneSource source) {}
 
     private static final String ENDING_SOURCE_UNKNOWN = "UNKNOWN";
@@ -78,11 +65,7 @@ public class CommitmentReader {
         this.jdbc = jdbc;
     }
 
-    /**
-     * One row per itinerary item (or a single row when the trip has none). Only the first flight segment of a booking
-     * is joined, picked by LATERAL in segment order. The assigned flags use EXISTS so that an item with several
-     * participants is not repeated; who may see the trip is decided by the join on the viewer's own membership.
-     */
+    /** Only the first flight segment is joined; EXISTS flags stop an item with several participants repeating. */
     static final String SQL = """
         SELECT
             t.start_date,
@@ -103,6 +86,8 @@ public class CommitmentReader {
             r.ending_location_latitude,
             r.ending_location_longitude,
             r.ending_place_id,
+            -- the Google place the traveller confirmed as the meeting place (its ID only)
+            r.meeting_place_id,
             r.ending_location_source,
             r.ending_location_version,
             r.ending_location_reviewed_at,
@@ -121,6 +106,8 @@ public class CommitmentReader {
             r.location_latitude,
             r.location_longitude,
             a.name activity_name,
+            -- the Google place an activity was added with from Explore (its ID only)
+            a.google_place_id activity_place_id,
             d.name destination_name,
             d.country,
             d.timezone,
@@ -152,26 +139,17 @@ public class CommitmentReader {
         ORDER BY i.id
         """;
 
-    /** Only the items that belong to the traveller; see {@link #snapshot}. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<Scheduled> read(Long tripId, Long userId) {
         return snapshot(tripId, userId).assigned();
     }
 
-    /**
-     * The trip's dates, the traveller's exploring hours, their own items and the unclaimed fixed items.
-     *
-     * <p>It deliberately runs outside any surrounding transaction. Explore reads the schedule again at the end of a
-     * long preview to check that nobody edited it meanwhile. If that second read joined a caller's transaction that
-     * was already open at repeatable-read isolation, it would be served the older picture and miss the edit. Run on
-     * its own, every call sees the latest saved data; the single statement is already consistent by itself.
-     */
+    /** Runs outside any transaction so the final re-read sees the latest saved data, not an older repeatable-read picture. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public SourceSnapshot snapshot(Long tripId, Long userId) {
         List<Row> rows = jdbc.query(SQL, (row, index) -> toRow(row), userId, tripId);
         if (rows.isEmpty()) {
-            // No row means the traveller is not on the trip, or the trip does not exist. Both get the same answer, so
-            // the reply never reveals whether a trip exists to someone who is not a member of it.
+            // A non-member and a missing trip get the same answer, so the reply never reveals whether a trip exists.
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, NOT_A_MEMBER);
         }
         Row first = rows.getFirst();
@@ -181,11 +159,6 @@ public class CommitmentReader {
                 first.explorationHours(), first.hoursVersion());
     }
 
-    /**
-     * Turns one result row into plain values. An item that is the traveller's becomes a {@link Scheduled}; a fixed item
-     * that nobody at all is assigned to becomes an {@link Unassigned}. Cancelled bookings, flexible unclaimed items and
-     * items that belong to somebody else yield nothing.
-     */
     private static Row toRow(ResultSet row) throws SQLException {
         Scheduled scheduled = null;
         Unassigned unassigned = null;
@@ -204,14 +177,12 @@ public class CommitmentReader {
                 row.getString("exploration_hours"), row.getLong("hours_version"), scheduled, unassigned);
     }
 
-    /** True when the item's time should be treated as fixed: it is not marked flexible, or its booking is confirmed. */
     private static boolean isFixedTime(ResultSet row) throws SQLException {
         return !is(row, "flexibility", ItineraryItemFlexibility.FLEXIBLE)
                 || is(row, "reservation_status", ReservationStatus.CONFIRMED);
     }
 
-    /** One item of the traveller's day, with where and in which time zone it happens. */
-    private static Scheduled toBusyBlock(ResultSet row, Long id, LocalDateTime start, LocalDateTime end,
+    static Scheduled toBusyBlock(ResultSet row, Long id, LocalDateTime start, LocalDateTime end,
                                          boolean fixedTime) throws SQLException {
         boolean flight = is(row, "reservation_type", ReservationType.FLIGHT);
         Long reservationId = row.getObject("reservation_id", Long.class);
@@ -220,21 +191,16 @@ public class CommitmentReader {
         ConfirmedArrivalEvidence.Source arrivalSource = arrivalSource(row);
         var arrival = arrivalSource == null
                 ? new ConfirmedArrivalEvidence.Evidence(null, null) : arrivalSource.resolve(start, zone.id());
-        // A flight has no end here: its listed end is the landing, which is in another place and time zone, and nothing
-        // in this query says which. The flight counts only as the moment of leaving from the departure airport.
+        // A flight has no end here: its listed end is the landing, in another place and time zone.
         LocalDateTime busyUntil = flight ? null : end;
         String endZone = flight ? null : zone.id();
         String zoneSource = zone.source() == null ? null : zone.source().name();
         return new Scheduled(id, row.getString("title"), start, zone.id(), zoneSource, location.coordinates(),
                 placeName(row, flight, reservationId), location.address(), locality(row), flight, busyUntil, endZone,
                 reservationId, arrival.leadMinutes(), fixedTime, arrival.issue(), arrivalSource,
-                endingEvidence(row, reservationId));
+                endingEvidence(row, reservationId), savedPlaceId(row));
     }
 
-    /**
-     * The name to show for the place: an airport for a flight, else the booking's meeting-point name, else the
-     * booking's name. An item with no booking is named after its activity, or after its own title.
-     */
     private static String placeName(ResultSet row, boolean flight, Long reservationId) throws SQLException {
         if (reservationId == null) {
             String activityName = row.getString("activity_name");
@@ -246,7 +212,6 @@ public class CommitmentReader {
         return isBlank(meetingPointName) ? row.getString("reservation_name") : meetingPointName;
     }
 
-    /** The booking's address (the checked one wins over the older one) and map point; empty with no booking. */
     private static BookingLocation bookingLocation(ResultSet row, Long reservationId) throws SQLException {
         if (reservationId == null) return new BookingLocation(null, null);
         String checkedAddress = row.getString("location_address");
@@ -256,11 +221,7 @@ public class CommitmentReader {
         return new BookingLocation(address, point);
     }
 
-    /**
-     * The time zone of the item and where it came from. A flight uses the zone of its departure airport and any other
-     * booking uses its own zone. When the booking gives none, the zone saved on the item itself applies, and only after
-     * that the destination's zone.
-     */
+    /** Booking zone first, then the zone saved on the item, and only then the destination's. */
     private static Zone timeZone(ResultSet row, boolean flight, Long reservationId) throws SQLException {
         if (reservationId != null && flight && row.getString("departure_airport_code") != null) {
             return new Zone(row.getString("departure_time_zone"), TimeZoneSource.FLIGHT_SEGMENT);
@@ -275,13 +236,11 @@ public class CommitmentReader {
         return new Zone(row.getString("timezone"), fallback);
     }
 
-    /** "Rome, Italy" for an item tied to a destination; nothing otherwise. */
     private static String locality(ResultSet row) throws SQLException {
         String destination = row.getString("destination_name");
         return destination == null ? null : destination + ", " + row.getString("country");
     }
 
-    /** Where an activity booking's arrival rule can be read from; only activities have such a rule. */
     private static ConfirmedArrivalEvidence.Source arrivalSource(ResultSet row) throws SQLException {
         if (!is(row, "reservation_type", ReservationType.ACTIVITY)) return null;
         OffsetDateTime reviewed = row.getObject("required_arrival_at", OffsetDateTime.class);
@@ -290,8 +249,16 @@ public class CommitmentReader {
                 reviewed == null ? null : reviewed.toInstant());
     }
 
-    /** Where the activity ends. It counts as confirmed once someone reviewed it, unless they answered unknown. */
+    private static String savedPlaceId(ResultSet row) throws SQLException {
+        String added = row.getString("activity_place_id");
+        return isBlank(added) ? row.getString("meeting_place_id") : added;
+    }
+
     private static EndingEvidence endingEvidence(ResultSet row, Long reservationId) throws SQLException {
+        String addedPlaceId = row.getString("activity_place_id");
+        // An activity added from Explore ends at the place it was added with; only its ID is kept.
+        if (reservationId == null && !isBlank(addedPlaceId))
+            return new EndingEvidence(null, null, row.getString("activity_name"), null, addedPlaceId, 0, true);
         boolean reviewed = row.getObject("ending_location_reviewed_at") != null;
         boolean unknown = ENDING_SOURCE_UNKNOWN.equals(row.getString("ending_location_source"));
         Coordinates point = coordinates(row.getBigDecimal("ending_location_latitude"),
@@ -306,7 +273,6 @@ public class CommitmentReader {
         return new Coordinates(latitude.doubleValue(), longitude.doubleValue());
     }
 
-    /** True when the text column holds exactly the name of the given enum value. */
     private static boolean is(ResultSet row, String column, Enum<?> value) throws SQLException {
         return value.name().equals(row.getString(column));
     }
