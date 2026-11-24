@@ -6,14 +6,21 @@ import com.ishita.tripcoordinatorplatform.intelligence.routing.RouteEstimate;
 import java.time.Instant;
 import java.util.List;
 
-// Shared derived assessment, independent of EXPLORE HTTP requests/responses.
 public record VisitFeasibility(PlaceCandidate place, Status status, Instant visitStartsAt, Instant visitEndsAt,
         Long availableVisitMinutes, RouteEstimate outbound, DeparturePlan returnPlan,
-        List<Reason> reasons, String explanation) {
+        List<Reason> reasons, String explanation, ExplanationKind explanationKind) {
     public enum Status { FEASIBLE, CONDITIONAL, INFEASIBLE }
+
     public record Reason(String code, String detail) {}
+    public VisitFeasibility(PlaceCandidate place, Status status, Instant visitStartsAt, Instant visitEndsAt,
+            Long availableVisitMinutes, RouteEstimate outbound, DeparturePlan returnPlan,
+            List<Reason> reasons, String explanation) {
+        this(place, status, visitStartsAt, visitEndsAt, availableVisitMinutes, outbound, returnPlan,
+                reasons, explanation, ExplanationKind.ACTIVITY_SENTENCE);
+    }
+
     public VisitFeasibility explained(String text) {
         return new VisitFeasibility(place, status, visitStartsAt, visitEndsAt, availableVisitMinutes,
-                outbound, returnPlan, reasons, text);
+                outbound, returnPlan, reasons, text, ExplanationKind.ACTIVITY_SENTENCE);
     }
 }

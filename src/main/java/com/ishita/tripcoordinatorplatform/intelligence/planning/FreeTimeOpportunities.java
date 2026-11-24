@@ -1,90 +1,121 @@
 package com.ishita.tripcoordinatorplatform.intelligence.planning;
 
-import com.ishita.tripcoordinatorplatform.intelligence.commitment.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.ishita.tripcoordinatorplatform.intelligence.commitment.CommitmentReader;
+import com.ishita.tripcoordinatorplatform.intelligence.commitment.ItemWording;
 import com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates;
+import com.ishita.tripcoordinatorplatform.util.Hashes;
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.http.HttpStatus;
-import java.time.*;
-import java.util.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /** Derived participant schedule, not an itinerary write or cached provider response. */
 @Service
 public class FreeTimeOpportunities {
-    /**
-     * A booking that starts or ends a free-time gap: its local and exact times, time zone, place and whether it is a flight or a fixed
-     * commitment.
-     */
     public record Boundary(Long itineraryItemId, String title, LocalDateTime localStart, LocalDateTime localEnd,
             Instant start, Instant end, String timeZone, String timezoneSource, Coordinates coordinates, boolean flight, boolean hard,
             boolean originRequiresConfirmation, String locationName, CommitmentReader.EndingEvidence endingEvidence) {
-        public Boundary(Long id, String title, LocalDateTime localStart, LocalDateTime localEnd, Instant start, Instant end, String zone,
-                String source, Coordinates coordinates, boolean flight, boolean hard, boolean confirmation, String name) {
-            this(id, title, localStart, localEnd, start, end, zone, source, coordinates, flight, hard, confirmation, name, null);
-        }
-
-        public Boundary(Long itineraryItemId, String title, LocalDateTime localStart, LocalDateTime localEnd, Instant start, Instant end,
-                String timeZone, String timezoneSource, Coordinates coordinates, boolean flight, boolean hard) {
-            this(itineraryItemId, title, localStart, localEnd, start, end, timeZone, timezoneSource, coordinates, flight, hard, false,
-                    title);
-        }
-
-        public Boundary(Long itineraryItemId, String title, LocalDateTime localStart, LocalDateTime localEnd, Instant start, Instant end,
-                String timeZone, String timezoneSource, Coordinates coordinates, boolean flight) {
-            this(itineraryItemId, title, localStart, localEnd, start, end, timeZone, timezoneSource, coordinates, flight, true);
-        }
-
-        public Boundary(Long itineraryItemId, String title, LocalDateTime localStart, LocalDateTime localEnd, Instant start, Instant end,
-                String timeZone, String timezoneSource, Coordinates coordinates) {
-            this(itineraryItemId, title, localStart, localEnd, start, end, timeZone, timezoneSource, coordinates, false);
+        public static Boundary of(Long itineraryItemId, String title, LocalDateTime localStart, LocalDateTime localEnd, Instant start,
+                Instant end, String timeZone, String timezoneSource, Coordinates coordinates, boolean flight) {
+            return new Boundary(itineraryItemId, title, localStart, localEnd, start, end, timeZone, timezoneSource, coordinates, flight,
+                    true, false, title, null);
         }
     }
 
-    /** One free-time window between two bookings (or the trip edge) with its status, reasons and the earliest start and latest end. */
     public record Opportunity(String id, LocalDate localDate, String timeZone, Instant earliestStart,
             Instant latestEnd, Long calendarMinutes, Boundary before, Boundary after,
-            Coordinates suggestedOrigin, String status, List<String> reasons, LocalDateTime localEarliestStart,
+            Coordinates suggestedOrigin, String status, LocalDateTime localEarliestStart,
             LocalDateTime localLatestEnd, String originBoundary, boolean overnight,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
-            Boundary constrainingCommitment) {
+            @JsonInclude(JsonInclude.Include.ALWAYS)
+            Boundary constrainingCommitment,
+            @JsonIgnore List<Reason> notes) {
+        /** Codes screens use instead of reading the reason wording. */
+        public static final String RESOLVE_TIMEZONE = "RESOLVE_TIMEZONE";
+        public static final String REST_TIME = "REST_TIME";
+
+        /** One sentence about the window; the code is set only for sentences a screen shows in a place of its own. */
+        public record Reason(String code, String text) {
+            static Reason plain(String text) {
+                return new Reason(null, text);
+            }
+        }
+
         public Opportunity(String id, LocalDate localDate, String timeZone, Instant earliestStart, Instant latestEnd, Long calendarMinutes,
                 Boundary before, Boundary after, Coordinates suggestedOrigin, String status, List<String> reasons,
-                LocalDateTime localEarliestStart, LocalDateTime localLatestEnd, String originBoundary, boolean overnight) {
-            this(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, before, after, suggestedOrigin, status, reasons,
-                    localEarliestStart, localLatestEnd, originBoundary, overnight, after);
+                LocalDateTime localEarliestStart, LocalDateTime localLatestEnd, String originBoundary, boolean overnight,
+                Boundary constrainingCommitment) {
+            this(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, before, after, suggestedOrigin, status,
+                    localEarliestStart, localLatestEnd, originBoundary, overnight, constrainingCommitment,
+                    reasons.stream().map(Reason::plain).toList());
         }
 
-        public Opportunity(String id, LocalDate localDate, String timeZone, Instant earliestStart, Instant latestEnd, Long calendarMinutes,
-                Boundary before, Boundary after, Coordinates suggestedOrigin, String status, List<String> reasons) {
-            this(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, before, after, suggestedOrigin, status, reasons,
-                    earliestStart == null || timeZone == null ? null : LocalDateTime.ofInstant(earliestStart, ZoneId.of(timeZone)),
-                    latestEnd == null || timeZone == null ? null : LocalDateTime.ofInstant(latestEnd, ZoneId.of(timeZone)),
-                    before == null ? "NOW" : "PREVIOUS_ACTIVITY", false);
+        @JsonProperty("reasons")
+        public List<String> reasons() {
+            return notes.stream().map(Reason::text).toList();
+        }
+
+        @JsonProperty("reasonsByCode")
+        public Map<String, String> reasonsByCode() {
+            var byCode = new LinkedHashMap<String, String>();
+            notes.stream().filter(note -> note.code() != null).forEach(note -> byCode.put(note.code(), note.text()));
+            return byCode;
+        }
+
+        Opportunity withStatus(String newStatus) {
+            return new Opportunity(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, before, after, suggestedOrigin,
+                    newStatus, localEarliestStart, localLatestEnd, originBoundary, overnight, constrainingCommitment, notes);
+        }
+
+        Opportunity withoutWindowEnd() {
+            return new Opportunity(id, localDate, timeZone, earliestStart, null, null, before, after, suggestedOrigin, status,
+                    localEarliestStart, localLatestEnd, originBoundary, overnight, constrainingCommitment, notes);
+        }
+
+        Opportunity withNote(Reason extra) {
+            var all = new ArrayList<>(notes);
+            all.add(extra);
+            return new Opportunity(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, before, after, suggestedOrigin,
+                    status, localEarliestStart, localLatestEnd, originBoundary, overnight, constrainingCommitment, List.copyOf(all));
         }
     }
 
-    /** All free-time windows of one participant on one trip, with a revision that changes when the schedule changes. */
     public record Schedule(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd, String revision,
             Instant assessedAt, List<Opportunity> opportunities, List<String> warnings, ExplorationHours hours, long hoursVersion) {
-        public Schedule(Long tripId, Long userId, LocalDate start, LocalDate end, String revision, Instant at,
-                List<Opportunity> opportunities, List<String> warnings) {
-            this(tripId, userId, start, end, revision, at, opportunities, warnings, ExplorationHours.defaults(), 0);
+    }
+
+    public record Snapshot(Schedule schedule, List<CommitmentReader.Scheduled> commitments, Map<Long, String> clarifications) {
+
+        public List<CommitmentReader.Scheduled> commitmentsWithId(Long itemId) {
+            return commitments.stream().filter(item -> item.id().equals(itemId)).toList();
         }
     }
 
-    /** A schedule together with the commitments it was built from. */
-    public record Snapshot(Schedule schedule, List<CommitmentReader.Scheduled> commitments, Map<Long, String> clarifications) {
-        public Snapshot(Schedule schedule, List<CommitmentReader.Scheduled> commitments) { this(schedule, commitments, Map.of()); }
-    }
-
-    /** The window the user picked, tied to the schedule revision it was picked from, plus any completion or expected-end times given. */
     public record Selection(String id, String revision, Map<Long, Instant> completedAt, Map<Long, Instant> expectedEnds) {
-        public Selection(String id, String revision) { this(id, revision, Map.of(), Map.of()); }
-
-        public Selection(String id, String revision, Map<Long, Instant> completedAt) { this(id, revision, completedAt, Map.of()); }
 
         public Selection {
             completedAt = completedAt == null ? Map.of() : Map.copyOf(completedAt);
@@ -94,34 +125,32 @@ public class FreeTimeOpportunities {
 
     private final CommitmentReader reader;
 
-    /** Creates the service with the reader that loads the participant's commitments. */
     public FreeTimeOpportunities(CommitmentReader reader) { this.reader = reader; }
 
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Schedule read(Long tripId, Long userId, Map<Long, String> clarifications, Instant now) {
         return read(tripId, userId, clarifications, Map.of(), now);
     }
 
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Schedule read(Long tripId, Long userId, Map<Long, String> clarifications, Map<Long, Instant> completedAt, Instant now) {
         return snapshot(tripId, userId, clarifications, completedAt, now).schedule();
     }
 
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
-    public Snapshot snapshot(Long tripId, Long userId, Map<Long, String> clarifications, Map<Long, Instant> completedAt, Instant now) {
-        return snapshot(tripId, userId, clarifications, completedAt, Map.of(), now);
-    }
-
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Schedule read(Long tripId, Long userId, Map<Long, String> clarifications, Map<Long, Instant> completedAt,
             Map<Long, Instant> expectedEnds, Instant now) {
         return snapshot(tripId, userId, clarifications, completedAt, expectedEnds, now).schedule();
     }
 
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Snapshot snapshot(Long tripId, Long userId, Map<Long, String> clarifications, Map<Long, Instant> completedAt, Instant now) {
+        return snapshot(tripId, userId, clarifications, completedAt, Map.of(), now);
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Snapshot snapshot(Long tripId, Long userId, Map<Long, String> clarifications, Map<Long, Instant> completedAt,
             Map<Long, Instant> expectedEnds, Instant now) {
-        // The JDBC projection has one PostgreSQL statement snapshot, including authorization.
         // Suspend ambient transactions so final revalidation cannot inherit an older snapshot.
         var source = reader.snapshot(tripId, userId); // One statement includes membership and both participant sets.
         var assigned = source.assigned();
@@ -132,10 +161,6 @@ public class FreeTimeOpportunities {
         return withUnassigned(schedule, assigned, unassigned, clarifications, now);
     }
 
-    /**
-     * Marks windows that overlap hard commitments not assigned to any traveler as needing clarification, and adds a warning; with no such
-     * commitments the schedule is returned as it is.
-     */
     private static Snapshot withUnassigned(Schedule schedule, List<CommitmentReader.Scheduled> assigned,
             List<CommitmentReader.Unassigned> unassigned, Map<Long, String> clarifications, Instant now) {
         if (unassigned.isEmpty())
@@ -149,43 +174,19 @@ public class FreeTimeOpportunities {
                                             && (i.end() == null || i.end().toInstant(ZoneOffset.MIN).isAfter(o.earliestStart()))))
                             .toList();
                     return relevant.isEmpty() ? o
-                            : new Opportunity(o.id(), o.localDate(), o.timeZone(), o.earliestStart(), o.latestEnd(), o.calendarMinutes(),
-                                    o.before(), o.after(), o.suggestedOrigin(), "CLARIFICATION_REQUIRED",
-                                    append(o.reasons(), overlapReason(relevant)),
-                                    o.localEarliestStart(), o.localLatestEnd(), o.originBoundary(), o.overnight(),
-                                    o.constrainingCommitment());
+                            : o.withStatus("CLARIFICATION_REQUIRED")
+                                    .withNote(Opportunity.Reason.plain(overlapReason(relevant)));
                 }).toList(),
                 appendAll(schedule.warnings(), unassignedWarnings(unassigned)),
                 schedule.hours(), schedule.hoursVersion()), assigned, clarifications);
     }
 
-    public static Schedule derive(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd,
-            List<CommitmentReader.Scheduled> facts, Map<Long, String> clarifications, Instant now) {
-        return derive(tripId, userId, tripStart, tripEnd, facts, clarifications, Map.of(), now);
-    }
-
-    public static Schedule derive(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd,
-            List<CommitmentReader.Scheduled> facts, Map<Long, String> clarifications, Map<Long, Instant> completedAt, Instant now) {
-        return derive(tripId, userId, tripStart, tripEnd, facts, clarifications, completedAt, Map.of(), now);
-    }
-
-    public static Schedule derive(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd,
-            List<CommitmentReader.Scheduled> facts, Map<Long, String> clarifications, Map<Long, Instant> completedAt,
-            Map<Long, Instant> expectedEnds, Instant now) {
-        return derive(tripId, userId, tripStart, tripEnd, facts, clarifications, completedAt, expectedEnds, now,
-                ExplorationHours.defaults(), 0);
-    }
-
-    /**
-     * Works out the free-time windows from the commitments, the user's clarifications and the current time, and gives the result a
-     * revision.
-     */
     public static Schedule derive(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd, List<CommitmentReader.Scheduled> facts,
             Map<Long, String> clarifications, Map<Long, Instant> completedAt, Map<Long, Instant> expectedEnds, Instant now,
             ExplorationHours hours, long hoursVersion) {
         if (expectedEnds == null)
             expectedEnds = Map.of();
-        if (expectedEnds.size() > 100 || !facts.stream().map(CommitmentReader.Scheduled::id).collect(java.util.stream.Collectors.toSet())
+        if (expectedEnds.size() > 100 || !facts.stream().map(CommitmentReader.Scheduled::id).collect(Collectors.toSet())
                 .containsAll(expectedEnds.keySet()))
             throw new IllegalArgumentException("Expected ends must belong to this traveler's commitments.");
         if (clarifications == null || clarifications.size() > 100
@@ -201,8 +202,20 @@ public class FreeTimeOpportunities {
         String revision = revision(tripId + ":" + userId + ":" + tripStart + ":" + tripEnd + ":"
                 + facts.stream().sorted(Comparator.comparing(CommitmentReader.Scheduled::id)).toList() + ":" + new TreeMap<>(clarifications)
                 + ":" + new TreeMap<>(completedAt) + ":" + new TreeMap<>(expectedEnds) + ":" + hours + ":" + hoursVersion);
-        List<Boundary> known = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
+        List<Boundary> known = knownBoundaries(facts, clarifications, completedAt, expectedEnds, now, warnings);
+        Map<Long, Integer> leads = new HashMap<>();
+        facts.forEach(
+                i -> leads.put(i.id(), i.documentedArrivalLeadMinutes() != null ? i.documentedArrivalLeadMinutes() : i.flight() ? 120 : 0));
+        checkExpectedEnds(known, leads, expectedEnds);
+        var daily = daily(tripId, userId, tripStart, tripEnd, revision, known, leads, expectedEnds.keySet(), now, hours, hoursVersion,
+                warnings);
+        return withArrivalIssues(daily, facts);
+    }
+
+    private static List<Boundary> knownBoundaries(List<CommitmentReader.Scheduled> facts, Map<Long, String> clarifications,
+            Map<Long, Instant> completedAt, Map<Long, Instant> expectedEnds, Instant now, List<String> warnings) {
+        List<Boundary> known = new ArrayList<>();
         for (var item : facts) {
             String zone = item.timeZone() == null || item.timeZone().isBlank() ? clarifications.get(item.id()) : item.timeZone();
             Instant start = strict(item.start(), zone);
@@ -240,19 +253,21 @@ public class FreeTimeOpportunities {
                     zone == null ? "UNRESOLVED" : item.timeZone() == null ? "TRAVELER_ITEM_TIMEZONE" : item.zoneSource(),
                     item.coordinates(), item.flight(), item.hard(), item.reservationId() != null, item.placeName(), item.endingEvidence()));
         }
-        Map<Long, Integer> leads = new HashMap<>();
-        facts.forEach(
-                i -> leads.put(i.id(), i.documentedArrivalLeadMinutes() != null ? i.documentedArrivalLeadMinutes() : i.flight() ? 120 : 0));
+        return known;
+    }
+
+    private static void checkExpectedEnds(List<Boundary> known, Map<Long, Integer> leads, Map<Long, Instant> expectedEnds) {
         // Validate estimates even when the day timezone is unresolved.
         for (var item : known)
             if (expectedEnds.containsKey(item.itineraryItemId())) {
                 var next = known.stream().filter(n -> n.start() != null && item.start() != null && n.start().isAfter(item.start()))
                         .min(Comparator.comparing(Boundary::start)).orElse(null);
-                if (next != null && item.end().isAfter(next.start().minusSeconds(leads.get(next.itineraryItemId()) * 60L)))
+                if (next != null && item.end().isAfter(requiredArrival(next, leads)))
                     throw new IllegalArgumentException("Expected end overlaps the next commitment's required arrival.");
             }
-        var daily = daily(tripId, userId, tripStart, tripEnd, revision, known, leads, expectedEnds.keySet(), now, hours, hoursVersion,
-                warnings);
+    }
+
+    private static Schedule withArrivalIssues(Schedule daily, List<CommitmentReader.Scheduled> facts) {
         var arrivalIssues = new HashMap<Long, String>();
         facts.forEach(i -> {
             if (i.arrivalRequirementIssue() != null)
@@ -260,125 +275,185 @@ public class FreeTimeOpportunities {
         });
         if (arrivalIssues.isEmpty())
             return daily;
-        return new Schedule(tripId, userId, tripStart, tripEnd, revision, now, daily.opportunities().stream().map(o -> {
+        return new Schedule(daily.tripId(), daily.userId(), daily.tripStart(), daily.tripEnd(), daily.revision(), daily.assessedAt(),
+                daily.opportunities().stream().map(o -> {
             String issue = o.constrainingCommitment() == null ? null : arrivalIssues.get(o.constrainingCommitment().itineraryItemId());
             return issue == null ? o
-                    : new Opportunity(o.id(), o.localDate(), o.timeZone(), o.earliestStart(), null, null, o.before(), o.after(),
-                            o.suggestedOrigin(), "CLARIFICATION_REQUIRED", append(o.reasons(), issue), o.localEarliestStart(),
-                            o.localLatestEnd(), o.originBoundary(), o.overnight(), o.constrainingCommitment());
-        }).toList(), daily.warnings(), hours, hoursVersion);
+                    : o.withoutWindowEnd().withStatus("CLARIFICATION_REQUIRED").withNote(Opportunity.Reason.plain(issue));
+        }).toList(), daily.warnings(), daily.hours(), daily.hoursVersion());
     }
 
-    /** Builds the windows for each trip day between the sorted bookings, using the participant's exploration hours. */
+    private static Instant requiredArrival(Boundary boundary, Map<Long, Integer> leads) {
+        return boundary.start().minusSeconds(leads.get(boundary.itineraryItemId()) * 60L);
+    }
+
+    private static final class DayBuild {
+        final List<Boundary> items;
+        final Map<Long, Integer> leads;
+        final Set<Long> estimated;
+        final Instant now;
+        final ExplorationHours hours;
+        final List<Boundary> ordered;
+        final List<Opportunity> results = new ArrayList<>();
+        final Set<String> ids = new HashSet<>();
+        final Map<LocalDate, List<Boundary>> zonelessByDay = new HashMap<>();
+        final Set<LocalDate> placeholderDays = new HashSet<>();
+        Instant coveredUntil;
+
+        DayBuild(List<Boundary> items, Map<Long, Integer> leads, Set<Long> estimated, Instant now, ExplorationHours hours) {
+            this.items = items;
+            this.leads = leads;
+            this.estimated = estimated;
+            this.now = now;
+            this.hours = hours;
+            this.ordered = items.stream().filter(b -> b.start() != null)
+                    .sorted(Comparator.comparing((Boundary b) -> requiredArrival(b, leads)).thenComparing(Boundary::itineraryItemId))
+                    .toList();
+        }
+    }
+
     private static Schedule daily(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd, String revision, List<Boundary> items,
             Map<Long, Integer> leads, Set<Long> estimated, Instant now, ExplorationHours hours, long version, List<String> warnings) {
-        var results = new ArrayList<Opportunity>();
-        var ids = new HashSet<String>();
-        var ordered = items.stream().filter(b -> b.start() != null)
-                .sorted(Comparator.comparing((Boundary b) -> b.start().minusSeconds(leads.get(b.itineraryItemId()) * 60L))
-                        .thenComparing(Boundary::itineraryItemId))
-                .toList();
-        Instant coveredUntil = null;
-        // Per day, the items that have no zone yet (so they could not be placed on the clock).
-        var zonelessByDay = new HashMap<LocalDate, List<Boundary>>();
+        var b = new DayBuild(items, leads, estimated, now, hours);
         for (LocalDate date = tripStart; !date.isAfter(tripEnd); date = date.plusDays(1)) {
             var day = hours.day(date);
-            String zone = day.timeZone() != null ? day.timeZone() : hours.timeZone();
-            if (zone == null) {
-                final var d = date;
-                var zones = items.stream().filter(i -> i.localStart().toLocalDate().equals(d)).map(Boundary::timeZone)
-                        .filter(Objects::nonNull).distinct().toList();
-                if (zones.isEmpty())
-                    zones = items.stream().map(Boundary::timeZone).filter(Objects::nonNull).distinct().toList();
-                if (zones.size() == 1)
-                    zone = zones.getFirst();
-            }
+            String zone = zoneForDay(b, date, day);
             LocalDateTime localStart = date.atTime(day.dayStart()), localEnd = date.plusDays(day.endDayOffset()).atTime(day.dayEnd());
             Instant start = strict(localStart, zone), end = strict(localEnd, zone);
             if (start == null || end == null) {
-                if (localEnd.toInstant(ZoneOffset.MIN).isAfter(now)) {
-                    if (zone == null)
-                        calendarOnlyDay(results, ids, localStart, localEnd, items, leads,
-                                "Choose this day's timezone and resolve activity timezones before route evaluation.");
-                    else
-                        results.add(new Opportunity("day-" + date, date, zone, null, null, null, null, null, null,
-                                "CALENDAR_NEEDS_TIMEZONE",
-                                List.of("Exploration hours fall in an ambiguous or nonexistent local time. Adjust this day's hours."),
-                                localStart, localEnd, "DAY_START", day.endDayOffset() == 1));
-                }
+                addUnresolvedDay(b, date, day, zone, localStart, localEnd);
                 continue;
             }
             if (!end.isAfter(start))
                 throw new IllegalArgumentException("Day end must follow day start.");
-            if (coveredUntil != null && start.isBefore(coveredUntil))
-                start = coveredUntil;
-            if (coveredUntil == null || end.isAfter(coveredUntil))
-                coveredUntil = end;
+            if (b.coveredUntil != null && start.isBefore(b.coveredUntil))
+                start = b.coveredUntil;
+            if (b.coveredUntil == null || end.isAfter(b.coveredUntil))
+                b.coveredUntil = end;
             if (!start.isBefore(end))
                 continue;
-            final Instant periodStart = start, periodEnd = end;
-            var unresolved = items.stream()
-                    .filter(i -> i.start() == null
-                            && i.localStart().minusMinutes(leads.get(i.itineraryItemId())).toInstant(ZoneOffset.MAX).isBefore(periodEnd)
-                            && (i.localEnd() == null || i.localEnd().toInstant(ZoneOffset.MIN).isAfter(periodStart)))
-                    .toList();
-            if (!unresolved.isEmpty()) {
-                if (end.isAfter(now))
-                    results.add(new Opportunity("day-" + date, date, zone, null, end, null, unresolved.getFirst(), null, null,
-                            "CALENDAR_NEEDS_TIMEZONE", List.of("Resolve the timezone of "
-                                    + unresolved.stream().map(Boundary::title).toList() + " before verifying this day."),
-                            localStart, localEnd, "DAY_START", day.endDayOffset() == 1));
-                // Keep going: the items whose zones are known still cut the day, so one item without a zone does not hide the rest.
-                zonelessByDay.put(date, unresolved);
-            }
-            Instant cursor = start;
-            Boundary before = null, unknown = null;
-            boolean ended = false;
-            for (var next : ordered) {
-                Instant deadline = next.start().minusSeconds(leads.get(next.itineraryItemId()) * 60L);
-                if (deadline.isAfter(cursor)) {
-                    Instant limit = deadline.isBefore(end) ? deadline : end;
-                    if (limit.isAfter(cursor))
-                        addDaily(results, ids, date, cursor, limit, unknown == null ? before : unknown, next, zone, unknown != null,
-                                estimated, now, hours.minimumRestMinutes(), end, leads);
-                }
-                if (!deadline.isBefore(end)) {
-                    ended = true;
-                    break;
-                }
-                if (next.end() != null && !next.end().isAfter(periodStart)) {
-                    // Retain an endpoint only when it establishes the window start, not an independent day-start boundary.
-                    if (next.end().equals(periodStart) && (before == null || before.end() == null || next.end().isAfter(before.end())))
-                        before = next;
-                    if (unknown != null && !next.end().isBefore(unknown.start()))
-                        unknown = null;
-                } else if (next.end() == null) {
-                    unknown = next;
-                    if (deadline.isAfter(cursor))
-                        cursor = deadline;
-                } else if (!next.end().isBefore(cursor)) {
-                    cursor = next.end();
-                    before = next;
-                    unknown = null;
-                }
-                // A nested interval must never move the occupied frontier backwards.
-                if (!cursor.isBefore(end)) {
-                    ended = true;
-                    break;
-                }
-            }
-            if (!ended && cursor.isBefore(end))
-                addDaily(results, ids, date, cursor, end, unknown == null ? before : unknown, null, zone, unknown != null, estimated, now,
-                        hours.minimumRestMinutes(), end, leads);
+            addZonelessEntry(b, date, day, zone, localStart, localEnd, end);
+            addWindowsAroundItems(b, date, zone, start, end);
         }
-        var checkedResults = results.stream().map(window -> askForTimeZoneIfAffected(window, zonelessByDay.get(window.localDate()))).toList();
-        return new Schedule(tripId, userId, tripStart, tripEnd, revision, now, checkedResults, List.copyOf(warnings), hours, version);
+        return new Schedule(tripId, userId, tripStart, tripEnd, revision, now, askAboutZonelessItems(b), List.copyOf(warnings), hours,
+                version);
     }
 
-    /**
-     * A window that overlaps an item with no time zone cannot be trusted, so it is marked as needing that zone. The comparison
-     * uses the local clock times of both sides, so no zone has to be guessed. Windows the item does not touch stay as they are.
-     */
+    private static String zoneForDay(DayBuild b, LocalDate date, ExplorationHours.Day day) {
+        String zone = day.timeZone() != null ? day.timeZone() : b.hours.timeZone();
+        if (zone == null) {
+            var zones = b.items.stream().filter(i -> i.localStart().toLocalDate().equals(date)).map(Boundary::timeZone)
+                    .filter(Objects::nonNull).distinct().toList();
+            if (zones.isEmpty())
+                zones = b.items.stream().map(Boundary::timeZone).filter(Objects::nonNull).distinct().toList();
+            if (zones.size() == 1)
+                zone = zones.getFirst();
+        }
+        return zone;
+    }
+
+    private static void addUnresolvedDay(DayBuild b, LocalDate date, ExplorationHours.Day day, String zone, LocalDateTime localStart,
+            LocalDateTime localEnd) {
+        if (localEnd.toInstant(ZoneOffset.MIN).isAfter(b.now)) {
+            if (zone == null)
+                calendarOnlyDay(b.results, b.ids, localStart, localEnd, b.items, b.leads,
+                        "Choose this day's timezone and resolve activity timezones before route evaluation.");
+            else
+                b.results.add(new Opportunity("day-" + date, date, zone, null, null, null, null, null, null, "CALENDAR_NEEDS_TIMEZONE",
+                        List.of("Exploration hours fall in an ambiguous or nonexistent local time. Adjust this day's hours."),
+                        localStart, localEnd, "DAY_START", day.endDayOffset() == 1, null));
+        }
+    }
+
+    private static void addZonelessEntry(DayBuild b, LocalDate date, ExplorationHours.Day day, String zone, LocalDateTime localStart,
+            LocalDateTime localEnd, Instant end) {
+        // An item with no zone is compared by local clock times, so one evening's dinner never reaches the next morning.
+        var unresolved = b.items.stream().filter(i -> i.start() == null && touchesLocalDay(i, b.leads.get(i.itineraryItemId()),
+                localStart, localEnd)).toList();
+        if (unresolved.isEmpty())
+            return;
+        String resolveSentence = "Resolve the timezone of "
+                + unresolved.stream().map(Boundary::title).toList() + " before verifying this day.";
+        if (end.isAfter(b.now))
+            b.placeholderDays.add(date);
+        if (end.isAfter(b.now))
+            b.results.add(new Opportunity("day-" + date, date, zone, null, end, null, unresolved.getFirst(), null, null,
+                    "CALENDAR_NEEDS_TIMEZONE", localStart, localEnd, "DAY_START", day.endDayOffset() == 1, null,
+                    List.of(new Opportunity.Reason(Opportunity.RESOLVE_TIMEZONE, resolveSentence))));
+        // One item without a zone must not hide the rest.
+        b.zonelessByDay.put(date, unresolved);
+    }
+
+    private record DayFrame(LocalDate date, String zone, Instant end) {}
+
+    private record Axis<T extends Comparable<? super T>>(Function<Boundary, T> start, Function<Boundary, T> end,
+            Function<Boundary, T> deadline) {}
+
+    private interface WindowSink<T> {
+        void add(T from, T to, Boundary before, Boundary after, boolean unknown);
+    }
+
+    private static void addWindowsAroundItems(DayBuild b, LocalDate date, String zone, Instant start, Instant end) {
+        var day = new DayFrame(date, zone, end);
+        var axis = new Axis<Instant>(Boundary::start, Boundary::end, next -> requiredArrival(next, b.leads));
+        walkWindows(b.ordered, start, end, axis, (from, to, before, after, unknown) -> addDaily(b, day, from, to, before, after, unknown));
+    }
+
+    private static <T extends Comparable<? super T>> void walkWindows(List<Boundary> ordered, T periodStart, T periodEnd,
+            Axis<T> axis, WindowSink<T> sink) {
+        T cursor = periodStart;
+        Boundary previous = null, unknown = null;
+        for (var next : ordered) {
+            T deadline = axis.deadline().apply(next);
+            if (deadline.compareTo(cursor) > 0)
+                sink.add(cursor, deadline.compareTo(periodEnd) < 0 ? deadline : periodEnd, unknown == null ? previous : unknown, next,
+                        unknown != null);
+            if (deadline.compareTo(periodEnd) >= 0)
+                return;
+            T nextEnd = axis.end().apply(next);
+            if (nextEnd != null && nextEnd.compareTo(periodStart) <= 0) {
+                // Retain an endpoint only when it establishes the window start, not an independent day-start boundary.
+                T previousEnd = previous == null ? null : axis.end().apply(previous);
+                if (nextEnd.equals(periodStart) && (previousEnd == null || nextEnd.compareTo(previousEnd) > 0))
+                    previous = next;
+                if (unknown != null && nextEnd.compareTo(axis.start().apply(unknown)) >= 0)
+                    unknown = null;
+            } else if (nextEnd == null) {
+                unknown = next;
+                if (deadline.compareTo(cursor) > 0)
+                    cursor = deadline;
+            } else if (nextEnd.compareTo(cursor) >= 0) {
+                cursor = nextEnd;
+                previous = next;
+                unknown = null;
+            }
+            // A nested interval must never move the occupied frontier backwards.
+            if (cursor.compareTo(periodEnd) >= 0)
+                return;
+        }
+        if (cursor.compareTo(periodEnd) < 0)
+            sink.add(cursor, periodEnd, unknown == null ? previous : unknown, null, unknown != null);
+    }
+
+    private static List<Opportunity> askAboutZonelessItems(DayBuild b) {
+        var checkedResults = new ArrayList<Opportunity>();
+        for (var window : b.results) {
+            boolean isPlaceholder = window.id().equals("day-" + window.localDate());
+            var checked = isPlaceholder ? window : askForTimeZoneIfAffected(window, b.zonelessByDay.get(window.localDate()));
+            // A window that only exists because of the item without a zone is already covered by that day's one entry.
+            boolean duplicate = checked != window && b.placeholderDays.contains(window.localDate());
+            if (!duplicate)
+                checkedResults.add(checked);
+        }
+        return checkedResults;
+    }
+
+    private static boolean touchesLocalDay(Boundary item, int leadMinutes, LocalDateTime dayStart, LocalDateTime dayEnd) {
+        if (!item.localStart().minusMinutes(leadMinutes).isBefore(dayEnd))
+            return false;
+        return item.localEnd() == null ? !item.localStart().isBefore(dayStart) : item.localEnd().isAfter(dayStart);
+    }
+
     private static Opportunity askForTimeZoneIfAffected(Opportunity window, List<Boundary> zoneless) {
         if (zoneless == null || window.earliestStart() == null || window.localEarliestStart() == null)
             return window;
@@ -387,15 +462,12 @@ public class FreeTimeOpportunities {
                         : item.localEnd().isAfter(window.localEarliestStart()))).toList();
         if (touching.isEmpty())
             return window;
-        return new Opportunity(window.id(), window.localDate(), window.timeZone(), window.earliestStart(), window.latestEnd(),
-                window.calendarMinutes(), window.before(), window.after(), window.suggestedOrigin(), "CALENDAR_NEEDS_TIMEZONE",
-                append(window.reasons(), "Resolve the timezone of " + touching.stream().map(Boundary::title).toList()
-                        + " before verifying this window."),
-                window.localEarliestStart(), window.localLatestEnd(), window.originBoundary(), window.overnight(),
-                window.constrainingCommitment());
+        String resolveSentence = "Resolve the timezone of " + touching.stream().map(Boundary::title).toList()
+                + " before verifying this window.";
+        return window.withStatus("CALENDAR_NEEDS_TIMEZONE")
+                .withNote(new Opportunity.Reason(Opportunity.RESOLVE_TIMEZONE, resolveSentence));
     }
 
-    /** Where the next window should start from: the ending place of the previous booking when it is known, otherwise the booking itself. */
     private static Boundary originBoundary(Boundary before) {
         if (before == null || before.endingEvidence() == null || before.endingEvidence().reservationId() == null || before.flight())
             return before;
@@ -405,44 +477,63 @@ public class FreeTimeOpportunities {
                 !end.confirmed() || end.coordinates() == null, end.name(), end);
     }
 
-    /** Adds one daily window between two bookings, leaving out windows already in the past, and gives it a unique ID. */
-    private static void addDaily(List<Opportunity> results, Set<String> ids, LocalDate date, Instant rawStart, Instant end, Boundary before,
-            Boundary after, String zone,
-            boolean unknown, Set<Long> estimated, Instant now, int restMinutes, Instant dayEnd, Map<Long, Integer> leads) {
-        before = originBoundary(before);
+    private static boolean endsAtAddedPlace(Boundary before) {
+        var end = before.endingEvidence();
+        return end != null && end.reservationId() == null && end.placeId() != null && end.confirmed();
+    }
+
+    private static String windowId(Set<String> ids, Boundary before, Boundary after, LocalDate date) {
         String base = (before == null ? "trip-start" : before.itineraryItemId()) + "-"
                 + (after == null ? "trip-end" : after.itineraryItemId());
-        String id = ids.add(base) ? base : base + "-day-" + date;
-        if (!end.isAfter(now))
+        return ids.add(base) ? base : base + "-day-" + date;
+    }
+
+    private static void addDaily(DayBuild b, DayFrame day, Instant rawStart, Instant end, Boundary before, Boundary after,
+            boolean unknown) {
+        before = originBoundary(before);
+        String id = windowId(b.ids, before, after, day.date());
+        if (!end.isAfter(b.now))
             return;
-        Instant start = rawStart.isBefore(now) ? now : rawStart;
+        Instant start = rawStart.isBefore(b.now) ? b.now : rawStart;
         if (!start.isBefore(end))
             return;
-        var reasons = new ArrayList<String>();
-        if (unknown)
-            reasons.add("Enter the preceding activity's expected end; this estimate will not mark it complete.");
-        if (before != null && estimated.contains(before.itineraryItemId()))
-            reasons.add("Availability depends on your expected end, not verified completion.");
-        if (before != null && (before.coordinates() == null || before.flight()))
-            reasons.add("Choose the missing starting location.");
         Boundary constraint = after != null && after.start() != null
-                && !after.start().minusSeconds(leads.get(after.itineraryItemId()) * 60L).isAfter(end) ? after : null;
-        if (constraint != null && constraint.coordinates() == null)
-            reasons.add("Confirm the next meeting point.");
-        if (after != null && after.start() != null && end.equals(dayEnd)) {
-            long gap = Duration.between(end, after.start().minusSeconds(leads.get(after.itineraryItemId()) * 60L)).toMinutes();
-            if (gap >= 0 && gap < restMinutes && !end.atZone(ZoneId.of(zone)).toLocalDate().isBefore(date))
-                reasons.add("Only " + gap
-                        + " minutes of potential rest/preparation time before the next required arrival; this is not guaranteed sleep or "
-                        + "travel time.");
-        }
+                && !requiredArrival(after, b.leads).isAfter(end) ? after : null;
+        var reasons = windowReasons(b, day, end, before, after, constraint, unknown);
         String status = unknown ? "CLARIFICATION_REQUIRED"
-                : before != null && estimated.contains(before.itineraryItemId()) ? "ESTIMATED_AVAILABILITY" : "NEEDS_ROUTE_EVALUATION";
-        results.add(new Opportunity(id, date, zone, unknown ? null : start, end, unknown ? null : Duration.between(start, end).toMinutes(),
-                before, after, before == null || before.flight() ? null : before.coordinates(), status, List.copyOf(reasons),
-                unknown ? null : LocalDateTime.ofInstant(rawStart, ZoneId.of(zone)), LocalDateTime.ofInstant(end, ZoneId.of(zone)),
-                before != null ? "PREVIOUS_ACTIVITY" : rawStart.isBefore(now) || rawStart.equals(now) ? "NOW" : "DAY_START",
-                !date.equals(end.atZone(ZoneId.of(zone)).toLocalDate()), constraint));
+                : before != null && b.estimated.contains(before.itineraryItemId()) ? "ESTIMATED_AVAILABILITY" : "NEEDS_ROUTE_EVALUATION";
+        ZoneId zone = ZoneId.of(day.zone());
+        b.results.add(new Opportunity(id, day.date(), day.zone(), unknown ? null : start, end,
+                unknown ? null : Duration.between(start, end).toMinutes(), before, after,
+                before == null || before.flight() ? null : before.coordinates(), status,
+                unknown ? null : LocalDateTime.ofInstant(rawStart, zone), LocalDateTime.ofInstant(end, zone),
+                before != null ? "PREVIOUS_ACTIVITY" : rawStart.isBefore(b.now) || rawStart.equals(b.now) ? "NOW" : "DAY_START",
+                !day.date().equals(end.atZone(zone).toLocalDate()), constraint, List.copyOf(reasons)));
+    }
+
+    private static List<Opportunity.Reason> windowReasons(DayBuild b, DayFrame day, Instant end, Boundary before, Boundary after,
+            Boundary constraint, boolean unknown) {
+        var reasons = new ArrayList<Opportunity.Reason>();
+        if (unknown)
+            reasons.add(Opportunity.Reason.plain(
+                    "Enter the preceding activity's expected end; this estimate will not mark it complete."));
+        if (before != null && b.estimated.contains(before.itineraryItemId()))
+            reasons.add(Opportunity.Reason.plain("Availability depends on your expected end, not verified completion."));
+        if (before != null && (before.coordinates() == null && !endsAtAddedPlace(before) || before.flight()))
+            reasons.add(Opportunity.Reason.plain("Choose the missing starting location."));
+        if (constraint != null && constraint.coordinates() == null)
+            reasons.add(Opportunity.Reason.plain("Confirm the next meeting point."));
+        if (after != null && after.start() != null && end.equals(day.end())) {
+            long gap = Duration.between(end, requiredArrival(after, b.leads)).toMinutes();
+            int restMinutes = b.hours.minimumRestMinutes();
+            if (gap >= 0 && gap < restMinutes && !end.atZone(ZoneId.of(day.zone())).toLocalDate().isBefore(day.date())) {
+                String restSentence = "Only " + gap
+                        + " minutes of potential rest/preparation time before the next required arrival; this is not guaranteed sleep or "
+                        + "travel time.";
+                reasons.add(new Opportunity.Reason(Opportunity.REST_TIME, restSentence));
+            }
+        }
+        return reasons;
     }
 
     /** Wall-clock labels remain inspectable; they never authorize routing without resolved instants. */
@@ -451,60 +542,23 @@ public class FreeTimeOpportunities {
         LocalDate date = start.toLocalDate();
         var ordered = items.stream().sorted(Comparator.comparing(i -> i.localStart().minusMinutes(leads.get(i.itineraryItemId()))))
                 .toList();
-        LocalDateTime cursor = start;
-        Boundary before = null, unknown = null;
-        boolean finished = false;
-        for (var next : ordered) {
-            var deadline = next.localStart().minusMinutes(leads.get(next.itineraryItemId()));
-            if (deadline.isAfter(cursor))
-                addCalendar(output, ids, date, cursor, deadline.isBefore(end) ? deadline : end, unknown == null ? before : unknown, next,
-                        unknown != null, reason);
-            if (!deadline.isBefore(end)) {
-                finished = true;
-                break;
-            }
-            if (next.localEnd() != null && !next.localEnd().isAfter(start)) {
-                if (next.localEnd().equals(start)
-                        && (before == null || before.localEnd() == null || next.localEnd().isAfter(before.localEnd())))
-                    before = next;
-                if (unknown != null && !next.localEnd().isBefore(unknown.localStart()))
-                    unknown = null;
-            } else if (next.localEnd() == null) {
-                unknown = next;
-                if (deadline.isAfter(cursor))
-                    cursor = deadline;
-            } else if (!next.localEnd().isBefore(cursor)) {
-                cursor = next.localEnd();
-                before = next;
-                unknown = null;
-            }
-            if (!cursor.isBefore(end)) {
-                finished = true;
-                break;
-            }
-        }
-        if (!finished && cursor.isBefore(end))
-            addCalendar(output, ids, date, cursor, end, unknown == null ? before : unknown, null, unknown != null, reason);
+        var axis = new Axis<LocalDateTime>(Boundary::localStart, Boundary::localEnd,
+                next -> next.localStart().minusMinutes(leads.get(next.itineraryItemId())));
+        walkWindows(ordered, start, end, axis,
+                (from, to, before, after, unknown) -> addCalendar(output, ids, date, from, to, before, after, unknown, reason));
     }
 
-    /** Adds one calendar-based window between two bookings, if it has a positive length, and gives it a unique ID. */
     private static void addCalendar(List<Opportunity> output, Set<String> ids, LocalDate date, LocalDateTime start, LocalDateTime end,
             Boundary before, Boundary after, boolean unknown, String reason) {
         if (!start.isBefore(end))
             return;
         before = originBoundary(before);
-        String base = (before == null ? "trip-start" : before.itineraryItemId()) + "-"
-                + (after == null ? "trip-end" : after.itineraryItemId());
-        String id = ids.add(base) ? base : base + "-day-" + date;
+        String id = windowId(ids, before, after, date);
         output.add(new Opportunity(id, date, null, null, null, null, before, after, null,
                 unknown ? "CLARIFICATION_REQUIRED" : "CALENDAR_NEEDS_TIMEZONE", List.of(reason), unknown ? null : start, end,
-                before == null ? "DAY_START" : "PREVIOUS_ACTIVITY", !date.equals(end.toLocalDate())));
+                before == null ? "DAY_START" : "PREVIOUS_ACTIVITY", !date.equals(end.toLocalDate()), after));
     }
 
-    /**
-     * Finds the selected window in the schedule; refuses if the schedule changed or the window is gone, needs clarification or has no
-     * usable times.
-     */
     public Opportunity require(Schedule schedule, Selection selected) {
         if (selected == null || !schedule.revision().equals(selected.revision()))
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -518,7 +572,6 @@ public class FreeTimeOpportunities {
         return opportunity;
     }
 
-    /** Converts a local time to an exact instant, or null when the zone is missing or the time is ambiguous or does not exist. */
     private static Instant strict(LocalDateTime local, String zone) {
         if (local == null || zone == null)
             return null;
@@ -530,27 +583,21 @@ public class FreeTimeOpportunities {
         }
     }
 
-    /**
-     * One plain sentence for each fixed group item that nobody is assigned to, such as "A fixed group item on 14 Nov,
-     * 09:00-11:00 has nobody assigned yet. It is not assumed to apply to every traveler.", so the screen never shows raw data.
-     */
     static List<String> unassignedWarnings(List<CommitmentReader.Unassigned> unassigned) {
         return unassigned.stream().map(item -> "A fixed group item " + whenText(item) + " has nobody assigned yet. "
                 + "It is not assumed to apply to every traveler.").toList();
     }
 
-    /** Tells the traveler, one sentence per item, that a fixed group item nobody is assigned to may overlap this window. */
     private static String overlapReason(List<CommitmentReader.Unassigned> overlapping) {
         return String.join(" ", overlapping.stream().map(item -> "A fixed group item " + whenText(item)
                 + " may overlap this window and has nobody assigned yet, so this window's availability cannot be confirmed.").toList());
     }
 
-    /** "on 14 Nov, 09:00-11:00", "on 14 Nov at 09:00", "from 14 Nov, 22:00 to 15 Nov, 01:00" or "with no start time". */
     private static String whenText(CommitmentReader.Unassigned item) {
         if (item.start() == null)
             return "with no start time";
-        var day = java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
-        var clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
+        var day = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+        var clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
         String from = item.start().format(day) + ", " + item.start().format(clock);
         if (item.end() == null)
             return "on " + item.start().format(day) + " at " + item.start().format(clock);
@@ -565,17 +612,7 @@ public class FreeTimeOpportunities {
         return List.copyOf(result);
     }
 
-    private static List<String> append(List<String> list, String value) {
-        var result = new ArrayList<>(list);
-        result.add(value);
-        return List.copyOf(result);
-    }
-
     private static String revision(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+        return Hashes.sha256Hex(value);
     }
 }

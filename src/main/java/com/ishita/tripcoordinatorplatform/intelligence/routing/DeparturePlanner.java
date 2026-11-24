@@ -4,9 +4,8 @@ import com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates;
 import org.springframework.stereotype.Service;
 import java.time.*;
 import java.util.Optional;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 
-// Pure derived plan: a future WATCH snapshot can version/store its derived timing,
-// but this service neither schedules work nor persists Google response content.
 @Service
 public class DeparturePlanner {
     public record DeparturePlan(int schemaVersion, Instant calculatedAt, Instant expiresAt,
@@ -29,10 +28,11 @@ public class DeparturePlanner {
         RouteEstimate route = initial.get();
         Instant leave = requiredArrival.minus(Duration.between(route.departureAt(), route.arrivalAt()));
         if (mode == TravelMode.WALK) {
-            RouteEstimate shifted = new RouteEstimate(mode, leave, requiredArrival, route.distanceMeters(), route.warnings(), route.attributions());
+            RouteEstimate shifted = new RouteEstimate(mode, leave, requiredArrival, route.distanceMeters(), route.warnings(),
+                    route.attributions());
             return Optional.of(plan(calculatedAt, leave, requiredArrival, shifted, true));
         }
-        // Traffic is departure-dependent. Bound iteration and never claim an unchecked estimate fits.
+        // Traffic depends on departure, so iteration is bounded and an unchecked estimate is never claimed to fit.
         for (int attempt = 0; attempt < 2; attempt++) {
             if (leave.isBefore(earliestDeparture)) return Optional.of(plan(calculatedAt, leave, requiredArrival, route, false));
             requireBudget(requestDeadline);
@@ -47,7 +47,7 @@ public class DeparturePlanner {
         return Optional.of(plan(calculatedAt, leave, requiredArrival, route, false));
     }
     private void requireBudget(Instant deadline) {
-        if (Instant.now().isAfter(deadline)) throw new com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException("EXPLORE request time budget reached");
+        if (Instant.now().isAfter(deadline)) throw new ProviderUnavailableException("EXPLORE request time budget reached");
     }
     private DeparturePlan plan(Instant now, Instant leave, Instant arrival, RouteEstimate route, boolean verified) {
         return new DeparturePlan(1, now, now.plusSeconds(300), leave, arrival, route, verified);
