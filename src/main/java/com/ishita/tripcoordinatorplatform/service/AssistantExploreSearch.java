@@ -13,6 +13,7 @@ import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
 import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferencesService;
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Service;
@@ -35,12 +37,13 @@ public class AssistantExploreSearch {
     private final FreeTimeOpportunities opportunities;
     private final TravellerPreferencesService preferences;
     private final ExploreService explore;
+    private final Clock clock;
     private final int searchesPerHour;
     // In memory per server, like ExploreRequestGuard.
     private final Map<UUID, Deque<Instant>> recentSearches = new HashMap<>();
 
     public AssistantExploreSearch(TripAccessService access, FreeTimeOpportunities opportunities,
-            TravellerPreferencesService preferences, ExploreService explore,
+            TravellerPreferencesService preferences, ExploreService explore, ObjectProvider<Clock> clocks,
             @Value("${app.ai.assistant.explore-searches-per-hour:3}") int searchesPerHour) {
         if (searchesPerHour < 1)
             throw new IllegalArgumentException("Invalid Ask AI Explore search limit");
@@ -48,6 +51,7 @@ public class AssistantExploreSearch {
         this.opportunities = opportunities;
         this.preferences = preferences;
         this.explore = explore;
+        this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.searchesPerHour = searchesPerHour;
     }
 
@@ -55,7 +59,7 @@ public class AssistantExploreSearch {
         if (tripId == null)
             return new Failure(Error.INVALID_ARGUMENT, "This conversation has no trip to search in.");
         access.requireMembership(tripId, actorId);
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         var windows = usableWindows(tripId, actorId, now);
         var usable = windows.usable();
         if (usable.isEmpty())
@@ -83,7 +87,7 @@ public class AssistantExploreSearch {
 
     public ExploreRequest planContext(Long tripId, Long actorId, String windowId) {
         access.requireMembership(tripId, actorId);
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         var windows = usableWindows(tripId, actorId, now);
         var chosen = windowId == null ? null : choose(windows.usable(), windowId);
         if (chosen == null)
@@ -122,7 +126,7 @@ public class AssistantExploreSearch {
         return null;
     }
 
-    synchronized boolean allowSearch(UUID conversationId, Instant now) {
+    private synchronized boolean allowSearch(UUID conversationId, Instant now) {
         recentSearches.values().forEach(starts -> starts.removeIf(at -> !at.isAfter(now.minusSeconds(3600))));
         recentSearches.values().removeIf(Deque::isEmpty);
         var starts = recentSearches.computeIfAbsent(conversationId, ignored -> new ArrayDeque<>());

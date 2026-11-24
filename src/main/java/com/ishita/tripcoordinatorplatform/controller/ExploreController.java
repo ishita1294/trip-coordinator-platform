@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.web.server.ResponseStatusException;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.*;
@@ -51,8 +50,11 @@ public class ExploreController {
     private final FreeTimeOpportunities opportunities;
     private final ExploreScenarios scenarios;
     private final AssistantExploreSearch assistantSearch;
+    private final ExploreRestPlanning restPlanning;
+    private final ExplorePlanService plans;
     public ExploreController(ExploreService explore, ExploreLookups lookups, FreeTimeOpportunities opportunities,
-            ExploreScenarios scenarios, AssistantExploreSearch assistantSearch, CurrentUser currentUser, TripAccessService access) {
+            ExploreScenarios scenarios, AssistantExploreSearch assistantSearch, ExploreRestPlanning restPlanning,
+            ExplorePlanService plans, CurrentUser currentUser, TripAccessService access) {
         this.currentUser = currentUser;
         this.access = access;
         this.explore = explore;
@@ -60,9 +62,9 @@ public class ExploreController {
         this.opportunities = opportunities;
         this.scenarios = scenarios;
         this.assistantSearch = assistantSearch;
+        this.restPlanning = restPlanning;
+        this.plans = plans;
     }
-    @Autowired private ExploreRestPlanning restPlanning;
-    @Autowired private ExplorePlanService plans;
     @PostMapping("/assistant-plan-context")
     public ResponseEntity<ExploreRequest> assistantPlanContext(@PathVariable Long tripId, @RequestParam String windowId) {
         Long actor = currentUser.require().getId();
