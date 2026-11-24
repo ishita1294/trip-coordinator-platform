@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
 import { formatTime } from '../utils/dateFormat.js';
+import PlacePlan from './PlacePlan.jsx';
 import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
 import './TravelAssistant.css';
 
@@ -29,6 +30,7 @@ function mergeMessages(previous, incoming) {
   return [...messages.values()].sort((a, b) => a.sequence - b.sequence);
 }
 
+const NO_PLACES = { cards: [], timeZone: null, windowId: null };
 const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
 
 function placeLabels(content, places, savedIds) {
@@ -89,8 +91,9 @@ function zoneLabel(value, zone) {
   }
 }
 
-function PlaceCards({ places, timeZone }) {
-  const cards = places.filter(card => card?.place?.placeId && typeof card.name === 'string');
+function PlaceCards({ shown, tripId }) {
+  const { timeZone, windowId } = shown;
+  const cards = shown.cards.filter(card => card?.place?.placeId && typeof card.name === 'string');
   if (!cards.length) return null;
   const zoneText = zoneLabel(cards[0].place.visitStartsAt, timeZone);
   const clock = value => formatTime(value, { zone: timeZone });
@@ -104,6 +107,8 @@ function PlaceCards({ places, timeZone }) {
       {zoneText && <span>{place.opensAt && place.closesAt
         ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
         : 'Opening hours not listed'}</span>}
+      {tripId != null && windowId && zoneText
+        && <PlacePlan tripId={tripId} windowId={windowId} timeZone={timeZone} place={place} />}
     </li>)}</ul>
     <Credits attributions={cards.flatMap(card => card.attributions || [])} />
   </section>;
@@ -138,7 +143,7 @@ function SavedPlaces({ placeIds, labels, details, onShowDetails }) {
   </section>;
 }
 
-function MessageText({ message, places = [], timeZone = null, details = {}, onShowDetails = null }) {
+function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, onShowDetails = null }) {
   let content = message.content;
   let sources = [];
   if (message.role === 'ASSISTANT') {
@@ -152,12 +157,12 @@ function MessageText({ message, places = [], timeZone = null, details = {}, onSh
         : ref.includes('original document') ? 'Original document' : 'Saved booking'))];
     }
   }
-  const savedIds = message.role === 'ASSISTANT' && places.length === 0 ? message.placeIds || [] : [];
-  const labels = message.role === 'ASSISTANT' ? placeLabels(content, places, savedIds) : null;
+  const savedIds = message.role === 'ASSISTANT' && shown.cards.length === 0 ? message.placeIds || [] : [];
+  const labels = message.role === 'ASSISTANT' ? placeLabels(content, shown.cards, savedIds) : null;
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
-    {message.role === 'ASSISTANT' && places.length > 0 && <PlaceCards places={places} timeZone={timeZone} />}
+    {message.role === 'ASSISTANT' && shown.cards.length > 0 && <PlaceCards shown={shown} tripId={tripId} />}
     {savedIds.length > 0 && onShowDetails
       && <SavedPlaces placeIds={savedIds} labels={labels} details={details} onShowDetails={onShowDetails} />}</>;
 }
@@ -272,7 +277,9 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     if (result.userMessage) setOptimisticText('');
     if (result.status === 'COMPLETED' && result.assistantMessage && result.places?.length > 0) {
       setPlaceCards(previous => ({
-        ...previous, [result.assistantMessage.sequence]: { cards: result.places, timeZone: result.placesTimeZone },
+        ...previous, [result.assistantMessage.sequence]: {
+          cards: result.places, timeZone: result.placesTimeZone, windowId: result.placesWindowId,
+        },
       }));
     }
     if (result.status === 'RUNNING') {
@@ -409,8 +416,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
       {messages.map(message => <article key={message.sequence}
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
-        <MessageText message={message} places={placeCards[message.sequence]?.cards}
-          timeZone={placeCards[message.sequence]?.timeZone} details={placeDetails}
+        <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} details={placeDetails}
           onShowDetails={tripId == null ? null : showPlaceDetails} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}

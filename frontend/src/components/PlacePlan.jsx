@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import * as api from '../api/assistantApi.js';
+import PlanPreview from './PlanPreview.jsx';
+import { roundUpToFive } from '../utils/visitTimes.js';
+
+const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
+
+export default function PlacePlan({ tripId, windowId, timeZone, place }) {
+  const [destinations, setDestinations] = useState([]);
+  const [destinationId, setDestinationId] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [submission, setSubmission] = useState(null);
+  const [added, setAdded] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState('');
+  const visitMinutes = Math.round((Date.parse(place.visitEndsAt) - Date.parse(place.visitStartsAt)) / 60000);
+
+  async function check(destination, startsAt, notice = '') {
+    setBusy('preview');
+    setMessage(notice);
+    setPreview(null);
+    setSubmission(null);
+    try {
+      const context = await api.readPlanContext(tripId, windowId);
+      const visitAt = new Date(roundUpToFive(Date.parse(startsAt))).toISOString();
+      const plan = { context, stops: [{ placeId: place.placeId, destinationId: Number(destination), visitMinutes, visitAt }] };
+      const result = await api.previewPlan(tripId, plan);
+      if (!['READY', 'REVIEW_REQUIRED'].includes(result.status) || result.visits?.length !== 1)
+        throw new Error(result.reasons?.join(' ') || 'This place could not be planned.');
+      setPreview(result);
+      setSubmission({ requestId: crypto.randomUUID(), explicitlyApproved: true, previewToken: result.token, plan });
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function start() {
+    setBusy('loading');
+    setMessage('');
+    let found;
+    try {
+      found = await api.readDestinations(tripId);
+    } catch (error) {
+      setMessage(error.message);
+      setBusy('');
+      return;
+    }
+    if (found.length === 0) {
+      setMessage('Add a destination to this trip first.');
+      setBusy('');
+      return;
+    }
+    setDestinations(found);
+    if (found.length > 1) {
+      setChoosing(true);
+      setBusy('');
+      return;
+    }
+    setDestinationId(String(found[0].id));
+    await check(found[0].id, place.visitStartsAt);
+  }
+
+  async function add() {
+    setBusy('add');
+    setMessage('');
+    try {
+      const saved = await api.applyPlan(tripId, submission);
+      if (saved.requestId !== submission.requestId || saved.itineraryItemIds?.length !== 1)
+        throw new Error('The save response was incomplete.');
+      setPreview(null);
+      setAdded(true);
+    } catch (error) {
+      if (error.code === 'PREVIEW_STALE') {
+        await check(destinationId, place.visitStartsAt, STALE_NOTICE);
+        return;
+      }
+      setMessage(error.message);
+    }
+    setBusy('');
+  }
+
+  if (added) return <p role="status">Added to your plan</p>;
+  return <div className="assistant-plan">
+    {!preview && !choosing && <button type="button" disabled={!!busy} onClick={start}>{busy ? 'Checking…' : 'Plan this'}</button>}
+    {choosing && !preview && <p>
+      <label>Destination <select value={destinationId} onChange={event => setDestinationId(event.target.value)}>
+        <option value="">Choose…</option>
+        {destinations.map(destination => <option key={destination.id} value={destination.id}>{destination.name}</option>)}
+      </select></label>
+      <button type="button" disabled={!destinationId || !!busy} onClick={() => check(destinationId, place.visitStartsAt)}>
+        Check plan</button>
+    </p>}
+    {message && <p role="status">{message}</p>}
+    {preview && <PlanPreview preview={preview} timeZone={timeZone} busy={busy} stale=""
+      onUse={(placeId, at) => check(destinationId, at)} onAdd={add} />}
+  </div>;
+}
