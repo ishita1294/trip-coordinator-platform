@@ -1,5 +1,7 @@
 package com.ishita.tripcoordinatorplatform.service;
 
+import java.time.ZoneId;
+import java.util.Objects;
 import com.ishita.tripcoordinatorplatform.model.*;
 import com.ishita.tripcoordinatorplatform.repository.*;
 import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
@@ -50,15 +52,15 @@ public class ItineraryItemService {
 
     /**
      * Checks an optional time zone sent with an item. Nothing sent (or blank) means "no zone". Anything else must be a real
-     * zone name such as Asia/Kolkata, otherwise the request is refused with a plain message. We never pick a zone ourselves.
+     * zone name such as Area/City, otherwise the request is refused with a plain message. We never pick a zone ourselves.
      */
     static String checkedTimeZone(String timeZone) {
         if (timeZone == null || timeZone.isBlank())
             return null;
         String name = timeZone.trim();
-        if (!java.time.ZoneId.getAvailableZoneIds().contains(name))
+        if (!ZoneId.getAvailableZoneIds().contains(name))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Time zone must be a zone name such as Asia/Kolkata or Europe/Rome.");
+                    "Time zone must be a zone name in the form Area/City.");
         return name;
     }
 
@@ -81,20 +83,14 @@ public class ItineraryItemService {
 
         if (item.getEndDateTime() != null
                 && item.getEndDateTime().isBefore(item.getStartDateTime())) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    REASON_END_BEFORE_START
-            );
+            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "END_BEFORE_START", REASON_END_BEFORE_START);
         }
 
 
 
         Itinerary itinerary = itineraryRepository.findByTrip_Id(tripId)
                 .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Itinerary not found for this trip"
-                        )
+                        new CodedStatusException(HttpStatus.NOT_FOUND, "ITINERARY_NOT_FOUND", "Itinerary not found for this trip")
                 );
 
         if (activityId != null && reservationId != null) {
@@ -141,9 +137,11 @@ public class ItineraryItemService {
                 );
             }
 
-            if(reservation.getConfirmedExtraction()!=null && (!java.util.Objects.equals(item.getStartDateTime(),reservation.getStartDateTime())
-                    || !java.util.Objects.equals(item.getEndDateTime(),reservation.getEndDateTime())))
-                throw new ResponseStatusException(HttpStatus.CONFLICT,"Document-linked itinerary timing must match the authoritative booking.");
+            if(reservation.getConfirmedExtraction()!=null && (!Objects.equals(item.getStartDateTime(),reservation.getStartDateTime())
+                    || !Objects.equals(item.getEndDateTime(),reservation.getEndDateTime())))
+                throw new CodedStatusException(
+                        HttpStatus.CONFLICT, "DOCUMENT_LINKED",
+                        "Document-linked itinerary timing must match the authoritative booking.");
             item.setReservation(reservation);
         }
 
@@ -153,19 +151,13 @@ public class ItineraryItemService {
                 && (request.getParticipantIds() == null
                 || request.getParticipantIds().isEmpty())) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    REASON_PARTICIPANT_NEEDED
-            );
+            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "PARTICIPANT_NEEDED", REASON_PARTICIPANT_NEEDED);
         }
 
         if (item.getStartDateTime().toLocalDate().isBefore(trip.getStartDate())
                 || item.getStartDateTime().toLocalDate().isAfter(trip.getEndDate())) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Itinerary item must be within trip dates"
-            );
+            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "OUTSIDE_TRIP_DATES", "Itinerary item must be within trip dates");
         }
 
 
@@ -175,17 +167,11 @@ public class ItineraryItemService {
         if (item.getEndDateTime() != null
                 && item.getEndDateTime().isBefore(item.getStartDateTime())) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    REASON_END_BEFORE_START
-            );
+            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "END_BEFORE_START", REASON_END_BEFORE_START);
         }
 
         if (exactDuplicateExists(trip, request)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    REASON_ALREADY_EXISTS
-            );
+            throw new CodedStatusException(HttpStatus.CONFLICT, "ALREADY_EXISTS", REASON_ALREADY_EXISTS);
         }
 
         ItineraryItem savedItem = itineraryItemRepository.save(item);
@@ -199,11 +185,6 @@ public class ItineraryItemService {
         return savedItem;
     }
 
-    /**
-     * Assigns participants when a new itinerary item is created.
-     * Solo trips automatically use the owner; group trips require
-     * at least one explicitly selected trip member.
-     */
     private void assignParticipants(
             Trip trip,
             ItineraryItem itineraryItem,
@@ -245,10 +226,7 @@ public class ItineraryItemService {
 
 
         if (itineraryRepository.findByTrip_Id(tripId).isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Itinerary not found for this trip"
-            );
+            throw new CodedStatusException(HttpStatus.NOT_FOUND, "ITINERARY_NOT_FOUND", "Itinerary not found for this trip");
         }
 
         return itineraryItemRepository
@@ -267,10 +245,7 @@ public class ItineraryItemService {
                 itineraryItemRepository
                         .findByIdAndItinerary_Trip_Id(itemId, tripId)
                         .orElseThrow(() ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND,
-                                        "Itinerary item not found"
-                                )
+                                new CodedStatusException(HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND", "Itinerary item not found")
                         );
 
         if (activityId != null && reservationId != null) {
@@ -283,15 +258,14 @@ public class ItineraryItemService {
         if (updatedItem.getEndDateTime() != null
                 && updatedItem.getEndDateTime().isBefore(updatedItem.getStartDateTime())) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    REASON_END_BEFORE_START
-            );
+            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "END_BEFORE_START", REASON_END_BEFORE_START);
         }
         // Refuse a bad zone name before anything on the item is changed.
         String newTimeZone = checkedTimeZone(updatedItem.getTimeZone());
         if(existingItem.getReservation()!=null && existingItem.getReservation().getConfirmedExtraction()!=null)
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Document-linked itinerary facts require the booking correction/amendment workflow.");
+            throw new CodedStatusException(
+                    HttpStatus.CONFLICT, "DOCUMENT_LINKED",
+                    "Document-linked itinerary facts require the booking correction/amendment workflow.");
 
         Trip trip = existingItem.getItinerary().getTrip();
 
@@ -335,9 +309,11 @@ public class ItineraryItemService {
                 );
             }
 
-            if(reservation.getConfirmedExtraction()!=null && (!java.util.Objects.equals(updatedItem.getStartDateTime(),reservation.getStartDateTime())
-                    || !java.util.Objects.equals(updatedItem.getEndDateTime(),reservation.getEndDateTime())))
-                throw new ResponseStatusException(HttpStatus.CONFLICT,"Document-linked itinerary timing must match the authoritative booking.");
+            if(reservation.getConfirmedExtraction()!=null && (!Objects.equals(updatedItem.getStartDateTime(),reservation.getStartDateTime())
+                    || !Objects.equals(updatedItem.getEndDateTime(),reservation.getEndDateTime())))
+                throw new CodedStatusException(
+                        HttpStatus.CONFLICT, "DOCUMENT_LINKED",
+                        "Document-linked itinerary timing must match the authoritative booking.");
             existingItem.setReservation(reservation);
             existingItem.setActivity(null);
         }
@@ -365,7 +341,9 @@ public class ItineraryItemService {
     ) {
 
         if(item.getReservation()!=null && item.getReservation().getConfirmedExtraction()!=null)
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Document-linked itinerary timing requires the booking correction/amendment workflow.");
+            throw new CodedStatusException(
+                    HttpStatus.CONFLICT, "DOCUMENT_LINKED",
+                    "Document-linked itinerary timing requires the booking correction/amendment workflow.");
         item.setStartDateTime(startDateTime);
         item.setEndDateTime(endDateTime);
 
@@ -386,19 +364,12 @@ public class ItineraryItemService {
                 itineraryItemRepository
                         .findByIdAndItinerary_Trip_Id(itemId, tripId)
                         .orElseThrow(() ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND,
-                                        "Itinerary item not found"
-                                )
+                                new CodedStatusException(HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND", "Itinerary item not found")
                         );
 
         itineraryItemRepository.delete(existingItem);
     }
 
-    /**
-     * Normalizes an itinerary item title for duplicate comparison
-     * without changing the value stored or displayed to the user.
-     */
     private String normalizeTitle(String title) {
         return title
                 .trim()
@@ -406,11 +377,6 @@ public class ItineraryItemService {
                 .toLowerCase(Locale.ROOT);
     }
 
-    /**
-     * Finds itinerary items with the same schedule and normalized title.
-     * These are only duplicate candidates; participants and linked
-     * activity/reservation still need to be compared.
-     */
     private boolean exactDuplicateExists(
             Trip trip,
             CreateItineraryItemRequest request
@@ -498,10 +464,7 @@ public class ItineraryItemService {
                 || startDateTime.toLocalDate().isAfter(trip.getEndDate())
                 || (endDateTime != null && endDateTime.toLocalDate().isAfter(trip.getEndDate()))) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Itinerary item must be within trip dates"
-            );
+            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "OUTSIDE_TRIP_DATES", "Itinerary item must be within trip dates");
         }
     }
 
