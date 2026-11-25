@@ -1,18 +1,23 @@
 package com.ishita.tripcoordinatorplatform.intelligence.explore;
 
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
-import java.time.Instant;
-import java.util.*;
 
-/**
- * Decides whether an Explore search may start right now. It limits how many searches run at once overall and per traveler,
- * how many a traveler may start per minute, and refuses an identical search that is already running or just finished.
- * Everything is held in memory only; no responses or provider content are kept.
- */
+// TODO: these limits are in memory per server, not shared across ECS tasks.
+/** Limits concurrent searches, searches per minute and identical repeats. No provider content is kept. */
 @Component
 @Profile("!document-worker")
 public class ExploreRequestGuard {
@@ -26,7 +31,7 @@ public class ExploreRequestGuard {
     private final int concurrentLimit, travelerConcurrentLimit, requestsPerMinute, duplicateSeconds;
     private int active;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ExploreRequestGuard(@Value("${app.explore.max-concurrent-requests:8}") int concurrentLimit,
             @Value("${app.explore.max-concurrent-per-traveler:2}") int travelerConcurrentLimit,
             @Value("${app.explore.max-requests-per-minute:6}") int requestsPerMinute,
@@ -37,32 +42,48 @@ public class ExploreRequestGuard {
         this.requestsPerMinute = requestsPerMinute; this.duplicateSeconds = duplicateSeconds;
     }
 
-    public Permit begin(Long tripId, ExploreRequest request, boolean fresh, Instant now) {
-        return begin(tripId, request.userId(), request, fresh, now);
-    }
     public Permit begin(Long tripId, Long actorId, ExploreRequest request, boolean fresh, Instant now) {
-        // Observation timestamps do not make an otherwise identical fresh search new.
-        // Freshness/source/accuracy changes do matter, as do all scheduling clarifications.
-        var clarifications = new TreeMap<Long, String>();
-        if (request.timeZoneClarifications() != null)
-            request.timeZoneClarifications().forEach(c -> clarifications.put(c.itineraryItemId(), c.timeZone()));
-        var search = new Search(tripId, Arrays.asList(request.userId(), request.originPlaceId(), request.location()==null?null:request.location().coordinates(), request.location()==null?null:request.location().source(),
+        // Observation timestamps do not make an identical fresh search new; freshness, source and accuracy changes do.
+        var clarifications = ExploreRequestValidator.timeZoneClarifications(request);
+        var search = new Search(tripId, Arrays.asList(request.userId(), request.originPlaceId(),
+                request.location()==null?null:request.location().coordinates(), request.location()==null?null:request.location().source(),
                 request.location()==null?null:request.location().accuracyMeters(), fresh, request.journeyModes(),
                 request.preference() == null ? ExplorePreference.ANYTHING : request.preference(),
-                request.intent(), request.workflow(), request.opportunity(), request.departureAt(), request.minimumVisitMinutes(), request.scheduleTimeZone(), request.commitmentOverride(), Map.copyOf(clarifications), request.evaluatedPlaceIds() == null ? Set.of() : Set.copyOf(request.evaluatedPlaceIds()), request.continuation()));
+                request.intent(), request.workflow(), request.opportunity(), request.departureAt(), request.minimumVisitMinutes(),
+                        request.scheduleTimeZone(), request.commitmentOverride(), Map.copyOf(clarifications),
+                        request.evaluatedPlaceIds() == null ? Set.of() : Set.copyOf(request.evaluatedPlaceIds()), request.continuation()));
         return admit(actorId, search, now);
-    }
-    public Permit beginContext(Long tripId, Long userId, Instant now) { return beginContext(tripId, userId, null, now); }
-    public Permit beginContext(Long tripId, Long userId, Long itemId, Instant now) {
-        return beginContext(tripId, userId, userId, itemId, now);
     }
     public Permit beginContext(Long tripId, Long actorId, Long travelerId, Long itemId, Instant now) {
         return admit(actorId, new Search(tripId, Arrays.asList("COMMITMENT_CONTEXT", travelerId, itemId)), now);
     }
+    static final int ORIGIN_LOOKUPS_PER_MINUTE = 10;
+    private final Map<Long, Deque<Instant>> originLookups = new HashMap<>();
+
+    public synchronized void beginOriginLookup(Long actorId, Instant now) {
+        allowLookup(originLookups, ORIGIN_LOOKUPS_PER_MINUTE, "starting-place", actorId, now);
+    }
+
+    static final int MEETING_LOOKUPS_PER_MINUTE = 10;
+    private final Map<Long, Deque<Instant>> meetingLookups = new HashMap<>();
+
+    /** The screen may ask twice in a few seconds, so repeats are allowed and never blocked as a duplicate search. */
+    public synchronized void beginMeetingPointLookup(Long actorId, Instant now) {
+        allowLookup(meetingLookups, MEETING_LOOKUPS_PER_MINUTE, "meeting-point", actorId, now);
+    }
+
+    private void allowLookup(Map<Long, Deque<Instant>> recent, int most, String kind, Long actorId, Instant now) {
+        recent.values().forEach(starts -> starts.removeIf(at -> !at.isAfter(now.minusSeconds(60))));
+        recent.values().removeIf(Deque::isEmpty);
+        var starts = recent.computeIfAbsent(actorId, ignored -> new ArrayDeque<>());
+        if (starts.size() >= most)
+            throw limit("Too many " + kind + " lookups for this account. Retry after the rolling one-minute window.");
+        starts.addLast(now);
+    }
+
     public Permit beginComparison(Long tripId, Long userId, Object inputs, Instant now) {
         return admit(userId, new Search(tripId, List.of("SCENARIOS", inputs)), now);
     }
-    /** Applies all the limits above and, if the search is allowed, returns a permit that must be closed when it ends. */
     private synchronized Permit admit(Long userId, Search search, Instant now) {
         travelers.values().forEach(t -> {
             t.starts.removeIf(at -> !at.isAfter(now.minusSeconds(60)));
