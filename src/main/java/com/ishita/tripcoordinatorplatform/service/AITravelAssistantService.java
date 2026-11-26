@@ -43,6 +43,7 @@ public class AITravelAssistantService {
     private final AssistantReadOnlyTools tools;
     private final ObjectProvider<AssistantModel> model;
     private final JsonMapper json;
+    private final LookupRequestReader requestReader;
     private final boolean enabled;
     private final AssistantProgress progress;
     private final DestinationRepository destinationRepository;
@@ -61,6 +62,7 @@ public class AITravelAssistantService {
         this.tools = tools;
         this.model = model;
         this.json = json.rebuild().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
+        this.requestReader = new LookupRequestReader(this.json);
         this.enabled = enabled;
     }
 
@@ -79,7 +81,7 @@ public class AITravelAssistantService {
             var execution = new Execution(tripId, conversationId, actor, claim, selectedTripId, deviceTimeZone);
             return execution.run(content);
         } catch (RuntimeException failure) {
-            String code = failure instanceof TurnFailure f ? f.code
+            String code = failure instanceof AnswerError f ? f.code
                     : failure instanceof ResponseStatusException r && r.getStatusCode().value() == 404
                             ? "ACCESS_CHANGED"
                             : "MODEL_OR_TURN_FAILED";
@@ -116,52 +118,33 @@ public class AITravelAssistantService {
         final Long initialTripId, selectedTripId;
         final UUID id;
         final AIConversationTurnService.Claim claim;
-        final List<ResponseInputItem> input = new ArrayList<>();
-        final Set<String> callIds = new HashSet<>();
-        final Set<Long> identified = new LinkedHashSet<>();
-        final Map<Long, Long> bookingTrips = new LinkedHashMap<>();
-        final Set<Long> identifiedTrips = new LinkedHashSet<>();
-        final Map<Long, BookingInformation> information = new LinkedHashMap<>();
-        final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
-        // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
-        final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
-        final Map<String, Pattern> offeredNames = new LinkedHashMap<>();
-        String offeredWindowId;
-        String offeredTimeZone;
-        boolean exploreSearched;
-        final Instant deadline = Instant.now().plusSeconds(240);
+        final LookupHistory history;
         // createdAt is persisted once; retries and recovery retain this temporal reference.
         final Instant asOf;
         final String deviceTimeZone;
-        PendingSearch pending;
-        PendingTripSearch pendingTrips;
-        int calls, modelCalls, preloadCharacters;
-        boolean preloading;
-        final Map<BookingSearch, Set<Long>> searchedGroups = new LinkedHashMap<>();
-        final Map<DiscoverBookings, Integer> discoveryArguments = new LinkedHashMap<>();
 
         Execution(Long tripId, UUID id, Long actor, AIConversationTurnService.Claim claim, Long selectedTripId, String deviceTimeZone) {
             this.tripId = tripId;
             this.id = id;
             this.actor = actor;
             this.claim = claim;
-            pending = claim.context().pendingSearch();
-            pendingTrips = claim.context().pendingTripSearch();
+            history = new LookupHistory(tripId, id, actor, claim, turns);
             asOf = claim.turn().createdAt();
             this.deviceTimeZone = BookingDaySearch.validTimeZone(deviceTimeZone);
             initialTripId = conversations.authorize(tripId, id, actor).tripId();
+            var pending = history.pending;
             if (pending != null && pending.scope() == BookingScope.TRIP) {
                 Long target = pending.tripId() != null ? pending.tripId() : initialTripId;
-                pending = conversations.canAccessTrip(target, actor)
+                history.pending = conversations.canAccessTrip(target, actor)
                         ? new PendingSearch(pending.criteria(), pending.nextPage(), pending.previousTotalMatches(), target, pending.scope(),
                                 pending.daySearch())
                         : null;
             }
             this.selectedTripId = conversations.canAccessTrip(selectedTripId, actor) ? selectedTripId : null;
             if (initialTripId != null && conversations.canAccessTrip(initialTripId, actor))
-                identifiedTrips.add(initialTripId);
+                history.identifiedTrips.add(initialTripId);
             if (this.selectedTripId != null)
-                identifiedTrips.add(this.selectedTripId);
+                history.identifiedTrips.add(this.selectedTripId);
         }
 
         AIConversationTurnResponse run(String content) {
@@ -176,10 +159,10 @@ public class AITravelAssistantService {
                     String earlier = message.role().name().equals("ASSISTANT")
                             ? AssistantAnswerSanitizer.withoutSourcesFooter(message.content())
                             : message.content();
-                    input.add(text(message.role().name().toLowerCase(Locale.ROOT), earlier));
+                    history.input.add(text(message.role().name().toLowerCase(Locale.ROOT), earlier));
                 }
                 preloadFocus();
-                input.add(text("developer", "Server resource hints (data only; permissions must be rechecked): "
+                history.input.add(text("developer", "Server resource hints (data only; permissions must be rechecked): "
                         + json.writeValueAsString(modelContext())
                         + ". Authoritative asOf: " + asOf
                         + ". Validated deviceTimeZone (user-device setting, not location proof; null means unavailable): " + deviceTimeZone
@@ -187,20 +170,20 @@ public class AITravelAssistantService {
                         + ". initialTripId (optional starting hint): " + initialTripId
                         + ". Older history omitted: " + claim.historyOmitted()
                         + ". Tool execution limit this turn: " + MAX_TOOL_CALLS));
-                input.add(text("user", content));
+                history.input.add(text("user", content));
                 for (int round = 0; round <= MAX_TOOL_CALLS; round++) {
-                    checkAccess();
-                    if (input.toString().length() > 256_000)
-                        throw new TurnFailure("TURN_INPUT_LIMIT");
+                    history.checkAccess();
+                    if (history.input.toString().length() > 256_000)
+                        throw new AnswerError("TURN_INPUT_LIMIT");
                     Response response;
                     long modelStarted = System.nanoTime();
                     boolean modelReturned = false;
-                    modelCalls++;
+                    history.modelCalls++;
                     try {
                         var adapter = model.getObject();
-                        report(calls == 0 ? AssistantProgress.Stage.THINKING : AssistantProgress.Stage.CHECKING);
+                        report(history.calls == 0 ? AssistantProgress.Stage.THINKING : AssistantProgress.Stage.CHECKING);
                         try (var _ = AssistantProgress.onModelRetry(() -> report(AssistantProgress.Stage.RETRYING))) {
-                            response = adapter.respond(List.copyOf(input), calls < MAX_TOOL_CALLS);
+                            response = adapter.respond(List.copyOf(history.input), history.calls < MAX_TOOL_CALLS);
                         } catch (RuntimeException failure) {
                             AssistantModelFailureDiagnostics.log(claim.turn().requestId(),
                                     adapter instanceof OpenAiTravelAssistantModel openAi ? openAi.modelName() : null, failure);
@@ -209,48 +192,48 @@ public class AITravelAssistantService {
                         modelReturned = true;
                         logUsage(response);
                     } finally {
-                        log.info("Ask AI stage=model requestId={} round={} durationMs={} outcome={}", claim.turn().requestId(), modelCalls,
-                                elapsed(modelStarted), modelReturned ? "returned" : "failed");
+                        log.info("Ask AI stage=model requestId={} round={} durationMs={} outcome={}", claim.turn().requestId(),
+                                history.modelCalls, elapsed(modelStarted), modelReturned ? "returned" : "failed");
                     }
-                    checkAccess();
+                    history.checkAccess();
                     if (response.error().isPresent() || response.incompleteDetails().isPresent()
                             || !response.status().filter(ResponseStatus.COMPLETED::equals).isPresent())
-                        throw new TurnFailure("MODEL_RESPONSE_INCOMPLETE");
+                        throw new AnswerError("MODEL_RESPONSE_INCOMPLETE");
                     var requested = response.output().stream().flatMap(o -> o.functionCall().stream()).toList();
                     if (requested.isEmpty()) {
                         String answer = response.output().stream().flatMap(o -> o.message().stream()).flatMap(m -> m.content().stream())
                                 .flatMap(c -> c.outputText().stream()).map(t -> t.text()).collect(Collectors.joining());
-                        return complete(parse(answer, Reply.class));
+                        return complete(requestReader.parse(answer, Reply.class));
                     }
-                    if (calls >= MAX_TOOL_CALLS || requested.size() > MAX_TOOL_CALLS - calls)
+                    if (history.calls >= MAX_TOOL_CALLS || requested.size() > MAX_TOOL_CALLS - history.calls)
                         return budgetReached();
                     // OpenAI needs these response items to continue after a tool call. Keep them in memory only.
                     for (var item : response.output()) {
                         if (item.functionCall().isPresent())
-                            input.add(ResponseInputItem.ofFunctionCall(item.functionCall().get()));
+                            history.input.add(ResponseInputItem.ofFunctionCall(item.functionCall().get()));
                         else if (item.reasoning().isPresent())
-                            input.add(ResponseInputItem.ofReasoning(item.reasoning().get()));
+                            history.input.add(ResponseInputItem.ofReasoning(item.reasoning().get()));
                         else if (item.message().isPresent())
-                            input.add(ResponseInputItem.ofResponseOutputMessage(item.message().get()));
+                            history.input.add(ResponseInputItem.ofResponseOutputMessage(item.message().get()));
                         else
-                            throw new TurnFailure("UNSUPPORTED_MODEL_OUTPUT");
+                            throw new AnswerError("UNSUPPORTED_MODEL_OUTPUT");
                     }
                     for (var function : requested) {
-                        if (function.callId().isBlank() || !callIds.add(function.callId()))
-                            throw new TurnFailure("INVALID_TOOL_CALL_ID");
-                        calls++;
+                        if (function.callId().isBlank() || !history.callIds.add(function.callId()))
+                            throw new AnswerError("INVALID_TOOL_CALL_ID");
+                        history.calls++;
                         Result result;
                         ReadOnlyAssistantTool.Call call = null;
                         try {
-                            call = arguments(function);
+                            call = requestReader.arguments(function, asOf, deviceTimeZone);
                             report(AssistantProgress.Stage.CHECKING);
-                            if (call instanceof ExploreSearch && exploreSearched)
+                            if (call instanceof ExploreSearch && history.exploreSearched)
                                 result = new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED,
                                         "Only one place search is allowed per turn.");
                             else
                                 result = executeTool(call, false);
                             if (call instanceof ExploreSearch && searchRan(result))
-                                exploreSearched = true;
+                                history.exploreSearched = true;
                         } catch (BookingDaySearch.TimeZoneRequired missing) {
                             result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,
                                     "A valid IANA timezone is required for this day search. Ask the user which timezone to use; do not "
@@ -265,22 +248,22 @@ public class AITravelAssistantService {
                                     + "a smaller discovery page.\"}";
                         else {
                             if (AIConversationService.containsCredentials(payload))
-                                throw new TurnFailure("SENSITIVE_TOOL_CONTENT");
+                                throw new AnswerError("SENSITIVE_TOOL_CONTENT");
                             // Revalidate the original data; temporal annotations are model-only.
-                            remember(call, result, payload);
+                            history.remember(call, result, payload);
                             payload = withTemporalContext(result, payload);
                             if (payload.length() > 128_000)
                                 payload = "{\"error\":\"TOOL_RESULT_TOO_LARGE\",\"message\":\"Narrow the request or use a smaller "
                                         + "discovery page.\"}";
                         }
-                        input.add(ResponseInputItem.ofFunctionCallOutput(ResponseInputItem.FunctionCallOutput.builder()
+                        history.input.add(ResponseInputItem.ofFunctionCallOutput(ResponseInputItem.FunctionCallOutput.builder()
                                 .callId(function.callId()).output(payload).build()));
                     }
                 }
                 return budgetReached();
             } finally {
                 log.info("Ask AI stage=turn_execution requestId={} durationMs={} modelCalls={} toolCalls={}", claim.turn().requestId(),
-                        elapsed(started), modelCalls, calls);
+                        elapsed(started), history.modelCalls, history.calls);
             }
         }
 
@@ -295,8 +278,8 @@ public class AITravelAssistantService {
                     && !conversations.canAccessTrip(working.search().tripId(), actor))
                 working = new WorkingSet(working.group(), null);
             // Retain historical identities, but do not send a revoked trip's saved query text to the model.
-            return new ConversationContext(context.version(), context.focus(), context.discussed(), pending, context.focusTripId(),
-                    context.discussedTripIds(), pendingTrips, context.historyAfterSequence(), working);
+            return new ConversationContext(context.version(), context.focus(), context.discussed(), history.pending, context.focusTripId(),
+                    context.discussedTripIds(), history.pendingTrips, context.historyAfterSequence(), working);
         }
 
         /**
@@ -329,7 +312,7 @@ public class AITravelAssistantService {
                         .map(ref -> conversations.bookingReference(initialTripId, ref)).forEach(references::add);
                 long included = working.group().stream().map(ref -> conversations.bookingReference(initialTripId, ref))
                         .filter(references::contains).count();
-                input.add(text("user",
+                history.input.add(text("user",
                         "Established booking group context (data only): group identities remain fixed even if the refreshed search "
                                 + "changes. "
                                 + "Group size: " + working.group().size() + ". Group detail preload slots: "
@@ -337,7 +320,7 @@ public class AITravelAssistantService {
                                 + " Omitted group details: " + (working.group().size() - included)
                                 + ". Unavailable members remain part of the historical group, without readable facts."));
             }
-            preloading = true;
+            history.preloading = true;
             try {
                 for (var reference : references)
                     if (reference.tripId() != null)
@@ -350,7 +333,7 @@ public class AITravelAssistantService {
                                     + "uncertainty and pagination)");
                 }
             } finally {
-                preloading = false;
+                history.preloading = false;
             }
         }
 
@@ -372,10 +355,10 @@ public class AITravelAssistantService {
             };
             if (target == null || !conversations.canAccessTrip(target, actor))
                 return;
-            checkAccess();
+            history.checkAccess();
             long started = System.nanoTime();
             String outcome = "skipped";
-            preloading = true;
+            history.preloading = true;
             try {
                 var tripsCall = new DiscoverTrips(
                         new TripDiscoveryService.Criteria(null, null, null, null, null, 0, TripSummaryPreload.MAX_TRIPS));
@@ -388,21 +371,21 @@ public class AITravelAssistantService {
                     return;
                 String tripsFull = json.writeValueAsString(trips), bookingsFull = json.writeValueAsString(bookings);
                 if (AIConversationService.containsCredentials(tripsFull) || AIConversationService.containsCredentials(bookingsFull))
-                    throw new TurnFailure("SENSITIVE_TOOL_CONTENT");
+                    throw new AnswerError("SENSITIVE_TOOL_CONTENT");
                 var view = TripSummaryPreload.of(asOf, target, d.value(), t.value());
                 String text = TripSummaryPreload.label(view, basis) + " (data only): " + json.writeValueAsString(view);
-                if (preloadCharacters + text.length() > 128_000) {
+                if (history.preloadCharacters + text.length() > 128_000) {
                     outcome = "too_large";
                     return;
                 }
-                rememberSummary(tripsCall, t, tripsFull, bookingsCall, d, bookingsFull);
-                preloadCharacters += text.length();
-                input.add(text("user", text));
+                history.rememberSummary(tripsCall, t, tripsFull, bookingsCall, d, bookingsFull);
+                history.preloadCharacters += text.length();
+                history.input.add(text("user", text));
                 addDestinations(target);
                 addTripNotes(target);
                 outcome = view.complete() ? "complete" : "truncated";
             } finally {
-                preloading = false;
+                history.preloading = false;
                 log.info("Ask AI stage=trip_summary_preload requestId={} tripId={} durationMs={} outcome={}", claim.turn().requestId(),
                         target, elapsed(started), outcome);
             }
@@ -416,34 +399,19 @@ public class AITravelAssistantService {
             if (places.isEmpty())
                 return;
             String text = "Trip destinations (data only): " + json.writeValueAsString(places);
-            if (preloadCharacters + text.length() > 128_000)
+            if (history.preloadCharacters + text.length() > 128_000)
                 return;
-            preloadCharacters += text.length();
-            input.add(text("user", text));
+            history.preloadCharacters += text.length();
+            history.input.add(text("user", text));
         }
 
         /** Gives the model the traveller's trip notes, labelled as wishes, not facts. */
         private void addTripNotes(Long tripId) {
             String text = tripRepository.findById(tripId).map(t -> TripNotesMessage.of(t.getTripNotes())).orElse(null);
-            if (text == null || preloadCharacters + text.length() > 128_000)
+            if (text == null || history.preloadCharacters + text.length() > 128_000)
                 return;
-            preloadCharacters += text.length();
-            input.add(text("user", text));
-        }
-
-        private void rememberSummary(DiscoverTrips tripsCall, Trips trips, String tripsFull, DiscoverBookings bookingsCall,
-                Discovery bookings, String bookingsFull) {
-            if (trips.value().status() != TripDiscoveryService.Status.INVALID_CRITERIA) {
-                trips.value().candidates().forEach(candidate -> identifiedTrips.add(candidate.tripId()));
-                successfulReads.put(tripsCall, tripsFull);
-            }
-            for (var candidate : bookings.value().candidates()) {
-                Long target = candidate.tripId() != null ? candidate.tripId() : bookings.tripId();
-                identified.add(candidate.reservationId());
-                bookingTrips.put(candidate.reservationId(), target);
-                identifiedTrips.add(target);
-            }
-            successfulReads.put(bookingsCall, bookingsFull);
+            history.preloadCharacters += text.length();
+            history.input.add(text("user", text));
         }
 
         /**
@@ -451,25 +419,25 @@ public class AITravelAssistantService {
          * note, and results that look like credentials fail the turn.
          */
         private void preload(ReadOnlyAssistantTool.Call call, String label) {
-            checkAccess();
+            history.checkAccess();
             long started = System.nanoTime();
             Result result = executeTool(call, false);
             String payload = json.writeValueAsString(result);
             if (AIConversationService.containsCredentials(payload))
-                throw new TurnFailure("SENSITIVE_TOOL_CONTENT");
+                throw new AnswerError("SENSITIVE_TOOL_CONTENT");
             String annotated = withTemporalContext(result, payload);
-            boolean oversized = payload.length() > 128_000 || annotated.length() + preloadCharacters > 128_000;
+            boolean oversized = payload.length() > 128_000 || annotated.length() + history.preloadCharacters > 128_000;
             if (oversized) {
                 annotated = "{\"error\":\"TOOL_RESULT_TOO_LARGE\",\"message\":\"Preload data was not supplied. Use explicit bounded "
                         + "tools; do not assume complete coverage.\"}";
             } else {
-                remember(call, result, payload);
-                preloadCharacters += annotated.length();
+                history.remember(call, result, payload);
+                history.preloadCharacters += annotated.length();
             }
             // Untrusted per-turn data, not a fabricated model function call or a saved message.
             String resource = call instanceof ReadBooking read ? " [bookingId=" + read.reservationId() + ", tripId=" + read.tripId() + "]"
                     : "";
-            input.add(text("user", label + resource + ": " + annotated));
+            history.input.add(text("user", label + resource + ": " + annotated));
             log.info("Ask AI stage=booking_preload requestId={} durationMs={} outcome={}", claim.turn().requestId(), elapsed(started),
                     result instanceof Failure failure ? failure.code().name() : oversized ? "too_large" : "returned");
         }
@@ -524,9 +492,9 @@ public class AITravelAssistantService {
                 var key = new DiscoverBookings(normalized,
                         search.tripId() == null && search.scope() == BookingScope.TRIP ? tripId : search.tripId(),
                         search.scope(), search.daySearch(), search.includeDetails());
-                Integer previous = discoveryArguments.get(key);
+                Integer previous = history.discoveryArguments.get(key);
                 if (!revalidation && previous == null)
-                    discoveryArguments.put(key, discoveryArguments.size() + 1);
+                    history.discoveryArguments.put(key, history.discoveryArguments.size() + 1);
                 var filters = new ArrayList<String>();
                 if (c != null) {
                     if (c.reservationId() != null)
@@ -567,8 +535,8 @@ public class AITravelAssistantService {
                                 + "includeDetails={} resultStatus={} nameMatching={} totalMatches={} returnedCount={} hasMore={} "
                                 + "enrichment={} detailsSucceeded={} detailsFailed={} detailFailureCategories={} normalizedRepeat={} "
                                 + "repeatOfSearch={} durationMs={}",
-                        claim.turn().requestId(), modelCalls, revalidation ? "revalidation" : preloading ? "preload" : "tool",
-                        search.scope(),
+                        claim.turn().requestId(), history.modelCalls,
+                        revalidation ? "revalidation" : history.preloading ? "preload" : "tool", search.scope(),
                         c == null ? null : c.mode(), filters, c == null ? null : c.page(), c == null ? null : c.pageSize(),
                         search.includeDetails(),
                         discovery != null ? discovery.value().status() : result instanceof Failure f ? f.code() : "EXECUTION_FAILED",
@@ -592,62 +560,12 @@ public class AITravelAssistantService {
                 response.usage().ifPresent(usage -> log.info(
                         "Ask AI usage requestId={} round={} model={} serviceTier={} inputTokens={} cachedInputTokens={} outputTokens={} "
                                 + "reasoningTokens={} cacheDiagnostics={}",
-                        claim.turn().requestId(), modelCalls, response.model(),
+                        claim.turn().requestId(), history.modelCalls, response.model(),
                         response.serviceTier().map(Response.ServiceTier::asString).orElse("not-reported"), usage.inputTokens(),
                         usage.inputTokensDetails().cachedTokens(), usage.outputTokens(), usage.outputTokensDetails().reasoningTokens(),
                         response.promptCacheDiagnostics().map(Object::toString).orElse("none")));
             } catch (RuntimeException unavailable) {
-                log.info("Ask AI usage requestId={} round={} available=false", claim.turn().requestId(), modelCalls);
-            }
-        }
-
-        private ReadOnlyAssistantTool.Call arguments(ResponseFunctionToolCall call) {
-            if (call.arguments() == null || call.arguments().length() > 20_000)
-                throw new IllegalArgumentException("Invalid tool argument size");
-            try {
-                return switch (call.name()) {
-                case "findTrips" -> new DiscoverTrips(parse(call.arguments(), TripDiscoveryService.Criteria.class));
-                case "findBookings" -> {
-                    var node = json.readTree(call.arguments());
-                    if (!(node instanceof ObjectNode object))
-                        throw new IllegalArgumentException("Expected object");
-                    var target = object.remove("tripId");
-                    Long trip = target == null || target.isNull() ? null : parse(target.toString(), Long.class);
-                    var scopeNode = object.remove("scope");
-                    BookingScope scope = scopeNode == null || scopeNode.isNull() ? BookingScope.TRIP
-                            : parse(scopeNode.toString(), BookingScope.class);
-                    var dayNode = object.remove("daySearch");
-                    BookingDaySearch day = dayNode == null || dayNode.isNull() ? null
-                            : parse(dayNode.toString(), BookingDaySearch.class).resolve(asOf, deviceTimeZone);
-                    var detailsNode = object.remove("includeDetails");
-                    if (detailsNode != null && !detailsNode.isNull() && !detailsNode.isBoolean())
-                        throw new IllegalArgumentException("includeDetails must be boolean");
-                    boolean details = detailsNode != null && detailsNode.isBoolean() && detailsNode.asBoolean();
-                    flattenGroup(object, "dates");
-                    flattenGroup(object, "advanced");
-                    yield new DiscoverBookings(parse(object.toString(), BookingDiscoveryCriteria.class), trip, scope, day, details);
-                }
-                case "getBookingInformation" -> parse(call.arguments(), ReadBooking.class);
-                case "explorePlaces" -> parse(call.arguments(), ExploreSearch.class);
-                default -> throw new IllegalArgumentException("Unsupported tool");
-                };
-            } catch (BookingDaySearch.TimeZoneRequired missing) {
-                throw missing;
-            } catch (RuntimeException invalid) {
-                throw new IllegalArgumentException("Invalid structured arguments");
-            }
-        }
-
-        private void flattenGroup(ObjectNode object, String group) {
-            var node = object.remove(group);
-            if (node == null || node.isNull())
-                return;
-            if (!(node instanceof ObjectNode fields))
-                throw new IllegalArgumentException("Expected object");
-            for (var name : fields.propertyNames()) {
-                if (object.has(name))
-                    throw new IllegalArgumentException("Duplicate argument");
-                object.set(name, fields.get(name));
+                log.info("Ask AI usage requestId={} round={} available=false", claim.turn().requestId(), history.modelCalls);
             }
         }
 
@@ -659,76 +577,14 @@ public class AITravelAssistantService {
             return failure.code() == ReadOnlyAssistantTool.Error.UNAVAILABLE || failure.code() == ReadOnlyAssistantTool.Error.CONFLICT;
         }
 
-        private void remember(ReadOnlyAssistantTool.Call call, Result result, String serialized) {
-            if (result instanceof Trips t) {
-                if (t.value().status() != TripDiscoveryService.Status.INVALID_CRITERIA) {
-                    t.value().candidates().forEach(candidate -> identifiedTrips.add(candidate.tripId()));
-                    successfulReads.put(call, serialized);
-                    var criteria = ((DiscoverTrips) call).criteria();
-                    if (t.value().hasMore())
-                        pendingTrips = new PendingTripSearch(criteria, t.value().page() + 1, t.value().totalMatches());
-                    else if (pendingTrips != null && sameTripSearch(pendingTrips.criteria(), criteria))
-                        pendingTrips = null;
-                }
-            } else if (result instanceof Discovery d) {
-                var value = d.value();
-                for (var detail : d.details())
-                    if (detail.information() != null)
-                        information.put(detail.reservationId(), detail.information());
-                for (var candidate : value.candidates()) {
-                    Long target = candidate.tripId() != null ? candidate.tripId() : d.tripId();
-                    identified.add(candidate.reservationId());
-                    bookingTrips.put(candidate.reservationId(),
-                            target);
-                    identifiedTrips.add(target);
-                }
-                if (value.status() == BookingDiscoveryResult.Status.UNIQUE || value.status() == BookingDiscoveryResult.Status.AMBIGUOUS
-                        || value.status() == BookingDiscoveryResult.Status.NO_MATCH) {
-                    successfulReads.put(call, serialized);
-                    if (d.tripId() != null)
-                        identifiedTrips.add(d.tripId());
-                    var search = (DiscoverBookings) call;
-                    if (!preloading) {
-                        var descriptor = new BookingSearch(search.criteria(), d.tripId(), search.scope(), search.daySearch());
-                        searchedGroups.remove(descriptor);
-                        searchedGroups.put(descriptor, value.candidates().stream().map(candidate -> candidate.reservationId())
-                                .collect(Collectors.toSet()));
-                    }
-                    if (value.hasMoreCandidates())
-                        pending = new PendingSearch(search.criteria(), value.page() + 1, value.totalMatches(), d.tripId(), search.scope(),
-                                search.daySearch());
-                    else if (pending != null && pending.scope() == search.scope() && Objects.equals(pending.daySearch(), search.daySearch())
-                            && Objects.equals(pending.tripId(), d.tripId()) && sameSearch(pending.criteria(), search.criteria()))
-                        pending = null;
-                }
-            } else if (result instanceof Information i) {
-                information.put(i.value().reservationId(), i.value());
-                identified.add(i.value().reservationId());
-                bookingTrips.put(i.value().reservationId(), i.tripId());
-                identifiedTrips.add(i.tripId());
-                successfulReads.put(call, serialized);
-            } else if (result instanceof ExploreOutcome outcome) {
-                offeredWindowId = outcome.windowId();
-                offeredTimeZone = outcome.timeZone();
-                var shown = new HashSet<String>();
-                outcome.places().forEach(place -> shown.add(place.placeId()));
-                for (var card : outcome.cards())
-                    if (shown.contains(card.place().placeId())) {
-                        offeredPlaces.put(card.place().placeId(), card);
-                        if (!card.name().isBlank())
-                            offeredNames.put(card.place().placeId(), wholeWord(card.name().strip()));
-                    }
-            }
-        }
-
-        private TurnFailure invalidTripReference(String reason, Reply reply, Set<Long> knownTrips) {
+        private AnswerError invalidTripReference(String reason, Reply reply, Set<Long> knownTrips) {
             log.info(
                     "Ask AI stage=reply_trip_validation requestId={} reason={} discussedTripsKnown={} tripFocusSet={} focusTripPresent={} "
                             + "focusTripKnown={}",
                     claim.turn().requestId(), reason, knownTrips.containsAll(reply.discussedTripIds()),
                     reply.tripFocusAction() == FocusAction.SET, reply.focusTripId() != null,
                     reply.focusTripId() != null && knownTrips.contains(reply.focusTripId()));
-            return new TurnFailure("INVALID_TRIP_REFERENCE");
+            return new AnswerError("INVALID_TRIP_REFERENCE");
         }
 
         private AIConversationTurnResponse complete(Reply reply) {
@@ -739,14 +595,14 @@ public class AITravelAssistantService {
                         || reply.focusAction() == null || reply.discussedReservationIds() == null
                         || reply.discussedReservationIds().size() > 20
                         || reply.sources() == null || reply.sources().size() > 20 || reply.discussedTripIds().size() > 20)
-                    throw new TurnFailure("INVALID_ASSISTANT_REPLY");
+                    throw new AnswerError("INVALID_ASSISTANT_REPLY");
                 // Recheck successful reads before returning the answer. Discard the reply if data or permissions changed.
-                for (var read : successfulReads.entrySet()) {
-                    checkAccess();
+                for (var read : history.successfulReads.entrySet()) {
+                    history.checkAccess();
                     if (!read.getValue().equals(json.writeValueAsString(executeTool(read.getKey(), true))))
-                        throw new TurnFailure("BOOKING_STATE_CHANGED");
+                        throw new AnswerError("BOOKING_STATE_CHANGED");
                 }
-                var known = new LinkedHashSet<Long>(identified);
+                var known = new LinkedHashSet<Long>(history.identified);
                 for (var r : claim.context().discussed())
                     known.add(r.id());
                 if (claim.context().focus() != null)
@@ -754,7 +610,7 @@ public class AITravelAssistantService {
                 if (claim.context().workingSet() != null)
                     claim.context().workingSet().group().forEach(ref -> known.add(ref.id()));
                 if (!known.containsAll(reply.discussedReservationIds()))
-                    throw new TurnFailure("INVALID_CONTEXT_REFERENCE");
+                    throw new AnswerError("INVALID_CONTEXT_REFERENCE");
                 var priorReferences = new LinkedHashMap<Long, ResourceReference>();
                 if (claim.context().workingSet() != null)
                     for (var ref : claim.context().workingSet().group())
@@ -764,16 +620,16 @@ public class AITravelAssistantService {
                 if (claim.context().focus() != null)
                     priorReferences.put(claim.context().focus().id(),
                             conversations.bookingReference(initialTripId, claim.context().focus()));
-                bookingTrips.forEach(
+                history.bookingTrips.forEach(
                         (booking, target) -> priorReferences.put(booking, new ResourceReference(ResourceType.BOOKING, booking, target)));
                 var focus = claim.context().focus() == null ? null : priorReferences.get(claim.context().focus().id());
                 if (reply.focusAction() == FocusAction.SET) {
                     if (reply.focusReservationId() == null || !known.contains(reply.focusReservationId()))
-                        throw new TurnFailure("INVALID_CONTEXT_REFERENCE");
+                        throw new AnswerError("INVALID_CONTEXT_REFERENCE");
                     focus = priorReferences.get(reply.focusReservationId());
                 } else {
                     if (reply.focusReservationId() != null)
-                        throw new TurnFailure("INVALID_CONTEXT_REFERENCE");
+                        throw new AnswerError("INVALID_CONTEXT_REFERENCE");
                     if (reply.focusAction() == FocusAction.CLEAR)
                         focus = null;
                 }
@@ -791,7 +647,7 @@ public class AITravelAssistantService {
                 }
                 while (discussed.size() > 20)
                     discussed.remove(discussed.getFirst());
-                var knownTrips = new LinkedHashSet<Long>(identifiedTrips);
+                var knownTrips = new LinkedHashSet<Long>(history.identifiedTrips);
                 knownTrips.addAll(claim.context().discussedTripIds());
                 if (claim.context().focusTripId() != null)
                     knownTrips.add(claim.context().focusTripId());
@@ -820,45 +676,45 @@ public class AITravelAssistantService {
                 while (discussedTrips.size() > 20)
                     discussedTrips.remove(discussedTrips.getFirst());
                 var working = workingSet(reply, priorReferences);
-                var context = new ConversationContext(1, focus, List.copyOf(discussed), pending, tripFocus, List.copyOf(discussedTrips),
-                        pendingTrips, claim.context().historyAfterSequence(), working);
+                var context = new ConversationContext(1, focus, List.copyOf(discussed), history.pending, tripFocus,
+                        List.copyOf(discussedTrips), history.pendingTrips, claim.context().historyAfterSequence(), working);
                 var unavailable = new HashSet<Long>();
                 for (var ref : conversations.authorize(tripId, id, actor).references())
                     if (ref.reference().type() == ResourceType.BOOKING
                             && ref.availability() == AIConversationResponse.Availability.UNAVAILABLE
-                            && !identified.contains(ref.reference().id()))
+                            && !history.identified.contains(ref.reference().id()))
                         unavailable.add(ref.reference().id());
-                information.forEach((booking, value) -> {
+                history.information.forEach((booking, value) -> {
                     if (value.presence() == BookingInformation.Presence.RESERVATION_DELETED)
                         unavailable.add(booking);
                 });
                 if (!unavailable.isEmpty())
                     context = new ConversationContext(1, focus != null && unavailable.contains(focus.id()) ? null : focus,
-                            discussed.stream().filter(r -> !unavailable.contains(r.id())).toList(), pending, tripFocus,
-                            List.copyOf(discussedTrips), pendingTrips, claim.context().historyAfterSequence(), working);
+                            discussed.stream().filter(r -> !unavailable.contains(r.id())).toList(), history.pending, tripFocus,
+                            List.copyOf(discussedTrips), history.pendingTrips, claim.context().historyAfterSequence(), working);
                 // The server builds the "Sources:" footer itself; anything the model wrote of that kind is removed first.
                 String answer = AssistantAnswerSanitizer.clean(reply.answer());
                 if (answer == null)
-                    throw new TurnFailure("INVALID_ANSWER_TEXT");
+                    throw new AnswerError("INVALID_ANSWER_TEXT");
                 var citations = new LinkedHashSet<String>();
                 for (var source : reply.sources()) {
-                    if (source == null || source.kind() == null || !identified.contains(source.reservationId()))
-                        throw new TurnFailure("INVALID_SOURCE_REFERENCE");
-                    var info = information.get(source.reservationId());
+                    if (source == null || source.kind() == null || !history.identified.contains(source.reservationId()))
+                        throw new AnswerError("INVALID_SOURCE_REFERENCE");
+                    var info = history.information.get(source.reservationId());
                     String citation = "Booking #" + source.reservationId();
                     if (source.kind() != SourceKind.CURRENT_BOOKING) {
                         if (info == null || info.source().status() != BookingInformation.SourceStatus.AVAILABLE
                                 || info.source().details() == null)
-                            throw new TurnFailure("INVALID_SOURCE_REFERENCE");
+                            throw new AnswerError("INVALID_SOURCE_REFERENCE");
                         var details = info.source().details();
                         if (source.kind() == SourceKind.ACCEPTED_CORRECTION && details.acceptedReviews().isEmpty())
-                            throw new TurnFailure("INVALID_SOURCE_REFERENCE");
+                            throw new AnswerError("INVALID_SOURCE_REFERENCE");
                         citation += " — "
                                 + (source.kind() == SourceKind.ORIGINAL_DOCUMENT ? "original document #" : "accepted review of document #")
                                 + details.documentId() + ", booking " + (details.bookingIndex() + 1);
                     } else {
                         if (info != null && info.current() == null)
-                            throw new TurnFailure("INVALID_SOURCE_REFERENCE");
+                            throw new AnswerError("INVALID_SOURCE_REFERENCE");
                         citation += " — current saved booking";
                     }
                     citations.add(citation);
@@ -866,13 +722,13 @@ public class AITravelAssistantService {
                 if (!citations.isEmpty())
                     answer += "\n\nSources: " + String.join("; ", citations) + ".";
                 var shownPlaces = referencedPlaces(reply, answer);
-                checkAccess();
+                history.checkAccess();
                 long persistenceStarted = System.nanoTime();
                 try {
                     var result = turns.finish(tripId, id, actor, claim.turn().requestId(), answer, context,
                             shownPlaces.stream().map(card -> card.place().placeId()).toList());
                     saved = true;
-                    return result.withPlaces(shownPlaces, offeredWindowId, offeredTimeZone);
+                    return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredTimeZone);
                 } finally {
                     log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", claim.turn().requestId(),
                             elapsed(persistenceStarted), saved ? "saved" : "failed");
@@ -890,14 +746,14 @@ public class AITravelAssistantService {
                 ids.add(token.group(1));
             var cards = new ArrayList<ExploreCard>();
             for (String placeId : ids) {
-                var card = offeredPlaces.get(placeId);
+                var card = history.offeredPlaces.get(placeId);
                 if (!PlaceIds.isValid(placeId) || card == null)
-                    throw new TurnFailure("INVALID_PLACE_REFERENCE");
+                    throw new AnswerError("INVALID_PLACE_REFERENCE");
                 cards.add(card);
             }
-            for (var name : offeredNames.values()) {
+            for (var name : history.offeredNames.values()) {
                 if (name.matcher(answer).find())
-                    throw new TurnFailure("PLACE_NAME_IN_ANSWER");
+                    throw new AnswerError("PLACE_NAME_IN_ANSWER");
             }
             return cards;
         }
@@ -911,27 +767,27 @@ public class AITravelAssistantService {
                 group = List.of();
             else if (reply.groupAction() == FocusAction.SET) {
                 if (reply.discussedReservationIds().isEmpty())
-                    throw new TurnFailure("INVALID_CONTEXT_REFERENCE");
+                    throw new AnswerError("INVALID_CONTEXT_REFERENCE");
                 group = reply.discussedReservationIds().stream().distinct().map(references::get).toList();
             } else if (!reply.discussedReservationIds().isEmpty()) {
                 group = reply.discussedReservationIds().stream().distinct().map(references::get).toList();
                 // A partial read/answer must not shrink an established group, including after revocation.
-                if (previous != null && searchedGroups.isEmpty() && reply.focusAction() != FocusAction.SET
+                if (previous != null && history.searchedGroups.isEmpty() && reply.focusAction() != FocusAction.SET
                         && previous.group().containsAll(group))
                     group = previous.group();
             } else if (reply.focusAction() == FocusAction.SET)
                 group = List.of(references.get(reply.focusReservationId()));
-            else if (!searchedGroups.isEmpty() || reply.focusAction() == FocusAction.CLEAR
+            else if (!history.searchedGroups.isEmpty() || reply.focusAction() == FocusAction.CLEAR
                     || reply.tripFocusAction() == FocusAction.SET && !Objects.equals(reply.focusTripId(), claim.context().focusTripId()))
                 group = List.of();
             else
                 group = previous == null ? List.of() : previous.group();
             BookingSearch search = null;
-            if (!searchedGroups.isEmpty()) {
+            if (!history.searchedGroups.isEmpty()) {
                 var ids = group.stream().map(ResourceReference::id).toList();
                 // A group combined from unrelated searches has no single authoritative query descriptor.
-                for (var entry : searchedGroups.entrySet())
-                    if (searchedGroups.size() == 1 || entry.getValue().containsAll(ids))
+                for (var entry : history.searchedGroups.entrySet())
+                    if (history.searchedGroups.size() == 1 || entry.getValue().containsAll(ids))
                         search = entry.getKey();
             } else if (previous != null && previous.group().containsAll(group) && reply.focusAction() != FocusAction.CLEAR
                     && reply.groupAction() != FocusAction.CLEAR
@@ -942,65 +798,20 @@ public class AITravelAssistantService {
 
         private AIConversationTurnResponse budgetReached() {
             String message = "This turn reached its read limit. I haven't completed the remaining checks. You can ask me to continue.";
-            if (pending != null)
-                message += " The last booking search has more results; its next page is " + pending.nextPage() + " (zero-based).";
-            if (pendingTrips != null)
-                message += " The last trip search has more results; its next page is " + pendingTrips.nextPage() + " (zero-based).";
+            if (history.pending != null)
+                message += " The last booking search has more results; its next page is " + history.pending.nextPage() + " (zero-based).";
+            if (history.pendingTrips != null)
+                message += " The last trip search has more results; its next page is " + history.pendingTrips.nextPage() + " (zero-based).";
             return complete(
                     new Reply(message, FocusAction.KEEP, null, List.of(), List.of(), FocusAction.KEEP, null, List.of(), null, List.of()));
         }
-
-        private void checkAccess() {
-            if (!Instant.now().isBefore(deadline))
-                throw new TurnFailure("TURN_TIME_LIMIT");
-            turns.requireActive(tripId, id, actor, claim.turn().requestId());
-        }
-    }
-
-    /**
-     * Reads JSON into the given type strictly: no unknown or duplicate fields, no trailing text, no nulls for numbers, and at most 20,000
-     * characters.
-     */
-    private <T> T parse(String value, Class<T> type) {
-        if (value == null || value.length() > 20_000)
-            throw new IllegalArgumentException("Invalid response size");
-        return json.readerFor(type).with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT).readValue(value);
-    }
-
-    private boolean sameTripSearch(TripDiscoveryService.Criteria a, TripDiscoveryService.Criteria b) {
-        return new TripDiscoveryService.Criteria(a.tripId(), a.name(), a.date(), a.fromDate(), a.toDate(), 0, a.pageSize())
-                .equals(new TripDiscoveryService.Criteria(b.tripId(), b.name(), b.date(), b.fromDate(), b.toDate(), 0, b.pageSize()));
-    }
-
-    private boolean sameSearch(BookingDiscoveryCriteria a, BookingDiscoveryCriteria b) {
-        // Pages belong to the same search only when their mode, filters and page size match.
-        return new BookingDiscoveryCriteria(a.reservationId(), a.bookingReference(), a.name(), a.provider(), a.type(), a.date(),
-                a.fromDate(), a.toDate(), a.contextReservationId(), 0, a.pageSize(), a.mode())
-                .equals(new BookingDiscoveryCriteria(b.reservationId(), b.bookingReference(), b.name(), b.provider(), b.type(), b.date(),
-                        b.fromDate(), b.toDate(), b.contextReservationId(), 0, b.pageSize(), b.mode()));
     }
 
     private static ResponseInputItem text(String role, String value) {
         return ResponseInputItem.ofEasyInputMessage(EasyInputMessage.builder().role(EasyInputMessage.Role.of(role)).content(value).build());
     }
 
-    private static Pattern wholeWord(String name) {
-        return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name) + "(?![\\p{L}\\p{N}])",
-                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    }
-
     private static long elapsed(long started) {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-    }
-
-    private static final class TurnFailure extends RuntimeException {
-        final String code;
-
-        TurnFailure(String code) {
-            super(code);
-            this.code = code;
-        }
     }
 }
