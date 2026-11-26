@@ -12,13 +12,6 @@ public record VisitFeasibility(PlaceCandidate place, Status status, Instant visi
     public enum Status { FEASIBLE, CONDITIONAL, INFEASIBLE }
 
     public record Reason(String code, String detail) {}
-    public VisitFeasibility(PlaceCandidate place, Status status, Instant visitStartsAt, Instant visitEndsAt,
-            Long availableVisitMinutes, RouteEstimate outbound, DeparturePlan returnPlan,
-            List<Reason> reasons, String explanation) {
-        this(place, status, visitStartsAt, visitEndsAt, availableVisitMinutes, outbound, returnPlan,
-                reasons, explanation, ExplanationKind.ACTIVITY_SENTENCE);
-    }
-
     public VisitFeasibility explained(String text) {
         return new VisitFeasibility(place, status, visitStartsAt, visitEndsAt, availableVisitMinutes,
                 outbound, returnPlan, reasons, text, ExplanationKind.ACTIVITY_SENTENCE);

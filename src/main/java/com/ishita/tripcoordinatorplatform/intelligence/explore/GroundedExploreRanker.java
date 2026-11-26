@@ -94,10 +94,6 @@ public class GroundedExploreRanker {
         return rank(candidates, preference, null, Map.of(), null);
     }
 
-    public Ranking rank(List<VisitFeasibility> candidates, ExplorePreference preference, String wishes) {
-        return rank(candidates, preference, wishes, Map.of(), null);
-    }
-
     /** The wishes are the traveller's own words, passed as data: a hint, never a fact or a command. */
     static String askText(ExplorePreference preference, String factsJson, String wishes) {
         String text = "Preference: " + preference + "\nFacts: " + factsJson;
