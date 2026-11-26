@@ -1,18 +1,31 @@
 package com.ishita.tripcoordinatorplatform.auth;
 
+import jakarta.servlet.DispatcherType;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.*;
-import org.springframework.context.annotation.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.core.*;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
-import java.net.URI;
-import java.util.Arrays;
+import org.springframework.web.client.RestOperations;
+import org.springframework.web.client.RestTemplate;
 
-/** Verifies Cognito access tokens and requires authentication for the listed API routes. All other routes are denied unless explicitly allowed. */
 @Configuration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfig {
@@ -23,16 +36,16 @@ public class SecurityConfig {
                           @Value("${app.auth.client-id}") String client,
                           @Value("${app.auth.api-scope}") String scope,
                           @Value("${app.auth.audience:}") String audience) {
-        var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(
-                java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(3))
-                        .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build());
-        factory.setReadTimeout(java.time.Duration.ofSeconds(5));
+        var factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+                        .followRedirects(HttpClient.Redirect.NEVER).build());
+        factory.setReadTimeout(Duration.ofSeconds(5));
         return configuredDecoder(issuer, jwks, client, scope, audience,
-                new org.springframework.web.client.RestTemplate(factory));
+                new RestTemplate(factory));
     }
 
     static NimbusJwtDecoder configuredDecoder(String issuer, String jwks, String client, String scope,
-                                              String audience, org.springframework.web.client.RestOperations http) {
+                                              String audience, RestOperations http) {
         requireHttps(issuer);
         requireHttps(jwks);
         if (!URI.create(jwks).getHost().equals(URI.create(issuer).getHost())) {
@@ -78,36 +91,47 @@ public class SecurityConfig {
                 .requestCache(c -> c.disable())
                 .authorizeHttpRequests(a -> a
                         // Allow Spring to render errors; direct requests to /error are still denied.
-                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/me",
                                 "/trips",
                                 "/trips/{id:[0-9]+}"
                         ).authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/ai/conversations", "/ai/conversations/{conversationId}/messages").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/ai/conversations",
+                                "/ai/conversations/{conversationId}/messages").authenticated()
                         .requestMatchers(HttpMethod.GET, "/ai/conversations", "/ai/conversations/{conversationId}",
                                 "/ai/conversations/{conversationId}/turns/{requestId}",
                                 // The "which step is my answer on?" route; routes not listed here are refused for everyone.
                                 "/ai/conversations/{conversationId}/turns/{requestId}/stage").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/ai/conversations").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}",
+                        .requestMatchers(HttpMethod.POST,
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages").authenticated()
+                        .requestMatchers(HttpMethod.GET,
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}",
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}/stage").authenticated()
                         .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/ai/conversations",
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/reservations/discovery").authenticated()
                         .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/explore/hours").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/trips/{id:[0-9]+}/explore/hours").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/explore/context", "/trips/{id:[0-9]+}/explore/opportunities", "/trips/{id:[0-9]+}/explore/origins").authenticated()
+                        .requestMatchers(HttpMethod.GET,
+                                "/trips/{id:[0-9]+}/explore/context",
+                                "/trips/{id:[0-9]+}/explore/opportunities",
+                                "/trips/{id:[0-9]+}/explore/origins",
+                                "/trips/{id:[0-9]+}/explore/origin-place").authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/trips/{id:[0-9]+}/explore",
                                 "/trips/{id:[0-9]+}/explore/bootstrap",
                                 "/trips/{id:[0-9]+}/explore/context",
                                 "/trips/{id:[0-9]+}/explore/opportunities",
-                                "/trips/{id:[0-9]+}/explore/rest-plan", "/trips/{id:[0-9]+}/explore/scenarios", "/trips/{id:[0-9]+}/explore/window-preview",
-                                "/trips/{id:[0-9]+}/explore/plan/preview", "/trips/{id:[0-9]+}/explore/plan/apply"
+                                "/trips/{id:[0-9]+}/explore/rest-plan",
+                                "/trips/{id:[0-9]+}/explore/scenarios",
+                                "/trips/{id:[0-9]+}/explore/window-preview",
+                                "/trips/{id:[0-9]+}/explore/plan/preview",
+                                "/trips/{id:[0-9]+}/explore/plan/apply"
                         ).authenticated()
                         .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/members").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/members").authenticated()
@@ -175,7 +199,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/me/preferences", "/trips/{id:[0-9]+}/me/preferences").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/trips/{id:[0-9]+}/me/preferences").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/recommendation-feedback").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/recommendation-feedback/hidden").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/recommendation-feedback/hidden",
+                                "/trips/{id:[0-9]+}/recommendation-feedback/hidden/names").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/trips/{id:[0-9]+}/recommendation-feedback/dismissals/{place}").authenticated()
                         .requestMatchers(HttpMethod.PUT,"/me").authenticated()
                         .anyRequest().denyAll())

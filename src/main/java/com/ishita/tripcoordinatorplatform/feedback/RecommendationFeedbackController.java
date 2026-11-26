@@ -1,5 +1,7 @@
 package com.ishita.tripcoordinatorplatform.feedback;
 
+import com.ishita.tripcoordinatorplatform.intelligence.places.PlacesProvider;
+import java.util.ArrayList;
 import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import java.util.List;
@@ -17,17 +19,27 @@ import org.springframework.web.bind.annotation.*;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @RequestMapping("/trips/{tripId}/recommendation-feedback")
 public class RecommendationFeedbackController {
-    /** The places to leave out of recommendations. */
     public record HiddenPlaces(List<String> placeIds) {}
+
+    /** One hidden place; the name is looked up fresh each time and is null when Google cannot give it right now. */
+    public record HiddenPlace(String placeId, String name) {}
+
+    public record HiddenPlaceNames(List<HiddenPlace> places) {}
+
+    /** The most hidden places we look names up for in one request, so the list can never cost many Google calls. */
+    private static final int MAX_NAMES = 20;
 
     private final CurrentUser current;
     private final TripAccessService access;
     private final RecommendationFeedbackService feedback;
+    private final PlacesProvider placeNames;
 
-    public RecommendationFeedbackController(CurrentUser current, TripAccessService access, RecommendationFeedbackService feedback) {
+    public RecommendationFeedbackController(CurrentUser current, TripAccessService access, RecommendationFeedbackService feedback,
+            PlacesProvider placeNames) {
         this.current = current;
         this.access = access;
         this.feedback = feedback;
+        this.placeNames = placeNames;
     }
 
     @PostMapping
@@ -46,7 +58,22 @@ public class RecommendationFeedbackController {
         return new HiddenPlaces(feedback.placesToHide(tripId, memberId(tripId)));
     }
 
-    /** The signed-in person's id, after checking they belong to the trip. */
+    @GetMapping("/hidden/names")
+    public HiddenPlaceNames hiddenNames(@PathVariable Long tripId) {
+        var ids = feedback.placesToHide(tripId, memberId(tripId));
+        var places = new ArrayList<HiddenPlace>();
+        for (String id : ids.stream().limit(MAX_NAMES).toList()) places.add(new HiddenPlace(id, nameOf(id)));
+        return new HiddenPlaceNames(places);
+    }
+
+    private String nameOf(String placeId) {
+        try {
+            return placeNames.placeName(placeId);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     private Long memberId(Long tripId) {
         Long userId = current.require().getId();
         access.requireMembership(tripId, userId);
