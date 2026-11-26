@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -35,6 +36,8 @@ final class LookupHistory {
     final UUID id;
     final Long actor;
     final AIConversationTurnService.Claim claim;
+    // createdAt is persisted once; retries and recovery retain this temporal reference.
+    final Instant asOf;
     final List<ResponseInputItem> input = new ArrayList<>();
     final Set<String> callIds = new HashSet<>();
     final Set<Long> identified = new LinkedHashSet<>();
@@ -63,6 +66,7 @@ final class LookupHistory {
         this.actor = actor;
         this.claim = claim;
         this.turns = turns;
+        asOf = claim.turn().createdAt();
         pending = claim.context().pendingSearch();
         pendingTrips = claim.context().pendingTripSearch();
     }
@@ -166,5 +170,9 @@ final class LookupHistory {
     private static Pattern wholeWord(String name) {
         return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(name) + "(?![\\p{L}\\p{N}])",
                 Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+
+    static long elapsed(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     }
 }
