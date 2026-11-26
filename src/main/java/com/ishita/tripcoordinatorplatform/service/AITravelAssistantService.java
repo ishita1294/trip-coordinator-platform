@@ -117,6 +117,7 @@ public class AITravelAssistantService {
         final LookupHistory history;
         final LookupRunner runner;
         final StartingTripFacts startingFacts;
+        final ChatTopic chatTopic;
         final String deviceTimeZone;
 
         Execution(Long tripId, UUID id, Long actor, AIConversationTurnService.Claim claim, Long selectedTripId, String deviceTimeZone) {
@@ -139,6 +140,7 @@ public class AITravelAssistantService {
                 history.identifiedTrips.add(openTripId);
             startingFacts = new StartingTripFacts(history, runner, conversations, destinationRepository, tripRepository, json,
                     initialTripId, openTripId);
+            chatTopic = new ChatTopic(history, conversations, initialTripId);
         }
 
         AIConversationTurnResponse run(String content) {
@@ -291,16 +293,6 @@ public class AITravelAssistantService {
             }
         }
 
-        private AnswerError invalidTripReference(String reason, Reply reply, Set<Long> knownTrips) {
-            log.info(
-                    "Ask AI stage=reply_trip_validation requestId={} reason={} discussedTripsKnown={} tripFocusSet={} focusTripPresent={} "
-                            + "focusTripKnown={}",
-                    history.claim.turn().requestId(), reason, knownTrips.containsAll(reply.discussedTripIds()),
-                    reply.tripFocusAction() == FocusAction.SET, reply.focusTripId() != null,
-                    reply.focusTripId() != null && knownTrips.contains(reply.focusTripId()));
-            return new AnswerError("INVALID_TRIP_REFERENCE");
-        }
-
         private AIConversationTurnResponse complete(Reply reply) {
             long started = System.nanoTime();
             boolean saved = false;
@@ -316,96 +308,7 @@ public class AITravelAssistantService {
                     if (!read.getValue().equals(json.writeValueAsString(runner.execute(read.getKey(), true))))
                         throw new AnswerError("BOOKING_STATE_CHANGED");
                 }
-                var known = new LinkedHashSet<Long>(history.identified);
-                for (var r : history.claim.context().discussed())
-                    known.add(r.id());
-                if (history.claim.context().focus() != null)
-                    known.add(history.claim.context().focus().id());
-                if (history.claim.context().workingSet() != null)
-                    history.claim.context().workingSet().group().forEach(ref -> known.add(ref.id()));
-                if (!known.containsAll(reply.discussedReservationIds()))
-                    throw new AnswerError("INVALID_CONTEXT_REFERENCE");
-                var priorReferences = new LinkedHashMap<Long, ResourceReference>();
-                if (history.claim.context().workingSet() != null)
-                    for (var ref : history.claim.context().workingSet().group())
-                        priorReferences.put(ref.id(), conversations.bookingReference(startingFacts.initialTripId, ref));
-                for (var reference : history.claim.context().discussed())
-                    priorReferences.put(reference.id(), conversations.bookingReference(startingFacts.initialTripId, reference));
-                if (history.claim.context().focus() != null)
-                    priorReferences.put(history.claim.context().focus().id(),
-                            conversations.bookingReference(startingFacts.initialTripId, history.claim.context().focus()));
-                history.bookingTrips.forEach(
-                        (booking, target) -> priorReferences.put(booking, new ResourceReference(ResourceType.BOOKING, booking, target)));
-                var focus = history.claim.context().focus() == null ? null : priorReferences.get(history.claim.context().focus().id());
-                if (reply.focusAction() == FocusAction.SET) {
-                    if (reply.focusReservationId() == null || !known.contains(reply.focusReservationId()))
-                        throw new AnswerError("INVALID_CONTEXT_REFERENCE");
-                    focus = priorReferences.get(reply.focusReservationId());
-                } else {
-                    if (reply.focusReservationId() != null)
-                        throw new AnswerError("INVALID_CONTEXT_REFERENCE");
-                    if (reply.focusAction() == FocusAction.CLEAR)
-                        focus = null;
-                }
-                var discussed = new LinkedHashSet<ResourceReference>();
-                for (var ref : history.claim.context().discussed())
-                    discussed.add(priorReferences.get(ref.id()));
-                for (Long booking : reply.discussedReservationIds()) {
-                    var ref = priorReferences.get(booking);
-                    discussed.remove(ref);
-                    discussed.add(ref);
-                }
-                if (focus != null) {
-                    discussed.remove(focus);
-                    discussed.add(focus);
-                }
-                while (discussed.size() > 20)
-                    discussed.remove(discussed.getFirst());
-                var knownTrips = new LinkedHashSet<Long>(history.identifiedTrips);
-                knownTrips.addAll(history.claim.context().discussedTripIds());
-                if (history.claim.context().focusTripId() != null)
-                    knownTrips.add(history.claim.context().focusTripId());
-                if (!knownTrips.containsAll(reply.discussedTripIds()))
-                    throw invalidTripReference("DISCUSSED_TRIP_NOT_KNOWN", reply, knownTrips);
-                Long tripFocus = history.claim.context().focusTripId();
-                if (reply.tripFocusAction() == FocusAction.SET) {
-                    if (reply.focusTripId() == null || !knownTrips.contains(reply.focusTripId()))
-                        throw invalidTripReference("SET_TRIP_FOCUS_NOT_KNOWN", reply, knownTrips);
-                    tripFocus = reply.focusTripId();
-                } else {
-                    // A trip given without SET is a harmless slip: keep the old focus and answer, rather than failing the turn.
-                    if (reply.focusTripId() != null)
-                        log.info("Ask AI stage=reply_trip_validation requestId={} reason=TRIP_FOCUS_WITHOUT_SET outcome=ignored",
-                                history.claim.turn().requestId());
-                    if (reply.tripFocusAction() == FocusAction.CLEAR)
-                        tripFocus = null;
-                }
-                var discussedTrips = new LinkedHashSet<Long>(history.claim.context().discussedTripIds());
-                discussedTrips.addAll(reply.discussedTripIds());
-                if (tripFocus != null)
-                    discussedTrips.add(tripFocus);
-                discussedTrips.removeIf(t -> !conversations.canAccessTrip(t, history.actor));
-                if (tripFocus != null && !conversations.canAccessTrip(tripFocus, history.actor))
-                    tripFocus = null;
-                while (discussedTrips.size() > 20)
-                    discussedTrips.remove(discussedTrips.getFirst());
-                var working = workingSet(reply, priorReferences);
-                var context = new ConversationContext(1, focus, List.copyOf(discussed), history.pending, tripFocus,
-                        List.copyOf(discussedTrips), history.pendingTrips, history.claim.context().historyAfterSequence(), working);
-                var unavailable = new HashSet<Long>();
-                for (var ref : conversations.authorize(history.tripId, history.id, history.actor).references())
-                    if (ref.reference().type() == ResourceType.BOOKING
-                            && ref.availability() == AIConversationResponse.Availability.UNAVAILABLE
-                            && !history.identified.contains(ref.reference().id()))
-                        unavailable.add(ref.reference().id());
-                history.information.forEach((booking, value) -> {
-                    if (value.presence() == BookingInformation.Presence.RESERVATION_DELETED)
-                        unavailable.add(booking);
-                });
-                if (!unavailable.isEmpty())
-                    context = new ConversationContext(1, focus != null && unavailable.contains(focus.id()) ? null : focus,
-                            discussed.stream().filter(r -> !unavailable.contains(r.id())).toList(), history.pending, tripFocus,
-                            List.copyOf(discussedTrips), history.pendingTrips, history.claim.context().historyAfterSequence(), working);
+                var context = chatTopic.afterReply(reply);
                 // The server builds the "Sources:" footer itself; anything the model wrote of that kind is removed first.
                 String answer = AssistantAnswerSanitizer.clean(reply.answer());
                 if (answer == null)
@@ -470,46 +373,6 @@ public class AITravelAssistantService {
                     throw new AnswerError("PLACE_NAME_IN_ANSWER");
             }
             return cards;
-        }
-
-        private WorkingSet workingSet(Reply reply, Map<Long, ResourceReference> references) {
-            var previous = history.claim.context().workingSet();
-            List<ResourceReference> group;
-            if (reply.groupAction() == FocusAction.KEEP)
-                group = previous == null ? List.of() : previous.group();
-            else if (reply.groupAction() == FocusAction.CLEAR)
-                group = List.of();
-            else if (reply.groupAction() == FocusAction.SET) {
-                if (reply.discussedReservationIds().isEmpty())
-                    throw new AnswerError("INVALID_CONTEXT_REFERENCE");
-                group = reply.discussedReservationIds().stream().distinct().map(references::get).toList();
-            } else if (!reply.discussedReservationIds().isEmpty()) {
-                group = reply.discussedReservationIds().stream().distinct().map(references::get).toList();
-                // A partial read/answer must not shrink an established group, including after revocation.
-                if (previous != null && history.searchedGroups.isEmpty() && reply.focusAction() != FocusAction.SET
-                        && previous.group().containsAll(group))
-                    group = previous.group();
-            } else if (reply.focusAction() == FocusAction.SET)
-                group = List.of(references.get(reply.focusReservationId()));
-            else if (!history.searchedGroups.isEmpty() || reply.focusAction() == FocusAction.CLEAR
-                    || reply.tripFocusAction() == FocusAction.SET
-                            && !Objects.equals(reply.focusTripId(), history.claim.context().focusTripId()))
-                group = List.of();
-            else
-                group = previous == null ? List.of() : previous.group();
-            BookingSearch search = null;
-            if (!history.searchedGroups.isEmpty()) {
-                var ids = group.stream().map(ResourceReference::id).toList();
-                // A group combined from unrelated searches has no single authoritative query descriptor.
-                for (var entry : history.searchedGroups.entrySet())
-                    if (history.searchedGroups.size() == 1 || entry.getValue().containsAll(ids))
-                        search = entry.getKey();
-            } else if (previous != null && previous.group().containsAll(group) && reply.focusAction() != FocusAction.CLEAR
-                    && reply.groupAction() != FocusAction.CLEAR
-                    && !(reply.tripFocusAction() == FocusAction.SET
-                            && !Objects.equals(reply.focusTripId(), history.claim.context().focusTripId())))
-                search = previous.search();
-            return group.isEmpty() && search == null ? null : new WorkingSet(group, search);
         }
 
         private AIConversationTurnResponse budgetReached() {
