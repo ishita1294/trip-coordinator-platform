@@ -2,7 +2,6 @@ package com.ishita.tripcoordinatorplatform.ai;
 
 import org.springframework.stereotype.Component;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -27,7 +26,7 @@ public class MockConflictResolutionResolver implements ConflictResolutionResolve
     private void propose(ConflictResolutionItemContext item, ConflictResolutionItemContext other,
                          ArrayList<ConflictResolutionOption> options) {
         // No modeled rescheduling bounds exist for TIME_CONSTRAINED items. Do not guess them.
-        if (item.getFlexibility()!=ItineraryItemFlexibility.FLEXIBLE || item.getStartDateTime()==null
+        if (!item.getFlexibility().canBeMovedFreely() || item.getStartDateTime()==null
                 || other.getStartDateTime()==null) return;
         Duration duration=item.getEndDateTime()==null ? null : Duration.between(item.getStartDateTime(),item.getEndDateTime());
         if (duration!=null && (duration.isZero() || duration.isNegative())) return;

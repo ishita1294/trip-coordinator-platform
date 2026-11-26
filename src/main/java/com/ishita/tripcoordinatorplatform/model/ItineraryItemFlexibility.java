@@ -14,5 +14,9 @@ public enum ItineraryItemFlexibility {
     TIME_CONSTRAINED,
 
     // Should not be moved unless an external reservation/provider confirms a change.
-    FIXED
+    FIXED;
+    
+    public boolean canBeMovedFreely() {
+        return this == FLEXIBLE;
+    }
 }

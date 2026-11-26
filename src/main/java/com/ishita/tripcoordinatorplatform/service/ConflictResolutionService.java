@@ -3,7 +3,6 @@ package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.ai.*;
 import com.ishita.tripcoordinatorplatform.model.ItineraryConflictStatus;
-import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
 import com.ishita.tripcoordinatorplatform.request.ApplyConflictResolutionRequest;
 
 import org.springframework.http.HttpStatus;
@@ -137,9 +136,9 @@ public class ConflictResolutionService {
                             ? context.getFirstItem()
                             : context.getSecondItem();
 
-            if (isFixed(itemContext.getFlexibility())) {
+            if (!itemContext.getFlexibility().canBeMovedFreely()) {
                 throw new IllegalArgumentException(
-                        "AI cannot move a FIXED itinerary item"
+                        "Only flexible itinerary items can be moved"
                 );
             }
 
@@ -248,10 +247,10 @@ public class ConflictResolutionService {
                         request.getItineraryItemId()
                 );
 
-        if (isFixed(itemToMove.getFlexibility())) {
+        if (!itemToMove.getFlexibility().canBeMovedFreely()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "FIXED itinerary item cannot be moved"
+                    "Only flexible itinerary items can be moved"
             );
         }
 
@@ -370,10 +369,6 @@ public class ConflictResolutionService {
                 HttpStatus.BAD_REQUEST,
                 "Itinerary item does not belong to this conflict"
         );
-    }
-
-    private boolean isFixed(ItineraryItemFlexibility flexibility) {
-        return flexibility == ItineraryItemFlexibility.FIXED;
     }
 
     private void validateProposedTimes(
