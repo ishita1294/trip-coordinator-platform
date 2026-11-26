@@ -108,6 +108,7 @@ public class ConflictResolutionService {
             ConflictResolutionResponse response
     ) {
         ConflictResolutionContext context = buildContext(conflictId);
+        ItineraryConflict conflict = conflictRepository.findById(conflictId).orElseThrow();
 
         Long firstItemId = context.getFirstItem().getItemId();
         Long secondItemId = context.getSecondItem().getItemId();
@@ -142,11 +143,6 @@ public class ConflictResolutionService {
                 );
             }
 
-            ConflictResolutionItemContext otherItemContext =
-                    Objects.equals(option.getItemId(), firstItemId)
-                            ? context.getSecondItem()
-                            : context.getFirstItem();
-
             validateProposedTimes(
                     option.getProposedStartDateTime(),
                     option.getProposedEndDateTime()
@@ -154,10 +150,10 @@ public class ConflictResolutionService {
 
             boolean stillOverlaps =
                     itineraryConflictService.overlaps(
+                            getConflictItem(conflict, option.getItemId()),
                             option.getProposedStartDateTime(),
                             option.getProposedEndDateTime(),
-                            otherItemContext.getStartDateTime(),
-                            otherItemContext.getEndDateTime());
+                            getOtherConflictItem(conflict, option.getItemId()));
 
             if (stillOverlaps) {
                 throw new IllegalArgumentException(
@@ -281,10 +277,10 @@ public class ConflictResolutionService {
 
         boolean stillOverlaps =
                 itineraryConflictService.overlaps(
+                        itemToMove,
                         request.getProposedStartDateTime(),
                         request.getProposedEndDateTime(),
-                        otherConflictItem.getStartDateTime(),
-                        otherConflictItem.getEndDateTime()
+                        otherConflictItem
                 );
 
         if (stillOverlaps) {

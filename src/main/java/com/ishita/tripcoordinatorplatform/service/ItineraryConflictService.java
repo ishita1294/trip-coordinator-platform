@@ -11,7 +11,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -57,10 +60,10 @@ public class ItineraryConflictService {
             }
 
             boolean overlaps = overlaps(
+                    currentItem,
                     currentItem.getStartDateTime(),
                     currentItem.getEndDateTime(),
-                    otherItem.getStartDateTime(),
-                    otherItem.getEndDateTime()
+                    otherItem
             );
 
             if (overlaps) {
@@ -130,10 +133,10 @@ public class ItineraryConflictService {
                             : conflict.getFirstItem();
 
             boolean stillOverlaps = overlaps(
+                    currentItem,
                     currentItem.getStartDateTime(),
                     currentItem.getEndDateTime(),
-                    otherItem.getStartDateTime(),
-                    otherItem.getEndDateTime()
+                    otherItem
             );
 
             if (!stillOverlaps) {
@@ -220,7 +223,7 @@ public class ItineraryConflictService {
     ) {
 
         // Also verifies that the item belongs to this trip.
-        itineraryItemRepository
+        ItineraryItem movedItem = itineraryItemRepository
                 .findByIdAndItinerary_Trip_Id(itineraryItemId, tripId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Itinerary item not found"
@@ -246,10 +249,10 @@ public class ItineraryConflictService {
                 }
 
                 boolean overlaps = overlaps(
+                        movedItem,
                         proposedStartDateTime,
                         proposedEndDateTime,
-                        otherItem.getStartDateTime(),
-                        otherItem.getEndDateTime()
+                        otherItem
                 );
 
                 if (overlaps) {
@@ -266,11 +269,11 @@ public class ItineraryConflictService {
      * Touching boundaries, such as 10:00–11:00 and 11:00–12:00,
      * are not considered an overlap.
      */
-     boolean overlaps(
-            LocalDateTime firstStart,
-            LocalDateTime firstEnd,
-            LocalDateTime secondStart,
-            LocalDateTime secondEnd
+    boolean overlaps(
+            Instant firstStart,
+            Instant firstEnd,
+            Instant secondStart,
+            Instant secondEnd
     ) {
         if (firstEnd != null && secondEnd != null) {
             return firstStart.isBefore(secondEnd) && firstEnd.isAfter(secondStart);
@@ -282,5 +285,43 @@ public class ItineraryConflictService {
             return firstEnd != null && firstEnd.isAfter(secondStart);
         }
         return secondEnd != null && secondEnd.isAfter(firstStart);
+    }
+
+    // Each item's local times are read in its own zone; if either zone is unknown, both are read in the same zone.
+    boolean overlaps(
+            ItineraryItem first,
+            LocalDateTime firstStart,
+            LocalDateTime firstEnd,
+            ItineraryItem second
+    ) {
+        ZoneId firstZone = zoneOf(first);
+        ZoneId secondZone = zoneOf(second);
+
+        if (firstZone == null || secondZone == null) {
+            firstZone = ZoneOffset.UTC;
+            secondZone = ZoneOffset.UTC;
+        }
+
+        return overlaps(
+                instant(firstStart, firstZone),
+                instant(firstEnd, firstZone),
+                instant(second.getStartDateTime(), secondZone),
+                instant(second.getEndDateTime(), secondZone)
+        );
+    }
+
+    private ZoneId zoneOf(ItineraryItem item) {
+        String timeZone = item.getTimeZone();
+        if (timeZone == null || timeZone.isBlank()) {
+            return null;
+        }
+        return ZoneId.of(timeZone);
+    }
+
+    private Instant instant(LocalDateTime local, ZoneId zone) {
+        if (local == null) {
+            return null;
+        }
+        return local.atZone(zone).toInstant();
     }
 }
