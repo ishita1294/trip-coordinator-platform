@@ -1,54 +1,110 @@
 package com.ishita.tripcoordinatorplatform.intelligence.explore;
 
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
-import com.ishita.tripcoordinatorplatform.intelligence.commitment.*;
+import com.ishita.tripcoordinatorplatform.intelligence.commitment.Commitment;
+import com.ishita.tripcoordinatorplatform.intelligence.commitment.CommitmentContext;
+import com.ishita.tripcoordinatorplatform.intelligence.commitment.CommitmentResolver;
 import com.ishita.tripcoordinatorplatform.intelligence.google.GoogleRequestBudget;
-import com.ishita.tripcoordinatorplatform.intelligence.places.*;
+import com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates;
+import com.ishita.tripcoordinatorplatform.intelligence.location.LocationObservation;
+import com.ishita.tripcoordinatorplatform.intelligence.places.AreaTypes;
+import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceCandidate;
+import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
+import com.ishita.tripcoordinatorplatform.intelligence.places.PlacesProvider;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
-import com.ishita.tripcoordinatorplatform.intelligence.routing.*;
-import com.ishita.tripcoordinatorplatform.model.*;
-import com.ishita.tripcoordinatorplatform.repository.*;
+import com.ishita.tripcoordinatorplatform.intelligence.routing.RouteEstimate;
+import com.ishita.tripcoordinatorplatform.intelligence.routing.RoutingProvider;
+import com.ishita.tripcoordinatorplatform.intelligence.routing.TravelMode;
+import com.ishita.tripcoordinatorplatform.model.Activity;
+import com.ishita.tripcoordinatorplatform.model.ActivityStatus;
+import com.ishita.tripcoordinatorplatform.model.Destination;
+import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
+import com.ishita.tripcoordinatorplatform.model.TripMemberRole;
+import com.ishita.tripcoordinatorplatform.model.TripType;
+import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
+import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
+import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
-import com.ishita.tripcoordinatorplatform.service.*;
+import com.ishita.tripcoordinatorplatform.service.ActivityService;
+import com.ishita.tripcoordinatorplatform.service.CodedStatusException;
+import com.ishita.tripcoordinatorplatform.service.ItineraryItemService;
+import com.ishita.tripcoordinatorplatform.service.ItineraryService;
+import jakarta.persistence.EntityManager;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.*;
-import org.springframework.transaction.annotation.*;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.databind.json.JsonMapper;
-import java.time.*;
-import java.util.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
-/** Checks the user's ordered visits and adds them together only after explicit approval.
- * Travel and place lookups finish before the saving transaction starts. */
+/**
+ * Real blockers (closed, outside the free window, next booking unreachable) stop a plan; check-before-you-go notes never do.
+ * A blocked plan says why in plain words and suggests a fix when one exists; no internal codes are shown.
+ */
 @Service
 @Profile("!document-worker")
 public class ExplorePlanService {
-    /** One activity the user wants to add to the plan: a place, its destination and how many minutes to stay. */
-    public record Stop(String placeId, Long destinationId, Integer visitMinutes) {}
+    /** visitAt (a 5-minute mark) is optional; when no stop has one the plan runs back to back. */
+    public record Stop(String placeId, Long destinationId, Integer visitMinutes, Instant visitAt) {
+    }
 
-    /** The Explore context and the chosen stops, in the user's order. */
     public record Request(ExploreRequest context, List<Stop> stops) {}
 
-    /** The user's approval to add a previewed plan, with a request ID so a retry is recognized. */
     public record Apply(UUID requestId, boolean explicitlyApproved, String previewToken, Request plan) {}
 
-    /** One planned visit with its place, local time zone, start and end. */
+    /** A time suggestion is only made for visits the traveller gave their own time. */
     public record Visit(String placeId, Long destinationId, String name, String timeZone, Instant startsAt,
             Instant endsAt, int visitMinutes, RouteEstimate inbound, List<PlaceCandidate.Attribution> attributions,
-            String destinationRevision) {}
+            String destinationRevision, List<String> warnings, List<String> problems, Instant suggestedAt, Conflict conflict,
+            boolean usualHours) {
+        Visit withSuggestedAt(Instant suggestion) {
+            return new Visit(placeId, destinationId, name, timeZone, startsAt, endsAt, visitMinutes, inbound, attributions,
+                    destinationRevision, warnings, problems, suggestion, conflict, usualHours);
+        }
 
-    /** What adding the plan would do: the visits, the schedule revision it was based on and a token that must be sent back to apply it. */
+        Visit withoutProblems() {
+            return new Visit(placeId, destinationId, name, timeZone, startsAt, endsAt, visitMinutes, inbound, attributions,
+                    destinationRevision, warnings, List.of(), null, conflict, usualHours);
+        }
+
+        Visit withConflict(String problem, Conflict way) {
+            return new Visit(placeId, destinationId, name, timeZone, startsAt, endsAt, visitMinutes, inbound, attributions,
+                    destinationRevision, warnings, List.of(problem), suggestedAt, way, usualHours);
+        }
+    }
+
+    public record Conflict(String otherPlaceId, String otherName, Instant otherStartsAt, Instant ownStartsAt, Instant moveOtherTo,
+            Integer shorterMinutes, Instant shorterStartsAt) {}
+
+    public record Clash(String firstPlaceId, String firstName, Instant firstStartsAt, String secondPlaceId, String secondName,
+            Instant secondStartsAt, String sentence, Instant firstMovesTo, Instant secondMovesTo, Integer shorterMinutes,
+            Instant shorterStartsAt) {}
+
     public record Preview(String token, String scheduleRevision, Instant expiresAt, String status, List<String> reasons,
             ExplorationStartPlanner.Plan start, List<Visit> visits, RouteEstimate onward,
-            Instant requiredArrivalAt, Long remainingSeconds) {}
+            Instant requiredArrivalAt, Long remainingSeconds, Instant suggestedStart, List<String> planReasons,
+            List<Clash> clashes) {}
 
-    /** The itinerary items created for a request. */
     public record Added(UUID requestId, List<Long> itineraryItemIds) {}
 
     private final FreeTimeOpportunities opportunities;
@@ -64,20 +120,19 @@ public class ExplorePlanService {
     private final ActivityService activities;
     private final ItineraryService itineraries;
     private final ItineraryItemService items;
-    private final JdbcTemplate jdbc;
-    private final JsonMapper mapper;
-    private final jakarta.persistence.EntityManager persistence;
+    private final PlanHasher hasher;
+    private final PlanReceipts receipts;
+    private final EntityManager persistence;
     private final TransactionTemplate transaction;
-    @org.springframework.beans.factory.annotation.Value("${app.explore.location-max-age-seconds:300}")
+    @Value("${app.explore.location-max-age-seconds:300}")
     private int locationMaxAge = 300;
 
-    /** Creates the service with the schedule, commitment, places, routing and itinerary helpers it needs. */
     public ExplorePlanService(FreeTimeOpportunities opportunities, CommitmentResolver commitments, PlacesProvider places,
             RoutingProvider routes, GoogleRequestBudget budget, ExploreRequestGuard guard, TripAccessService access,
             TripRepository trips, DestinationRepository destinations, TripMemberRepository members, ActivityService activities,
-            ItineraryService itineraries, ItineraryItemService items, JdbcTemplate jdbc, JsonMapper mapper,
+            ItineraryService itineraries, ItineraryItemService items, PlanHasher hasher, PlanReceipts receipts,
             PlatformTransactionManager manager,
-            jakarta.persistence.EntityManager persistence) {
+            EntityManager persistence) {
         this.opportunities = opportunities;
         this.commitments = commitments;
         this.places = places;
@@ -91,14 +146,14 @@ public class ExplorePlanService {
         this.activities = activities;
         this.itineraries = itineraries;
         this.items = items;
-        this.jdbc = jdbc;
-        this.mapper = mapper;
+        this.hasher = hasher;
+        this.receipts = receipts;
         this.persistence = persistence;
         transaction = new TransactionTemplate(manager);
         transaction.setTimeout(15);
     }
 
-    // The acting editor and the traveler whose free time is used are separate identities.
+    // The acting editor and the traveller whose free time is used can differ.
     private void authorize(Long trip, Long actor, Request plan) {
         if (plan == null || plan.context() == null || plan.context().userId() == null)
             throw invalid("Select a traveler and free window.");
@@ -108,11 +163,10 @@ public class ExplorePlanService {
             throw invalid("A solo itinerary uses its owner as participant. Select that traveler.");
     }
 
-    /** Checks a plan: a bounded window selected, no discovery continuation, and one to five stops. */
     static void validate(Request plan) {
         if (plan == null || plan.context() == null)
             throw invalid("Select a free window.");
-        ExploreService.validate(plan.context());
+        ExploreRequestValidator.validate(plan.context());
         if (plan.context().opportunity() == null || plan.context().workflow() == ExploreRequest.Workflow.OPEN_ENDED)
             throw invalid("Choose a bounded free window before adding activities.");
         if (plan.context().continuation() != null)
@@ -121,33 +175,26 @@ public class ExplorePlanService {
             throw invalid("Select one to five activities in your preferred order.");
         var ids = new HashSet<String>();
         for (var stop : plan.stops())
-            if (stop == null || stop.placeId() == null || !stop.placeId().matches("[A-Za-z0-9_-]{1,255}")
+            if (stop == null || !PlaceIds.isValid(stop.placeId())
                     || !ids.add(stop.placeId()) || stop.destinationId() == null || stop.destinationId() < 1
                     || stop.visitMinutes() == null || stop.visitMinutes() < 1 || stop.visitMinutes() > 1440)
                 throw invalid("Choose distinct activities, an existing destination and an explicit 1–1440 minute visit for each.");
+        VisitTimes.requireValid(plan.stops());
         var start = plan.context().startContext();
         if (start == null || start.requestedAt() == null)
             throw invalid("Choose an explicit future exploration start for the plan.");
     }
 
-    /** The time-zone answers the user gave for itinerary items, keyed by item. */
-    private Map<Long, String> zones(ExploreRequest input) {
-        var result = new TreeMap<Long, String>();
-        if (input.timeZoneClarifications() != null)
-            input.timeZoneClarifications().forEach(c -> result.put(c.itineraryItemId(), c.timeZone()));
-        return result;
-    }
-
-    // Read the current participant schedule, retaining the same explicit clarifications as discovery.
     private FreeTimeOpportunities.Snapshot snapshot(Long trip, ExploreRequest input) {
-        return opportunities.snapshot(trip, input.userId(), zones(input), input.opportunity().completedAt(),
+        return opportunities.snapshot(trip, input.userId(), ExploreRequestValidator.timeZoneClarifications(input),
+                input.opportunity().completedAt(),
                 input.opportunity().expectedEnds(), Instant.now());
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Preview preview(Long trip, Long actor, Request plan) { return evaluate(trip, actor, plan, false); }
 
-    // Preview and Add use this same complete check. Never shorten a visit or reorder the stops to fit.
+    // Never shorten a visit or reorder the stops to fit.
     private Preview evaluate(Long trip, Long actor, Request plan, boolean applying) {
         authorize(trip, actor, plan);
         validate(plan);
@@ -170,7 +217,7 @@ public class ExplorePlanService {
                         || observation.observedAt().isAfter(now.plusSeconds(60))
                         || observation.accuracyMeters() != null && observation.accuracyMeters() > 500
                         || observation
-                                .source() == com.ishita.tripcoordinatorplatform.intelligence.location.LocationObservation.Source.DEVICE
+                                .source() == LocationObservation.Source.DEVICE
                                 && observation.accuracyMeters() == null)
                     return blocked(snapshot.schedule().revision(), "Refresh the starting location before relying on this plan.");
                 var window = EndingLocationResolver.resolve(selected, request, now, places, budget);
@@ -180,12 +227,11 @@ public class ExplorePlanService {
                 if (override != null && (boundary == null || !Objects.equals(override.itineraryItemId(), boundary.itineraryItemId())))
                     throw invalid("Arrival context must belong to this window's next commitment.");
                 if (boundary != null) {
-                    var selection = override == null ? new CommitmentContext.Selection(boundary.itineraryItemId(), null, null, null, null)
-                            : new CommitmentContext.Selection(override.itineraryItemId(), override.destination(), override.timeZone(),
-                                    override.arrivalLeadMinutes(), override.placeId());
-                    var resolution = commitments.resolveScheduled(
-                            snapshot.commitments().stream().filter(i -> i.id().equals(boundary.itineraryItemId())).toList(),
-                            new CommitmentContext(input.userId(), null, selection, zones(input)), requested, now.plusSeconds(40));
+                    var selection = override == null ? CommitmentContext.Selection.forItem(boundary.itineraryItemId())
+                            : override.selection();
+                    var resolution = commitments.resolveScheduled(snapshot.commitmentsWithId(boundary.itineraryItemId()),
+                            new CommitmentContext(input.userId(), null, selection,
+                                    ExploreRequestValidator.timeZoneClarifications(input)), requested, now.plusSeconds(40));
                     if (!resolution.status().equals("READY") || resolution.next() == null || resolution.next().destination() == null)
                         return blocked(snapshot.schedule().revision(),
                                 "Clarify the next commitment's destination, timezone and required arrival.");
@@ -195,59 +241,23 @@ public class ExplorePlanService {
                 }
                 var deadline = next == null || window.latestEnd().isBefore(next.requiredArrivalAt()) ? window.latestEnd()
                         : next.requiredArrivalAt();
-                var start = ExplorationStartPlanner.calculate(request, window, request.mode(), input.departureAt(), now, deadline,
-                        (from, to, mode, at, by) -> route(from, to, mode, at));
+                RoutingProvider routes = (from, to, mode, at, by) -> route(from, to, mode, at);
+                var start = VisitTimes.isTimed(plan.stops())
+                        ? ExplorationStartPlanner.calculateForTimedVisits(request, window, request.mode(), now, deadline, routes)
+                        : ExplorationStartPlanner.calculate(request, window, request.mode(), input.departureAt(), now, deadline, routes);
                 if (!start.status().equals("READY"))
                     return blocked(snapshot.schedule().revision(), String.join(" ", start.warnings()));
-                var visits = new ArrayList<Visit>();
-                var reasons = new ArrayList<String>();
-                Instant at = start.explorationAt();
-                var from = request.location().coordinates();
-                for (var stop : plan.stops()) {
-                    var place = places.candidate(stop.placeId());
-                    if (place == null || !stop.placeId().equals(place.id()) || place.coordinates() == null || place.name() == null
-                            || place.name().isBlank())
-                        throw new ProviderUnavailableException(
-                                "A selected activity could not be verified; no alternative was substituted.");
-                    var destination = destination(trip, stop.destinationId());
-                    if (place.timeZone() == null || !ZoneId.getAvailableZoneIds().contains(place.timeZone())
-                            || !place.timeZone().equals(destination.getTimezone()))
-                        return blocked(snapshot.schedule().revision(),
-                                "The activity timezone is unknown or differs from the selected trip destination. Clarify the destination "
-                                        + "first.");
-                    var inbound = route(from, place.coordinates(), request.mode(), at);
-                    if (inbound.isEmpty() || !validRoute(inbound.get(), request.mode(), at))
-                        return blocked(snapshot.schedule().revision(),
-                                "Travel to a selected activity is unavailable or has unresolved warnings.");
-                    Instant begins = inbound.get().arrivalAt();
-                    Instant ends = begins.plusSeconds(stop.visitMinutes() * 60L);
-                    var problem = visitProblem(place, begins, ends, stop.visitMinutes());
-                    if (problem != null)
-                        reasons.add("Activity " + (visits.size() + 1) + ": " + problem);
-                    if (begins.isBefore(window.earliestStart()) || ends.isAfter(deadline))
-                        reasons.add("Activity " + (visits.size() + 1) + " exceeds the free window or required arrival deadline.");
-                    requireLocalInterval(begins, ends, place.timeZone());
-                    if (begins.atZone(ZoneId.of(place.timeZone())).toLocalDate().isBefore(destination.getArrivalDate())
-                            || destination.getDepartureDate() != null
-                                    && ends.atZone(ZoneId.of(place.timeZone())).toLocalDate().isAfter(destination.getDepartureDate()))
-                        reasons.add("Activity " + (visits.size() + 1) + " is outside the selected destination's established dates.");
-                    visits.add(new Visit(place.id(), stop.destinationId(), place.name(), place.timeZone(), begins, ends,
-                            stop.visitMinutes(), inbound.get(), place.attributions(), destinationRevision(destination)));
-                    from = place.coordinates();
-                    at = ends;
-                }
-                RouteEstimate onward = null;
-                if (next != null) {
-                    var leg = route(from, next.destination(), request.effectiveOnwardMode(request.mode()), at);
-                    if (leg.isEmpty() || !validRoute(leg.get(), request.effectiveOnwardMode(request.mode()), at))
-                        reasons.add("Travel to the next commitment is unavailable or has unresolved warnings.");
-                    else {
-                        onward = leg.get();
-                        if (onward.arrivalAt().isAfter(deadline))
-                            reasons.add("The ordered plan cannot reach the next commitment by its required arrival.");
-                        at = onward.arrivalAt();
-                    }
-                }
+                var planner = new OrderedVisitPlanner(lookups(trip));
+                var planned = planner.plan(plan.stops(), new OrderedVisitPlanner.Setup(request.location().coordinates(),
+                        request.mode(), request.effectiveOnwardMode(request.mode()), start.explorationAt(), window.earliestStart(),
+                        deadline, selected.latestEnd(), requested, next == null ? null : next.destination()));
+                if (planned.blockedReason() != null)
+                    return blocked(snapshot.schedule().revision(), planned.blockedReason());
+                var visits = planned.visits();
+                var reasons = new ArrayList<>(planned.reasons());
+                Instant suggested = planned.suggestedStart();
+                RouteEstimate onward = planned.onward();
+                Instant at = planned.finishedAt();
                 if (!snapshot(trip, input).schedule().revision().equals(snapshot.schedule().revision()))
                     throw stale("The itinerary changed during preview. Refresh the window.");
                 authorize(trip, actor, plan);
@@ -257,50 +267,112 @@ public class ExplorePlanService {
                         : start.repositioning().departureAt();
                 if (firstDeparture.isBefore(expiry))
                     expiry = firstDeparture;
-                // Arrival-at-origin may be "now" without a repositioning leg. It is not the chosen visit schedule.
-                var token = hash(List.of(trip, actor, plan, snapshot.schedule().revision(), start.explorationAt(),
-                        start.repositioning() == null ? "" : start.repositioning(), visits, onward == null ? "" : onward, deadline));
+                // Arrival at the origin may be "now" with no repositioning leg; it is not the visit schedule.
+                var token = token(trip, actor, plan, snapshot.schedule().revision(), start, VisitTimes.isTimed(plan.stops()), visits,
+                    onward,
+                        deadline);
                 permit.succeeded();
-                return new Preview(token, snapshot.schedule().revision(), expiry, status, List.copyOf(reasons), start, List.copyOf(visits),
+                return new Preview(token, snapshot.schedule().revision(), expiry, status, List.copyOf(reasons), start, visits,
                         onward, deadline,
-                        onward == null && next != null ? null : Math.max(0, Duration.between(at, deadline).getSeconds()));
+                        onward == null && next != null ? null : Math.max(0, Duration.between(at, deadline).getSeconds()), suggested,
+                        planned.planReasons(), planned.clashes());
             } finally {
                 budget.end();
             }
         }
     }
 
-    private Optional<RouteEstimate> route(com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates from,
-            com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates to, TravelMode mode, Instant at) {
+    private OrderedVisitPlanner.Lookups lookups(Long trip) {
+        return new OrderedVisitPlanner.Lookups() {
+            @Override public PlaceCandidate place(String placeId) { return places.candidate(placeId); }
+            @Override public Destination destination(Long id) { return ExplorePlanService.this.destination(trip, id); }
+            @Override public String destinationRevision(Destination d) { return ExplorePlanService.this.destinationRevision(d); }
+            @Override public Optional<RouteEstimate> route(Coordinates from,
+                    Coordinates to, TravelMode travel, Instant leaveAt) {
+                return ExplorePlanService.this.route(from, to, travel, leaveAt);
+            }
+        };
+    }
+
+    private Optional<RouteEstimate> route(Coordinates from,
+            Coordinates to, TravelMode mode, Instant at) {
         return routes.route(from, to, mode, at, null);
     }
 
-    /** True when a route uses the requested mode, leaves no earlier than allowed, arrives after it leaves and carries no warnings. */
     static boolean validRoute(RouteEstimate r, TravelMode mode, Instant earliest) {
         return r.mode() == mode && !r.departureAt().isBefore(earliest) && !r.arrivalAt().isBefore(r.departureAt())
                 && r.warnings().isEmpty();
     }
 
-    /**
-     * Returns a plain reason why the visit cannot be relied on (too short for the required duration, entry needs verification, or opening
-     * hours do not cover it), or null when there is none.
-     */
-    static String visitProblem(PlaceCandidate place, Instant start, Instant end, int minutes) {
-        if (place.verifiedDuration() != null && place.durationSource() != null
-                && place.verifiedDuration().compareTo(Duration.ofMinutes(minutes)) > 0)
-            return "The chosen visit is shorter than the documented required duration.";
-        if (place.admissionRequiresVerification())
-            return "Admission availability requires verification; opening hours alone do not establish entry.";
-        var hours = place.hours();
-        if (hours == null || hours.coverageStart() == null || hours.coverageEnd() == null || hours.intervals() == null
-                || start.isBefore(hours.coverageStart()) || end.isAfter(hours.coverageEnd()))
-            return "Date-specific opening hours do not cover the complete visit.";
-        if (hours.intervals().stream().noneMatch(i -> !start.isBefore(i.opensAt()) && !end.isAfter(i.closesAt())))
-            return "The full chosen visit is not within one published opening interval. No visit was shortened or moved.";
-        return null;
+    record VisitCheck(String blocker, BlockerKind blockerKind, Instant opensAt, List<String> warnings, boolean usualHours) {
     }
 
-    // Existing itinerary fields store local times without offsets. Refuse intervals they would misrepresent.
+    enum BlockerKind { CLOSED, TOO_SHORT }
+
+    static VisitCheck checkVisit(PlaceCandidate place, Instant start, Instant end, int minutes) {
+        var warnings = new ArrayList<String>();
+        // A walkable area has no ticket or hours, so there is nothing to confirm.
+        if (AreaTypes.hasNoHoursOrTicket(place) && place.hours() == null)
+            return new VisitCheck(null, null, null, warnings, false);
+        if (place.admissionRequiresVerification())
+            warnings.add("Entry is not confirmed: check tickets or seating before you go.");
+        if (place.verifiedDuration() != null && place.durationSource() != null
+                && place.verifiedDuration().compareTo(Duration.ofMinutes(minutes)) > 0)
+            return new VisitCheck("needs longer than the visit you chose.", BlockerKind.TOO_SHORT, null, warnings, false);
+        var hours = place.hours();
+        boolean covered = hours != null && hours.coverageStart() != null && hours.coverageEnd() != null && hours.intervals() != null
+                && !start.isBefore(hours.coverageStart()) && !end.isAfter(hours.coverageEnd());
+        if (!covered) {
+            warnings.add("Opening hours are not confirmed for this time: check them before you go.");
+            return new VisitCheck(null, null, null, warnings, false);
+        }
+        if (hours.intervals().stream().anyMatch(i -> !start.isBefore(i.opensAt()) && !end.isAfter(i.closesAt()))) {
+            boolean usual = hours.kindFor(end) == PlaceCandidate.HoursKind.USUAL;
+            if (usual) warnings.add(USUAL_HOURS_NOTE);
+            return new VisitCheck(null, null, null, warnings, usual);
+        }
+        var next = hours.intervals().stream().filter(i -> i.opensAt().isAfter(start)
+                && Duration.between(i.opensAt(), i.closesAt()).compareTo(Duration.ofMinutes(minutes)) >= 0)
+                .map(PlaceCandidate.OpeningInterval::opensAt).min(Comparator.naturalOrder());
+        String zone = place.timeZone() == null ? "UTC" : place.timeZone();
+        String blocker = next.map(opens -> "is closed then. It opens at " + opensText(opens, zone) + ".")
+                .orElse("is closed at that time.");
+        return new VisitCheck(blocker, BlockerKind.CLOSED, next.orElse(null), warnings, false);
+    }
+
+    static final String USUAL_HOURS_NOTE = "Based on usual opening hours - check closer to the date.";
+
+    static final String NOTE_LABEL = "Check before you go: ";
+
+    static String savedNote(List<String> warnings) {
+        return warnings == null || warnings.isEmpty() ? null : NOTE_LABEL + String.join(" ", warnings);
+    }
+
+    /** A note already there is not added twice, so applying a plan twice does not repeat it. */
+    static String withSavedNote(String existing, List<String> warnings) {
+        String note = savedNote(warnings);
+        if (note == null) return existing;
+        if (existing == null || existing.isBlank()) return note;
+        return existing.contains(note) ? existing : existing.stripTrailing() + "\n\n" + note;
+    }
+
+    static String opensText(Instant opens, String zone) {
+        var local = opens.atZone(ZoneId.of(zone));
+        return local.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)) + " on "
+                + local.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH));
+    }
+
+    static String label(PlaceCandidate place) {
+        return place.name() + " ";
+    }
+
+    static Instant suggestion(Instant requested, Instant opensAt, Instant begins, Instant ends, Instant deadline, Instant windowEnd) {
+        var wait = Duration.between(begins, opensAt);
+        var moved = requested.plus(wait);
+        return ends.plus(wait).isAfter(deadline) || !moved.isBefore(windowEnd) ? null : moved;
+    }
+
+    // Itinerary fields store local times without offsets; refuse intervals they would misrepresent.
     static void requireLocalInterval(Instant start, Instant end, String zone) {
         var z = ZoneId.of(zone);
         var a = start.atZone(z).toLocalDateTime();
@@ -312,63 +384,75 @@ public class ExplorePlanService {
                             + "Choose another interval.");
     }
 
-    /** Finds a destination of this trip or refuses the request. */
     private Destination destination(Long trip, Long id) {
         return destinations.findByIdAndTrip_Id(id, trip).orElseThrow(() -> invalid("Select an existing destination in this trip."));
     }
 
-    /** A fingerprint of a destination's name, country, time zone and dates, to notice when it changed. */
     private String destinationRevision(Destination d) {
-        return hash(Arrays.asList(d.getId(), d.getName(), d.getCountry(), d.getTimezone(), d.getArrivalDate(), d.getDepartureDate()));
+        return hasher.hash(Arrays.asList(d.getId(), d.getName(), d.getCountry(), d.getTimezone(), d.getArrivalDate(),
+                d.getDepartureDate()));
     }
 
-    /** A fingerprint of the plan that does not depend on map order, so a retry on another server recognizes the same plan. */
-    private String hash(Object value) {
-        // A retry on another API instance must identify the same plan despite map iteration order.
-        // Sort object keys only; the user's activity order stays unchanged.
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(mapper.writer()
-                    .with(tools.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).writeValueAsString(value)
-                    .getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+    static final String STALE_PLAIN = "Something changed since your preview. Please preview again, then add.";
+
+    private static final Logger LOG = LoggerFactory.getLogger(ExplorePlanService.class);
+
+    private static final List<String> TOKEN_PARTS = List.of("plan", "schedule", "start", "visits", "onward", "deadline");
+
+    /** For an all-timed plan the start is only "now", which changes every call, so only the repositioning leg counts. */
+    String token(Long trip, Long actor, Request plan, String revision, ExplorationStartPlanner.Plan start, boolean timed,
+            List<?> visits, RouteEstimate onward, Instant deadline) {
+        var reposition = start.repositioning();
+        Object startPart = timed
+                ? List.of(reposition == null ? "" : List.of(reposition.mode(), reposition.distanceMeters()))
+                : List.of(start.explorationAt(), reposition == null ? "" : reposition);
+        var parts = List.of(List.of(trip, actor, plan), revision, startPart, visits, onward == null ? "" : onward, deadline);
+        return parts.stream().map(part -> hasher.hash(part).substring(0, 12)).collect(Collectors.joining("."));
     }
 
-    /** A preview that adds nothing and says why review is required. */
+    static void refuseIfStale(String previewToken, Preview fresh) {
+        if (fresh.status().equals("READY") && Objects.equals(previewToken, fresh.token())) return;
+        LOG.warn("EXPLORE plan add refused as stale: status={}, parts that differ from the preview={}", fresh.status(),
+                differingParts(previewToken, fresh.token()));
+        throw stale(fresh.reasons().isEmpty() ? STALE_PLAIN : String.join(" ", fresh.reasons()));
+    }
+
+    static List<String> differingParts(String previewed, String fresh) {
+        if (previewed == null || fresh == null) return TOKEN_PARTS;
+        var before = previewed.split("\\.");
+        var now = fresh.split("\\.");
+        List<String> differing = new ArrayList<>();
+        for (int i = 0; i < TOKEN_PARTS.size(); i++)
+            if (i >= before.length || i >= now.length || !before[i].equals(now[i])) differing.add(TOKEN_PARTS.get(i));
+        return differing;
+    }
+
     private Preview blocked(String revision, String reason) {
-        return new Preview(null, revision, Instant.now(), "REVIEW_REQUIRED", List.of(reason), null, List.of(), null, null, null);
+        return new Preview(null, revision, Instant.now(), "REVIEW_REQUIRED", List.of(reason), null, List.of(), null, null, null, null,
+                List.of(reason), List.of());
     }
 
-    /**
-     * Adds the previewed activities to the itinerary after explicit approval. A retry with the same request returns the originally created
-     * items.
-     */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Added apply(Long trip, Long actor, Apply command) {
         if (command == null || command.requestId() == null || !command.explicitlyApproved() || command.previewToken() == null)
             throw invalid("Explicitly approve a current preview before adding activities.");
         authorize(trip, actor, command.plan());
         validate(command.plan());
-        String digest = hash(command.plan());
+        String digest = hasher.hash(command.plan());
         // A lost response must return the original IDs, even if those items were later removed.
-        var replay = receipt(trip, actor, command.requestId(), digest);
+        var replay = receipts.find(trip, actor, command.requestId(), digest);
         if (replay != null)
             return replay;
-        // Re-resolve every provider dependency before starting the database transaction.
+        // Resolve provider calls before the database transaction starts.
         var fresh = evaluate(trip, actor, command.plan(), true);
-        if (!fresh.status().equals("READY") || !Objects.equals(command.previewToken(), fresh.token()))
-            throw stale(
-                    fresh.reasons().isEmpty() ? "Travel, place or schedule information changed. Preview the plan again before adding it."
-                            : String.join(" ", fresh.reasons()));
+        refuseIfStale(command.previewToken(), fresh);
         return transaction.execute(status -> {
-            // Hold the trip lock and recheck: another save may have finished while this one waited.
+            // Recheck under the lock: another save may have finished meanwhile.
             trips.lockForMembershipChange(trip).orElseThrow(() -> invalid("Trip unavailable."));
-            // This saving transaction has no pending changes. Discard earlier cached reads
-            // so changed membership roles and destination fields are fetched again.
+            // Discard cached reads so changed roles and destination fields are fetched again.
             persistence.clear();
             authorize(trip, actor, command.plan());
-            var existing = receipt(trip, actor, command.requestId(), digest);
+            var existing = receipts.find(trip, actor, command.requestId(), digest);
             if (existing != null)
                 return existing;
             if (!Instant.now().isBefore(fresh.expiresAt()))
@@ -385,6 +469,8 @@ public class ExplorePlanService {
                 var activity = new Activity();
                 activity.setName(visit.name());
                 activity.setEstimatedDurationMinutes(visit.visitMinutes());
+                activity.setGooglePlaceId(visit.placeId());
+                activity.setDescription(withSavedNote(activity.getDescription(), visit.warnings()));
                 var saved = activities.createActivity(trip, destination.getId(), activity);
                 saved.setStatus(ActivityStatus.PLANNED);
                 var item = new CreateItineraryItemRequest();
@@ -392,36 +478,21 @@ public class ExplorePlanService {
                 item.setActivityId(saved.getId());
                 item.setStartDateTime(LocalDateTime.ofInstant(visit.startsAt(), ZoneId.of(visit.timeZone())));
                 item.setEndDateTime(LocalDateTime.ofInstant(visit.endsAt(), ZoneId.of(visit.timeZone())));
-                item.setFlexibility(ItineraryItemFlexibility.FIXED);
+                item.setTimeZone(visit.timeZone());
+                // A place from a recommendation is a plan, not a booking, so it can still move.
+                item.setFlexibility(ItineraryItemFlexibility.FLEXIBLE);
                 item.setParticipantIds(List.of(member.getId()));
                 ids.add(items.createItineraryItem(trip, item).getId());
             }
-            // Items and the success receipt commit together. Any exception rolls back the whole plan.
-            jdbc.update(
-                    "INSERT INTO explore_plan_applications(trip_id,actor_id,request_id,request_sha256,itinerary_item_ids) VALUES (?,?,?,?,"
-                            + "?)",
-                    trip, actor, command.requestId(), digest, mapper.writeValueAsString(ids));
+            // Items and receipt commit together.
+            receipts.save(trip, actor, command.requestId(), digest, ids);
             return new Added(command.requestId(), List.copyOf(ids));
         });
     }
 
-    // A submission key belongs to one actor, trip and exact plan; it cannot approve different content.
-    private Added receipt(Long trip, Long actor, UUID id, String digest) {
-        return jdbc.query(
-                "SELECT request_sha256,itinerary_item_ids FROM explore_plan_applications WHERE trip_id=? AND actor_id=? AND request_id=?",
-                rs -> {
-                    if (!rs.next())
-                        return null;
-                    if (!digest.equals(rs.getString(1)))
-                        throw stale("This submission ID already belongs to a different plan.");
-                    var values = mapper.readTree(rs.getString(2));
-                    var ids = new ArrayList<Long>();
-                    values.forEach(n -> ids.add(n.asLong()));
-                    return new Added(id, List.copyOf(ids));
-                }, trip, actor, id);
-    }
-
     private static IllegalArgumentException invalid(String message) { return new IllegalArgumentException(message); }
 
-    private static ResponseStatusException stale(String message) { return new ResponseStatusException(HttpStatus.CONFLICT, message); }
+    static ResponseStatusException stale(String message) {
+        return new CodedStatusException(HttpStatus.CONFLICT, "PREVIEW_STALE", message);
+    }
 }
