@@ -1,217 +1,123 @@
 package com.ishita.tripcoordinatorplatform.service;
 
-
-import com.ishita.tripcoordinatorplatform.ai.*;
+import com.ishita.tripcoordinatorplatform.ai.ConflictResolutionOption;
+import com.ishita.tripcoordinatorplatform.ai.ConflictResolutionResponse;
+import com.ishita.tripcoordinatorplatform.model.ItineraryConflict;
 import com.ishita.tripcoordinatorplatform.model.ItineraryConflictStatus;
+import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
+import com.ishita.tripcoordinatorplatform.repository.ItineraryConflictRepository;
 import com.ishita.tripcoordinatorplatform.request.ApplyConflictResolutionRequest;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import com.ishita.tripcoordinatorplatform.model.ItineraryConflict;
-import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
-import com.ishita.tripcoordinatorplatform.repository.ItineraryConflictRepository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
-
 
 @Service
 public class ConflictResolutionService {
 
     private final ItineraryConflictRepository conflictRepository;
-    private final ConflictResolutionPromptBuilder promptBuilder;
-    private final ObjectMapper objectMapper;
     private final ItineraryConflictService itineraryConflictService;
-    private final ConflictResolutionResolver conflictResolutionResolver;
+    private final ConflictSuggestions conflictSuggestions;
     private final ItineraryItemService itineraryItemService;
 
     public ConflictResolutionService(
             ItineraryConflictRepository conflictRepository,
-            ConflictResolutionPromptBuilder promptBuilder,
-            ObjectMapper objectMapper,
             ItineraryConflictService itineraryConflictService,
-            ConflictResolutionResolver conflictResolutionResolver,
+            ConflictSuggestions conflictSuggestions,
             ItineraryItemService itineraryItemService
-
     ) {
         this.conflictRepository = conflictRepository;
-        this.promptBuilder = promptBuilder;
-        this.objectMapper = objectMapper;
         this.itineraryConflictService = itineraryConflictService;
-        this.conflictResolutionResolver = conflictResolutionResolver;
+        this.conflictSuggestions = conflictSuggestions;
         this.itineraryItemService = itineraryItemService;
     }
 
-
-    public ConflictResolutionContext buildContext(Long conflictId) {
-
-        ItineraryConflict conflict = conflictRepository.findById(conflictId)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Itinerary conflict not found"));
-
-        ConflictResolutionContext context = new ConflictResolutionContext();
-
-        context.setConflictId(conflict.getId());
-        context.setConflictType(conflict.getType());
-        context.setMemberName(conflict.getTripMember().getUser().getName());
-
-        context.setFirstItem(toItemContext(conflict.getFirstItem()));
-
-        context.setSecondItem(toItemContext(conflict.getSecondItem()));
-
-        return context;
-    }
-
-
-    private ConflictResolutionItemContext toItemContext(ItineraryItem item) {
-
-        ConflictResolutionItemContext itemContext = new ConflictResolutionItemContext();
-
-        itemContext.setItemId(item.getId());
-        itemContext.setTitle(item.getTitle());
-        itemContext.setStartDateTime(item.getStartDateTime());
-        itemContext.setEndDateTime(item.getEndDateTime());
-        itemContext.setFlexibility(item.getFlexibility());
-
-        return itemContext;
-    }
-
-    public String buildPrompt(Long conflictId) {
-
-        ConflictResolutionContext context = buildContext(conflictId);
-
-        return promptBuilder.buildPrompt(context);
-    }
-
-
-    public ConflictResolutionResponse parseResponse(String responseJson) {
-        try {
-            return objectMapper.readValue(
-                    responseJson,
-                    ConflictResolutionResponse.class
-            );
-        } catch (JacksonException e) {
-            throw new IllegalArgumentException(
-                    "Invalid conflict resolution response from AI",
-                    e
-            );
-        }
-    }
-
-    public void validateResponse(
-            Long tripId,
-            Long conflictId,
-            ConflictResolutionResponse response
-    ) {
-        ConflictResolutionContext context = buildContext(conflictId);
-        ItineraryConflict conflict = conflictRepository.findById(conflictId).orElseThrow();
-
-        Long firstItemId = context.getFirstItem().getItemId();
-        Long secondItemId = context.getSecondItem().getItemId();
-
-        if (response.getOptions() == null
-                || response.getOptions().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "AI response must contain at least one resolution option"
-            );
-        }
-
-        for (ConflictResolutionOption option : response.getOptions()) {
-
-            boolean belongsToConflict =
-                    Objects.equals(option.getItemId(), firstItemId)
-                            || Objects.equals(option.getItemId(), secondItemId);
-
-            if (!belongsToConflict) {
-                throw new IllegalArgumentException(
-                        "AI suggested an item that does not belong to this conflict"
-                );
-            }
-
-            ConflictResolutionItemContext itemContext =
-                    Objects.equals(option.getItemId(), firstItemId)
-                            ? context.getFirstItem()
-                            : context.getSecondItem();
-
-            if (!itemContext.getFlexibility().canBeMovedFreely()) {
-                throw new IllegalArgumentException(
-                        "Only flexible itinerary items can be moved"
-                );
-            }
-
-            validateProposedTimes(
-                    option.getProposedStartDateTime(),
-                    option.getProposedEndDateTime()
-            );
-
-            boolean stillOverlaps =
-                    itineraryConflictService.overlaps(
-                            getConflictItem(conflict, option.getItemId()),
-                            option.getProposedStartDateTime(),
-                            option.getProposedEndDateTime(),
-                            getOtherConflictItem(conflict, option.getItemId()));
-
-            if (stillOverlaps) {
-                throw new IllegalArgumentException(
-                        "AI suggestion does not resolve the existing conflict"
-                );
-            }
-
-            boolean createsAnotherConflict =
-                    itineraryConflictService.wouldCreateParticipantConflict(
-                            tripId,
-                            option.getItemId(),
-                            option.getProposedStartDateTime(),
-                            option.getProposedEndDateTime()
-                    );
-
-            if (createsAnotherConflict) {
-                throw new IllegalArgumentException(
-                        "AI suggestion would create another participant conflict"
-                );
-            }
-
-
-        }
-    }
-
-    /**
-     * Suggests ways to resolve an itinerary conflict. The suggestions come from simple built-in rules (move a flexible
-     * item to just after or just before the other one, keeping its length), not from an AI model. Each one is then
-     * checked against the trip dates and the whole member schedule, and unsafe ones are dropped.
-     */
+    // Suggestions are dropped one by one, so one unsafe move does not hide another valid one.
     public ConflictResolutionResponse suggestResolutions(
             Long tripId,
             Long tripMemberId,
             Long conflictId
     ) {
-        var conflict=validateConflictScope(tripId, tripMemberId, conflictId);
-        if (conflict.getStatus()!=ItineraryConflictStatus.OPEN)
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"This conflict is already resolved; refresh the itinerary.");
-        var context=buildContext(conflictId);
-        var response=parseResponse(conflictResolutionResolver.resolve(context,promptBuilder.buildPrompt(context)));
-        var valid=new java.util.ArrayList<ConflictResolutionOption>();
-        if (response.getOptions()==null) throw new IllegalArgumentException("Invalid resolution options");
-        for (var option:response.getOptions()) {
-            var single=new ConflictResolutionResponse();single.setOptions(java.util.List.of(option));
+        ItineraryConflict conflict = validateConflictScope(tripId, tripMemberId, conflictId);
+
+        if (conflict.getStatus() != ItineraryConflictStatus.OPEN) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "This conflict is already resolved; refresh the itinerary."
+            );
+        }
+
+        List<ConflictResolutionOption> valid = new ArrayList<>();
+        for (ConflictResolutionOption option
+                : conflictSuggestions.suggest(conflict.getFirstItem(), conflict.getSecondItem())) {
             try {
-                validateResponse(tripId,conflictId,single);
-                itineraryItemService.validateWithinTripDates(conflict.getFirstItem().getItinerary().getTrip(),
-                        option.getProposedStartDateTime(),option.getProposedEndDateTime());
+                validateOption(tripId, conflict, option);
+                itineraryItemService.validateWithinTripDates(
+                        conflict.getFirstItem().getItinerary().getTrip(),
+                        option.getProposedStartDateTime(),
+                        option.getProposedEndDateTime()
+                );
                 valid.add(option);
             } catch (IllegalArgumentException | ResponseStatusException invalid) {
-                // One unsafe proposal must not hide another independently validated alternative.
+                continue;
             }
         }
+
+        ConflictResolutionResponse response = new ConflictResolutionResponse();
         response.setOptions(valid);
-        if (valid.isEmpty()) response.setExplanation("No verified schedule move is available. Fixed items cannot move; time-constrained " +
-                "items need verified rescheduling bounds, and flexible moves must stay within trip dates without another participant " +
-                "conflict.");
+        if (valid.isEmpty()) {
+            response.setExplanation(
+                    "No verified schedule move is available. Fixed items cannot move; time-constrained items need "
+                            + "verified rescheduling bounds, and flexible moves must stay within trip dates without "
+                            + "another participant conflict."
+            );
+        }
         return response;
+    }
+
+    private void validateOption(Long tripId, ItineraryConflict conflict, ConflictResolutionOption option) {
+        Long firstItemId = conflict.getFirstItem().getId();
+        Long secondItemId = conflict.getSecondItem().getId();
+
+        if (!Objects.equals(option.getItemId(), firstItemId) && !Objects.equals(option.getItemId(), secondItemId)) {
+            throw new IllegalArgumentException("Suggested item does not belong to this conflict");
+        }
+
+        ItineraryItem item = getConflictItem(conflict, option.getItemId());
+
+        if (!item.getFlexibility().canBeMovedFreely()) {
+            throw new IllegalArgumentException("Only flexible itinerary items can be moved");
+        }
+
+        validateProposedTimes(option.getProposedStartDateTime(), option.getProposedEndDateTime());
+
+        boolean stillOverlaps = itineraryConflictService.overlaps(
+                item,
+                option.getProposedStartDateTime(),
+                option.getProposedEndDateTime(),
+                getOtherConflictItem(conflict, option.getItemId())
+        );
+
+        if (stillOverlaps) {
+            throw new IllegalArgumentException("Suggestion does not resolve the existing conflict");
+        }
+
+        boolean createsAnotherConflict = itineraryConflictService.wouldCreateParticipantConflict(
+                tripId,
+                option.getItemId(),
+                option.getProposedStartDateTime(),
+                option.getProposedEndDateTime()
+        );
+
+        if (createsAnotherConflict) {
+            throw new IllegalArgumentException("Suggestion would create another participant conflict");
+        }
     }
 
     @Transactional
