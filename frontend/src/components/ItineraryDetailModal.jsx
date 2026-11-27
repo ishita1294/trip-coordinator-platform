@@ -3,7 +3,6 @@ import { formatDay, formatTime, formatDayTime } from '../utils/dateFormat.js';
 import { conflictTypeLabel, formatScheduleDateTime as formatDateTime } from '../utils/itineraryFormatting.js';
 import { bookingFacts, cleanTitle, isManualItem } from '../utils/itineraryDays.js';
 
-/** One "label: value" row of the detail list; it is left out entirely when the booking gave no value. */
 function Fact({ label, value }) {
   if (!value) return null;
   return (
@@ -14,7 +13,6 @@ function Fact({ label, value }) {
   );
 }
 
-/** "Thu 12 Nov, 6:00 – 8:00 AM" (or "Thu 12 Nov, 6:00 AM" when no end is planned; both days when it runs overnight). */
 function whenText(item) {
   const start = formatDayTime(item.startDateTime);
   if (!item.endDateTime) return `${start} · end not planned`;
@@ -22,19 +20,11 @@ function whenText(item) {
   return sameDay ? `${start} – ${formatTime(item.endDateTime)}` : `${start} – ${formatDayTime(item.endDateTime)}`;
 }
 
-/** "Thu 12 Nov, 11:00 – 11:30 AM": the new time of a suggestion, sharing the AM/PM when both ends have the same one. */
 function suggestedTimeText(start, end) {
   if (formatDay(start) !== formatDay(end)) return `${formatDayTime(start)} – ${formatDayTime(end)}`;
-  const from = formatTime(start);
-  const to = formatTime(end);
-  const sharedHalfDay = from.slice(-2) === to.slice(-2);
-  return `${formatDay(start)}, ${sharedHalfDay ? from.slice(0, -3) : from} – ${to}`;
+  return `${formatDay(start)}, ${formatTime(start)} – ${formatTime(end)}`;
 }
 
-/**
- * What a suggestion does, in plain words. If the suggestion moves this item we say "Move after the tour" (the tour being
- * the other item); if it moves the other item we say "Move the tour after this item". Later start means "after".
- */
 function moveWording(suggestion, item, otherTitle) {
   const movesThisItem = suggestion.itemId === item.id;
   const later = suggestion.proposedStartDateTime > item.startDateTime;
@@ -42,15 +32,9 @@ function moveWording(suggestion, item, otherTitle) {
   return `Move ${otherTitle} ${later ? 'after' : 'before'} this item`;
 }
 
-/**
- * The "choose, then confirm" list of suggested new times for one clash. The traveller picks one option (nothing is
- * changed yet) and then presses "Use this time", which applies only the picked option. Real radio buttons keep it
- * usable with the keyboard and screen readers.
- */
 function SuggestedResolutions({ conflict, item, otherTitle, suggestions, applying, onApply }) {
   const [pickedIndex, setPickedIndex] = useState(null);
   const headingId = `resolutions-heading-${conflict.id}`;
-  // The server says once what to check (for example venue availability and travel time); we show it once, not per option.
   const checkNote = suggestions.find(suggestion => suggestion.verificationRequired)?.verificationReason
     || (suggestions.some(suggestion => suggestion.verificationRequired) && 'Please check venue availability and travel time.');
   return (
@@ -77,11 +61,6 @@ function SuggestedResolutions({ conflict, item, otherTitle, suggestions, applyin
   );
 }
 
-/**
- * The pop-up for one itinerary item, kept to the essentials: when it is, when to be there, where to meet, where it
- * ends, the booking reference and provider. Booking items offer "Ask about this booking" and "View original document";
- * items added by hand offer Edit and Remove. If the item clashes with another, the clash and its suggested fixes follow.
- */
 function ItineraryDetailModal({ item,
                                 conflicts,
                                 resolutionSuggestions,
@@ -128,6 +107,7 @@ function ItineraryDetailModal({ item,
           <Fact label="Drop-off" value={facts?.dropOff} />
           <Fact label="Booking reference" value={facts?.reference} />
           <Fact label="Provider" value={facts?.provider} />
+          <Fact label="Check before you go" value={item.activity?.description} />
         </dl>
 
         <div className="detail-actions">
@@ -147,7 +127,6 @@ function ItineraryDetailModal({ item,
             {conflicts.map(conflict => {
               const otherTitle = (conflict.firstItemId === item.id ? conflict.secondItemTitle : conflict.firstItemTitle) || 'Untitled item';
               const suggestions = resolutionSuggestions[conflict.id] || [];
-              // Once the suggestions are on screen the "Suggest resolutions" button has done its job, so it goes away.
               const showingSuggestions = visibleSuggestionConflictId === conflict.id && suggestions.length > 0;
               return (
                 <div key={conflict.id} className="conflict-detail">

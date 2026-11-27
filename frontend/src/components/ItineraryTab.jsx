@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
-import { createItem, deleteItem, explainItemError, loadFreeWindows, updateItem } from '../api/itineraryApi.js';
+import { createItem, deleteItem, explainItemError, loadFreeTime, loadSuggestedZone, updateItem } from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
 import ConflictTable from './ConflictTable.jsx';
@@ -9,10 +9,8 @@ import ItineraryItemForm from './ItineraryItemForm.jsx';
 import ItineraryTimeline from './ItineraryTimeline.jsx';
 import useConflictResolution from './useConflictResolution.js';
 
-/** The user's account number for this trip's member, which the free-time request needs. */
 const travellerId = trip => trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id;
 
-/** Reads the items, the clashes and (best effort) the free time of a trip; free time never blocks the rest. */
 async function fetchItinerary(trip) {
   const [itemsResponse, conflictsResponse] = await Promise.all([
     apiFetch(`/api/trips/${trip.id}/itinerary/items`),
@@ -23,15 +21,16 @@ async function fetchItinerary(trip) {
   if ((!itemsResponse.ok && !missingItinerary) || !conflictsResponse.ok) throw new Error('Unable to load itinerary data.');
   const conflictsData = await conflictsResponse.json();
   const userId = travellerId(trip);
-  const windows = userId == null ? [] : await loadFreeWindows(trip.id, userId).catch(() => []);
+  const noFreeTime = { windows: [], hours: null };
+  const freeTime = userId == null ? noFreeTime : await loadFreeTime(trip.id, userId).catch(() => noFreeTime);
   return {
     items: Array.isArray(itemsData) ? itemsData : [],
     conflicts: Array.isArray(conflictsData) ? conflictsData : [],
-    windows,
+    windows: freeTime.windows,
+    hours: freeTime.hours,
   };
 }
 
-/** A plain sentence about a clash an item has just been involved in, or '' when it clashes with nothing. */
 function clashNotice(savedItem, conflicts) {
   const clash = conflicts.find(conflict => conflict.status === 'OPEN'
     && (conflict.firstItemId === savedItem?.id || conflict.secondItemId === savedItem?.id));
@@ -41,13 +40,9 @@ function clashNotice(savedItem, conflicts) {
   return `Saved - but it overlaps with “${name}”. Open the item and choose “Suggest resolutions”, or keep both.`;
 }
 
-/**
- * The Itinerary tab: every trip day with its bookings and free time, clashes to fix, and adding, editing and removing
- * items by hand. It stays mounted while hidden so other tabs can ask it to reload through `reloadKey`.
- * `onSummary` tells the page header how many items and clashes there are.
- */
 export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpenExplore, onAskAbout, onViewDocument, onOpenDocuments }) {
-  const [data, setData] = useState({ items: [], conflicts: [], windows: [] });
+  const [data, setData] = useState({ items: [], conflicts: [], windows: [], hours: null });
+  const [suggestedZone, setSuggestedZone] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedItem, setSelectedItem] = useState(null);
@@ -77,8 +72,8 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const openConflicts = useMemo(() => data.conflicts.filter(conflict => conflict.status === 'OPEN'), [data.conflicts]);
   const days = useMemo(() => {
     const range = { tripStart: trip.startDate, tripEnd: trip.endDate };
-    return buildItineraryDays({ ...range, items: data.items, windows: data.windows });
-  }, [trip.startDate, trip.endDate, data.items, data.windows]);
+    return buildItineraryDays({ ...range, items: data.items, windows: data.windows, hours: data.hours });
+  }, [trip.startDate, trip.endDate, data.items, data.windows, data.hours]);
   useEffect(() => { onSummary?.({ items: data.items.length, clashes: openConflicts.length }); }, [data.items.length, openConflicts.length]);
 
   const idsOf = list => new Set(list.flatMap(conflict => [conflict.firstItemId, conflict.secondItemId].filter(Boolean)));
@@ -95,10 +90,12 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
 
   function openForm(next) {
     setFormError('');
+    setSuggestedZone('');
     setForm(next);
+    const hasZone = next?.item && (next.item.timeZone || next.item.reservation?.scheduleTimeZone);
+    if (next && !hasZone) loadSuggestedZone(trip.id).then(setSuggestedZone);
   }
 
-  /** Adds or updates an item, reloads, and says in plain words if it now overlaps something. */
   async function saveItem(values) {
     setSaving(true);
     setFormError('');
@@ -118,7 +115,6 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
     }
   }
 
-  /** Removes a hand-made item after the traveller confirms. */
   async function removeItem(item) {
     if (!window.confirm(`Remove “${cleanTitle(item.title)}” from your itinerary?`)) return;
     try {
@@ -171,7 +167,8 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
               onEdit={item => openForm({ item, preset: null })} onRemove={removeItem}
               onClose={() => { setSelectedItem(null); resolution.reset(); }} />
           )}
-          {form && <ItineraryItemForm trip={trip} item={form.item} preset={form.preset} busy={saving} error={formError}
+          {form && <ItineraryItemForm trip={trip} item={form.item} preset={form.preset} suggestedZone={suggestedZone}
+            busy={saving} error={formError}
             onSave={saveItem} onCancel={() => setForm(null)} />}
         </>
       )}
@@ -179,7 +176,6 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   );
 }
 
-/** The day and, when the gap is known, the clock times to pre-fill when adding something to a free window. */
 function presetFor(date, window) {
   const start = window?.localEarliestStart?.slice(11, 16) || '';
   const endsSameDay = window?.localLatestEnd?.slice(0, 10) === date;

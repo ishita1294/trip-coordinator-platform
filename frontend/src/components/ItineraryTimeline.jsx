@@ -1,8 +1,7 @@
 import ItineraryCard from './ItineraryCard.jsx';
 import { formatDay, formatTime, dateKey } from '../utils/dateFormat.js';
-import { dayZoneNote } from '../utils/itineraryDays.js';
+import { dayZoneNote, overlapWarning } from '../utils/itineraryDays.js';
 
-/** "Free 11:00 AM – 6:15 PM", adding the day when the gap runs past midnight. */
 function freeLabel(window) {
   const crossesMidnight = dateKey(window.localEarliestStart) !== dateKey(window.localLatestEnd);
   const endTime = formatTime(window.localLatestEnd);
@@ -10,7 +9,6 @@ function freeLabel(window) {
   return `Free ${formatTime(window.localEarliestStart)} – ${end}`;
 }
 
-/** One quiet line for a gap between bookings, with a link that opens Explore for that day. */
 function FreeTime({ window, onFindThingsToDo }) {
   return (
     <div className="itinerary-free">
@@ -22,17 +20,13 @@ function FreeTime({ window, onFindThingsToDo }) {
   );
 }
 
-/**
- * The day-by-day schedule. Every trip day is listed: an empty day says "Nothing planned yet", a busy day lists its
- * bookings in time order with the free gaps between them, and each day heading shows the city and time zone when known.
- * It only displays; clicking, finding things to do and adding are handed back through the callbacks.
- */
 export default function ItineraryTimeline({
   days, conflictedItemIds, highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay,
 }) {
   return days.map(day => {
     const itemCount = day.entries.filter(entry => entry.kind === 'item').length;
     const zoneNote = dayZoneNote(day);
+    const dayItems = day.entries.filter(entry => entry.kind === 'item').map(entry => entry.item);
     return (
       <section className="itinerary-day" key={day.date || 'unscheduled'} aria-label={day.date ? formatDay(day.date) : 'Unscheduled'}>
         <div className="itinerary-day-heading">
@@ -56,6 +50,7 @@ export default function ItineraryTimeline({
               ? <FreeTime key={`free-${entry.window.id || entry.at}`} window={entry.window} onFindThingsToDo={onFindThingsToDo} />
               : <ItineraryCard key={entry.item.id} item={entry.item} hasOpenConflict={conflictedItemIds.has(entry.item.id)}
                   isSelected={selectedItemId === entry.item.id} isHighlighted={highlightedItemIds.has(entry.item.id)}
+                  warning={overlapWarning(entry.item, dayItems)}
                   onClick={() => onSelectItem(entry.item)} />)}
           </div>
         )}
