@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi';
 import { readResponse, acceptLifecycleReview } from '../api/travelDocumentsApi';
 import { formatDayTime, friendlyDateText } from '../utils/dateFormat.js';
-import TimeZonePicker from './TimeZonePicker.jsx';
+import { debugOn } from '../utils/debugMode.js';
+import { answerForStatus, statusForAnswer } from '../utils/travelDocumentUtils.js';
+import { filterZoneChoices, isValidZone, zoneChoices, zoneLabel } from '../utils/timeZones.js';
 
-/** The booking fields the user can correct: key, label and input type. */
 const fields = [
   ['name', 'Activity name', 'text'],
   ['provider', 'Provider', 'text'],
@@ -18,14 +19,8 @@ const fields = [
   ['requiredArrivalLocal', 'Required arrival', 'datetime-local'],
   ['arrivalLeadMinutes', 'How early to arrive (minutes)', 'number'],
 ];
-/** Every field whose change counts as a correction: the editable fields plus meeting point, ending place, ending choice and lifecycle. */
 const materialFields = [...fields.map(([key]) => key), 'meetingPoint', 'endingPoint', 'endingLocationChoice', 'lifecycle'];
-/** Drops a trailing ':00' seconds part from a time so it compares with the form value. */
 const clock = value => (value == null || value === '' ? null : value.replace(/(:\d\d):00$/, '$1'));
-/**
- * Builds the original values of a booking for the form: the booking, its required arrival and lifecycle, and how its ending was first
- * chosen.
- */
 function originalFacts(booking, arrival, lifecycle) {
   return {
     ...booking,
@@ -34,13 +29,11 @@ function originalFacts(booking, arrival, lifecycle) {
     endingLocationChoice: booking.initialEndingLocationChoice ?? (booking.endingPoint ? 'LOCATION' : 'UNKNOWN'),
   };
 }
-/** Puts a value in the same form as the stored one so equal values compare equal (clock times, missing values). */
 function comparable(key, value) {
   if (key === 'requiredArrivalLocal') return clock(value);
   if ((key === 'startTime' || key === 'endTime') && value?.length === 5) return `${value}:00`;
   return value ?? null;
 }
-/** Lists the fields that differ between the original and the draft bookings, each with its original and proposed value. */
 function correctionChanges(originals, drafts, baseline = originals) {
   return originals.flatMap((original, bookingIndex) =>
     materialFields.flatMap(field => {
@@ -58,7 +51,6 @@ const assessmentLabels = {
   UNRESOLVED: 'Unresolved',
   USER_REPORTED_LIFECYCLE_CLARIFICATION: 'User-reported lifecycle clarification — not document-verified',
 };
-/** Shows the stored source assessment of a correction, or a message when it cannot be read. */
 function CorrectionAssessment({ review }) {
   let assessment;
   try {
@@ -100,7 +92,6 @@ const correctionFieldLabels = {
   endingPoint: 'Ending location',
   instructions: 'Instructions',
 };
-/** Turns a stored value (text, lifecycle, fact with alternatives or place) into plain text for display. */
 function correctionValue(value) {
   if (value == null || value === '') return 'Not established';
   if (typeof value !== 'object') return friendlyDateText(String(value));
@@ -112,7 +103,6 @@ function correctionValue(value) {
       .join(' · ') || 'Not established'
   );
 }
-/** Shows the list of earlier correction reviews of a document, if there are any. */
 export function CorrectionHistory({ reviews }) {
   if (!reviews.length) return null;
   return (
@@ -154,10 +144,33 @@ export function CorrectionHistory({ reviews }) {
     </details>
   );
 }
-/**
- * The review form for corrections to tour or attraction bookings: lets the user edit the AI-read values, sends them for assessment and
- * acceptance, and reports the changes upward.
- */
+/** How many matching zones are listed at once, so the list stays short and quick to scan. */
+const MOST_SHOWN = 40;
+
+export function TimeZonePicker({ value, onChange, label = 'Time zone', disabled = false }) {
+  const [query, setQuery] = useState('');
+  const all = useMemo(() => zoneChoices(), []);
+  const matches = useMemo(() => filterZoneChoices(all, query).slice(0, MOST_SHOWN), [all, query]);
+  const chosen = value && !matches.some(choice => choice.value === value)
+    ? [all.find(choice => choice.value === value) || (isValidZone(value) ? { value, label: `${zoneLabel(value)} · ${value}` } : null)]
+    : [];
+  const options = [...chosen.filter(Boolean), ...matches];
+  return (
+    <div className="timezone-picker">
+      <label>{label}
+        <select aria-label={label} value={value || ''} disabled={disabled} onChange={event => onChange(event.target.value)}>
+          <option value="">Choose a city…</option>
+          {options.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+        </select>
+      </label>
+      <label>Search by city
+        <input type="search" value={query} disabled={disabled} autoComplete="off" placeholder="Search by city name"
+               onChange={event => setQuery(event.target.value)} />
+      </label>
+    </div>
+  );
+}
+
 export default function TourCorrectionReview({
   baseUrl,
   documentId,
@@ -453,31 +466,49 @@ export default function TourCorrectionReview({
                     aria-label={`Lifecycle clarification · Booking ${index + 1}`}
                     defaultOpen={originals[index].lifecycle?.status !== 'CLEAR'}
                   >
-                    <summary>Clarify booking status</summary>
+                    <summary>Is this booking still on?</summary>
                     <p>
-                      Document status:{' '}
                       {originals[index].lifecycle?.status === 'CLEAR'
-                        ? originals[index].lifecycle.value
-                        : `Unresolved (${originals[index].lifecycle?.status || 'MISSING'})`}
-                      . Your clarification does not change the original extraction.
+                        ? 'The document gave a clear answer.'
+                        : 'The document was not clear about this.'}
+                      {debugOn() && ` (${originals[index].lifecycle?.status || 'MISSING'})`}
+                      {' '}Your answer does not change the original reading.
                     </p>
-                    <label>
-                      Booking status
-                      <select
-                        aria-label={`User-reported lifecycle · Booking ${index + 1}`}
-                        value={
-                          booking.lifecycle?.state ||
-                          (originals[index].lifecycle?.status === 'CLEAR' ? originals[index].lifecycle.value : 'UNKNOWN')
-                        }
-                        onChange={e => lifecycleEdit(index, { state: e.target.value })}
-                      >
-                        {['ACTIVE', 'CANCELLED', 'SUPERSEDED', 'PROVISIONAL', 'UNKNOWN'].map(value => (
-                          <option key={value} value={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <fieldset className="document-still-on">
+                      <legend>Is this booking still on?</legend>
+                      {[[true, 'Yes'], [false, 'No (cancelled)']].map(([answer, label]) => (
+                        <label key={label}>
+                          <input
+                            type="radio"
+                            name={`still-on-${index}`}
+                            aria-label={`${label} · Booking ${index + 1}`}
+                            checked={answerForStatus(booking.lifecycle?.state ||
+                              (originals[index].lifecycle?.status === 'CLEAR' ? originals[index].lifecycle.value : 'UNKNOWN')) === answer}
+                            onChange={() => lifecycleEdit(index, { state: statusForAnswer(answer) })}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </fieldset>
+                    {debugOn() && (
+                      <label>
+                        Booking status
+                        <select
+                          aria-label={`User-reported lifecycle · Booking ${index + 1}`}
+                          value={
+                            booking.lifecycle?.state ||
+                            (originals[index].lifecycle?.status === 'CLEAR' ? originals[index].lifecycle.value : 'UNKNOWN')
+                          }
+                          onChange={e => lifecycleEdit(index, { state: e.target.value })}
+                        >
+                          {['ACTIVE', 'CANCELLED', 'SUPERSEDED', 'PROVISIONAL', 'UNKNOWN'].map(value => (
+                            <option key={value} value={value}>
+                              {value}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label>
                       Explanation
                       <textarea
@@ -637,7 +668,8 @@ export default function TourCorrectionReview({
                       <strong>Booking {b.bookingIndex + 1}</strong>
                       <p>
                         {b.booking.name} · {friendlyDateText(b.booking.startDate)} {friendlyDateText(b.booking.startTime)} →{' '}
-                        {friendlyDateText(b.booking.endDate) || 'Unknown'} {friendlyDateText(b.booking.endTime) || ''} · {b.booking.timezone}
+                        {friendlyDateText(b.booking.endDate) || 'Unknown'} {friendlyDateText(b.booking.endTime)
+                          || ''} · {b.booking.timezone}
                       </p>
                       <p>
                         Required arrival: {friendlyDateText(b.requiredArrivalLocal) || 'Not established'} · Meeting:{' '}

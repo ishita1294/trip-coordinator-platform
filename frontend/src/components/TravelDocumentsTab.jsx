@@ -1,7 +1,7 @@
-import EndpointClarification from './EndpointClarification';
 import TripDatesExtension, { TRIP_DATES_CODE } from './TripDatesExtension.jsx';
 import TourBookingDetails from './TourBookingDetails';
 import TourCorrectionReview, { CorrectionHistory } from './TourCorrectionReview';
+import { debugOn } from '../utils/debugMode.js';
 import { apiFetch } from '../api/authenticatedApi.js';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 
@@ -11,6 +11,9 @@ import { validateBookingState, canSelectBooking, bookingStatusLabels, scheduling
 import {
   segmentFields,
   formatTimestamp,
+  formatInBookingZone,
+  endingConfirmationText,
+  readingBanner,
   isComplete,
   isHistorical,
   displayValue,
@@ -18,10 +21,35 @@ import {
   isCompleteAttractionTour,
 } from '../utils/travelDocumentUtils';
 
-/**
- * The Travel Documents tab of a trip: lets members upload travel documents, shows their processing status, and opens the AI-read bookings
- * for review and confirmation.
- */
+export function EndpointClarification({ index,meeting,value,onChange,disabled,hasChoices=false }) {
+  const start=()=>onChange({choice:'UNKNOWN',location:null,accepted:false});
+  if(!value)return <button type="button" disabled={disabled} onClick={start}>
+    {hasChoices?'Choose where it ends':'Say where it ends'} · Booking {index+1}</button>;
+  const update=patch=>onChange({...value,...patch,accepted:false});
+  return <fieldset disabled={disabled}>
+    <legend>Where it ends · Booking {index+1}</legend>
+    <p>The document does not say where this activity ends. Tell us if you know. This is your own answer;
+    it is not checked against the document and does not change it.</p>
+    <label>Where does it end?<select aria-label={`Where does it end · Booking ${index+1}`} value={value.choice}
+      onChange={e=>update({choice:e.target.value,location:null})}>
+      <option value="UNKNOWN">I do not know</option>
+      <option value="SAME_AS_MEETING_POINT" disabled={!meeting?.name && !meeting?.address}>
+        {meeting?.name ? `Same as ${meeting.name}` : 'Same as the meeting point'}</option>
+        <option value="LOCATION">Somewhere else</option>
+    </select></label>
+    {value.choice==='SAME_AS_MEETING_POINT' && <p>{[meeting?.name,meeting?.address].filter(Boolean).join(' — ')}</p>}
+    {value.choice==='LOCATION'
+      && ['name','address'].map(field=>
+      <label key={field}>Reported ending {field}<input aria-label={`Reported ending ${field} · Booking ${index+1}`}
+      value={value.location?.[field] || ''} onChange={e=>update({location:{...value.location,[field]:e.target.value}})}/></label>)}
+    <label><input type="checkbox" aria-label={`Accept user report · Booking ${index+1}`} checked={value.accepted}
+      disabled={value.choice==='LOCATION' && !value.location?.name?.trim() && !value.location?.address?.trim()}
+      onChange={e=>onChange({...value,accepted:e.target.checked})}/>Save this as my report, not document-verified information</label>
+    <button type="button" onClick={()=>onChange(null)}>Remove clarification · Booking {index+1}</button>
+    <p>We still need to find this place on the map before we can work out travel times.</p>
+  </fieldset>;
+}
+
 function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged }) {
   const baseUrl = `/api/trips/${tripId}/documents`;
   const [documents, setDocuments] = useState([]);
@@ -63,12 +91,11 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
   const reviewVersion = useRef(0);
   const bookingRequestVersion = useRef(0);
   const [actionErrors, setActionErrors] = useState({});
-  // Set when a confirmation fails because bookings are outside the trip's dates, so the screen can offer to extend the trip.
   const [tripDatesProblem, setTripDatesProblem] = useState(null);
-  // How many bookings each document added to the itinerary during this visit (the document list does not carry this number).
   const [addedCounts, setAddedCounts] = useState({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [readingDocumentId, setReadingDocumentId] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,12 +138,11 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
   const refreshDocuments = useCallback(async () => {
     const selection = documentListController.current;
     if (selection?.baseUrl !== baseUrl) return;
-    // Serialize polling and action refreshes; each action still gets a fresh request.
     while (documentRefresh.current) {
       try {
         await documentRefresh.current;
       } catch {
-        /* The originating caller handles its error. */
+        // The earlier refresh's error is shown by its own caller; this loop only waits for it to finish.
       }
     }
     if (selection.controller.signal.aborted) return;
@@ -133,6 +159,14 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
   }, [baseUrl]);
 
   const hasActiveDocuments = documents.some(document => ['QUEUED', 'PROCESSING'].includes(document.processingStatus));
+
+  useEffect(() => {
+    const status = documents.find(item => item.id === readingDocumentId)?.processingStatus;
+    const banner = readingBanner(status);
+    if (readingDocumentId == null || banner === null || status === undefined) return;
+    setMessage(banner);
+    setReadingDocumentId(null);
+  }, [documents, readingDocumentId]);
 
   useEffect(() => {
     if (!hasActiveDocuments) return;
@@ -318,7 +352,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
         }
       }
       setConfirmedBookings(linked);
-      // Publish the matching extraction and booking state together, after all asynchronous review loads.
       setSemanticReview(semantic ? data.semanticReview : null);
       setBookingState(currentBookingState);
       setSelectedBookingIndexes([]);
@@ -340,7 +373,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
             })
           : []
       );
-      // Source facts remain immutable; arrival review is a separate correction.
       setProposal(
         tour
           ? groups.map((booking, index) => ({
@@ -371,8 +403,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
       await callback();
     } catch (requestError) {
       if (action === 'confirm' && requestError.status === 409) setResetAcceptance(value => value + 1);
-      // Travellers only ever see the plain message; the code stays internal and just picks which extra button to show.
-      // Bookings outside the trip dates are a choice, not an error, so they get the amber notice instead of the red message.
       if (action === 'confirm' && requestError.code === TRIP_DATES_CODE && requestError.problem?.outsideBookings) {
         setTripDatesProblem(requestError.problem);
         return;
@@ -387,10 +417,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
     }
   }
 
-  /**
-   * Uploads the chosen file and then starts reading it straight away, so the traveller does not have to press a second
-   * button. If the server does not say which document was created, the usual Process button remains as a fallback.
-   */
   function upload(event) {
     event.preventDefault();
     if (!file) return;
@@ -407,6 +433,7 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
       if (uploaded?.id == null) return;
       processDocument(uploaded.id);
       setMessage('Document uploaded. Reading it now…');
+      setReadingDocumentId(uploaded.id);
     });
   }
 
@@ -422,11 +449,9 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
         }
       } catch (requestError) {
         setQueueRequests(current => ({ ...current, [documentId]: false }));
-        // Refresh document status without hiding the original queueing request error.
         try {
           await refreshDocuments();
         } catch {
-          /* The processing error remains the relevant failure. */
         }
         throw requestError;
       }
@@ -446,7 +471,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
         )
       );
       await refreshDocuments();
-      // Review stays closed; the user explicitly opens the new current proposal.
     });
   }
 
@@ -470,7 +494,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
       if (version !== reviewVersion.current || requestVersion !== bookingRequestVersion.current) return null;
       setBookingState(result);
       setBookingRevision(v => v + 1);
-      // Refresh saved facts after partial confirmation too; reopening the modal is not required.
       if (result.bookings.some(row => row.status === 'CONFIRMED')) {
         setConfirmedBookingsLoading(true);
         try {
@@ -504,7 +527,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
     try {
       await refreshBookingState();
     } catch {
-      /* The refresh error stays visible and confirmation disabled. */
     }
   }
   async function lifecycleSaved(result) {
@@ -620,7 +642,6 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
         const change = JSON.parse(review.changesJson).find(c => c.bookingIndex === index && c.field === 'lifecycle');
         if (change) return { ...change.proposedValue, actor: review.acceptedBy, at: review.acceptedAt };
       } catch {
-        /* Existing error handling displays unreadable assessment payloads. */
       }
     }
     return null;
@@ -639,35 +660,29 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
   }
   function confirmedEndpointDetails(index) {
     const confirmed = confirmedBookings.find(item => item.confirmedBookingSource.bookingIndex === index);
-    const provenance = {
-      USER_CONFIRMED_SAME_AS_MEETING: 'User-confirmed: same as booking meeting point',
-      USER_CONFIRMED_PLACE_ID: 'User-confirmed Google place',
-      USER_CONFIRMED: 'User-confirmed ending location',
-      UNKNOWN: 'Not confirmed',
-    };
     return (
       <div className="document-form-grid" aria-label={`Current booking information · Booking ${index + 1}`}>
         {confirmed && (
           <>
             <div>
-              Current activity
+              Activity
               <br />
               <span>{confirmed.name}</span>
             </div>
-            <div>
-              Reservation workflow
+            {debugOn() && <div>
+              Itinerary status
               <br />
               <span>{confirmed.status || 'Not established'} (separate from document booking status)</span>
-            </div>
+            </div>}
             <div>
-              Current provider / reference
+              Provider and reference
               <br />
               <span>
                 {confirmed.provider || 'Not established'} · {confirmed.confirmationNumber || 'Not established'}
               </span>
             </div>
             <div>
-              Current meeting point
+              Meeting point
               <br />
               <span>
                 {[confirmed.structuredLocation?.name, confirmed.structuredLocation?.address].filter(Boolean).join(' — ') ||
@@ -675,21 +690,22 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
               </span>
             </div>
             <div>
-              Current start / end
+              Starts and ends
               <br />
               <span>
                 {formatDayTime(confirmed.startDateTime)} → {formatDayTime(confirmed.endDateTime)} {confirmed.scheduleTimeZone || ''}
               </span>
             </div>
             <div>
-              Current required arrival
+              Arrive by
               <br />
-              <span>{confirmed.requiredArrivalAt ? formatTimestamp(confirmed.requiredArrivalAt) : 'Not established'}</span>
+              <span>{confirmed.requiredArrivalAt ? formatInBookingZone(confirmed.requiredArrivalAt, confirmed.scheduleTimeZone)
+                : 'Not established'}</span>
             </div>
           </>
         )}
         <div>
-          Current activity ending location
+          Where it ends
           <br />
           <span>
             {!confirmed
@@ -707,33 +723,35 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
         </div>
         {confirmed?.endpointUpdate && (
           <div>
-            Current ending-location change
+            Change to where it ends
             <br />
             <span>
               {confirmed.endpointUpdate.provenance === 'USER_REPORTED_ENDPOINT_AMENDMENT'
-                ? 'User-reported endpoint amendment, not source-verified'
-                : 'Geographic enrichment of the existing endpoint'}{' '}
-              · actor {confirmed.endpointUpdate.actorId} · {formatTimestamp(confirmed.endpointUpdate.reportedAt)}
+                ? 'Changed by you; not checked against the document'
+                : 'Map details added to the same place'}{' '}
+              {debugOn() ? ` · actor ${confirmed.endpointUpdate.actorId}`
+                : ''} · {formatTimestamp(confirmed.endpointUpdate.reportedAt)}
             </span>
           </div>
         )}
         {confirmed?.endpointClarification && (
           <div>
-            Initial ending-location report
+            Where you first said it ends
             <br />
             <span>
-              User-reported, not source-verified ·{' '}
+              Reported by you, not checked against the document ·{' '}
               {confirmed.endpointClarification.reportedName || confirmed.endpointClarification.choice}{' '}
-              {confirmed.endpointClarification.reportedAddress || ''} · actor {confirmed.endpointClarification.actorId} ·{' '}
+              {confirmed.endpointClarification.reportedAddress || ''}{debugOn()
+                ? ` · actor ${confirmed.endpointClarification.actorId}` : ''} ·{' '}
               {formatTimestamp(confirmed.endpointClarification.reportedAt)}
             </span>
           </div>
         )}
         {confirmed?.endingLocationSource && (
           <div>
-            Ending-location provenance
+            How the ending place was confirmed
             <br />
-            <span>{provenance[confirmed.endingLocationSource] || confirmed.endingLocationSource}</span>
+            <span>{endingConfirmationText(confirmed.endingLocationSource, debugOn())}</span>
           </div>
         )}
         {confirmed?.endingLocationReviewedAt && (
@@ -746,18 +764,15 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
       </div>
     );
   }
-  /** Adds to the running count of bookings this document has put in the itinerary, so its card can say how many. */
   function rememberAdded(documentId, count) {
     if (!Number.isInteger(count) || count < 1) return;
     setAddedCounts(current => ({ ...current, [documentId]: (current[documentId] || 0) + count }));
   }
-  /** The wording for a confirmed document: how many bookings were added when known, otherwise just "Confirmed". */
   function confirmedLabel(documentId) {
     const count = addedCounts[documentId];
     if (!count) return 'Confirmed';
     return `Confirmed — ${count} ${count === 1 ? 'booking' : 'bookings'} added to your itinerary`;
   }
-  /** Tries the confirmation again after the trip has been extended, using whichever confirm path this review uses. */
   function retryConfirm() {
     setTripDatesProblem(null);
     if (partialReview) confirmSelected();
@@ -1210,7 +1225,9 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
                             !readOnly &&
                             !candidateBookings[booking.bookingIndex]?.endingPoint && (
                               <EndpointClarification
-                                hasChoices={semanticReview?.bookings?.[booking.bookingIndex]?.originalFactsV3?.endingPoint?.alternatives?.length > 0}
+                                hasChoices={
+                                  semanticReview?.bookings?.[booking.bookingIndex]?.originalFactsV3?.endingPoint?.alternatives?.length > 0
+                                }
                                 index={booking.bookingIndex}
                                 meeting={proposal[booking.bookingIndex]?.meetingPoint}
                                 value={clarifications[booking.bookingIndex]}

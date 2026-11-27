@@ -1,8 +1,41 @@
 import { formatDay, formatDayTime, formatTime } from './dateFormat.js';
 
-/** Shows when something happened as "Thu 12 Nov, 9:00 AM" (in the device's time zone), or "Unknown date" when there is none. */
 export function formatTimestamp(value) {
   return formatDayTime(value, { fallback: 'Unknown date' });
+}
+
+export function formatInBookingZone(value, zone) {
+  return formatDayTime(value, { zone, fallback: 'Unknown date' });
+}
+
+export function needsStatusClarification(lifecycle) {
+  if (!lifecycle) return false;
+  const settled = ['ACTIVE', 'CANCELLED', 'SUPERSEDED'].includes(lifecycle.value);
+  return !(lifecycle.status === 'CLEAR' && settled);
+}
+
+export function readingBanner(processingStatus) {
+  if (['UPLOADED', 'QUEUED', 'PROCESSING'].includes(processingStatus)) return null;
+  return processingStatus === 'REVIEW_REQUIRED' ? 'Ready to review' : '';
+}
+
+export function endingConfirmationText(source, developer = false) {
+  const words = {
+    USER_CONFIRMED_SAME_AS_MEETING: 'You confirmed it ends where it starts (the meeting point)',
+    USER_CONFIRMED_PLACE_ID: 'You picked the place on the map',
+    USER_CONFIRMED: 'You confirmed this ending place',
+    UNKNOWN: 'Not confirmed yet',
+  };
+  return words[source] || (developer ? source : 'Confirmed');
+}
+
+export function statusForAnswer(stillOn) {
+  return stillOn ? 'ACTIVE' : 'CANCELLED';
+}
+
+export function answerForStatus(state) {
+  if (state === 'ACTIVE') return true;
+  return state === 'CANCELLED' ? false : null;
 }
 
 export const segmentFields = [
@@ -34,7 +67,6 @@ export function isHistorical(proposal) {
     const latestArrivalDate = group.segments.reduce((latest, segment) =>
       segment.arrivalDate != null && (latest == null || segment.arrivalDate > latest)
         ? segment.arrivalDate : latest, null);
-    // ISO calendar dates compare directly; arrivals today are not historical.
     return latestArrivalDate != null && latestArrivalDate < today;
   });
 }

@@ -25,19 +25,22 @@ export function validateBookingState(value,documentId,extractionId,indexes){
 }
 export function canSelectBooking(row,preview=null){
   if(!row || !['PENDING_ACTIVE','PENDING_REVIEW'].includes(row.status))return false;
-  if(preview)return preview.bookingIndex===row.bookingIndex && preview.confirmationEligible===true && preview.eligibility?.disposition==='ACTIVE_ELIGIBLE';
+  if(preview)return preview.bookingIndex===row.bookingIndex && preview.confirmationEligible===true
+    && preview.eligibility?.disposition==='ACTIVE_ELIGIBLE';
   return row.status==='PENDING_ACTIVE' && row.eligibility.disposition==='ACTIVE_ELIGIBLE' && !row.schedulingBlockCode;
 }
 export const bookingStatusLabels={
-  CONFIRMED:'Confirmed — reservation exists',CONFIRMED_RESERVATION_DELETED:'Previously confirmed — reservation deleted; cannot be reconfirmed',
-  PENDING_ACTIVE:'Active — awaiting explicit confirmation',PENDING_REVIEW:'Provisional or unresolved — clarification required',HISTORICAL:'Historical — no actionable booking',
+  CONFIRMED:'Confirmed — reservation exists',
+    CONFIRMED_RESERVATION_DELETED:'Previously confirmed — reservation deleted; cannot be reconfirmed',
+  PENDING_ACTIVE:'Active — awaiting explicit confirmation',PENDING_REVIEW:'Provisional or unresolved — clarification required',
+    HISTORICAL:'Historical — no actionable booking',
 };
 
 const schedulingMessages={
-  TEMPORAL_CONSTRAINT_NOT_REPRESENTABLE:'The timing rules in this booking (for example a conditional, approximate or windowed time) cannot be saved exactly as written, so it cannot be confirmed yet. Check the times against the document.',
+  TEMPORAL_CONSTRAINT_NOT_REPRESENTABLE:'The timing rules in this booking (for example a conditional, approximate or windowed time) ' +
+    'cannot be saved exactly as written, so it cannot be confirmed yet. Check the times against the document.',
   SEMANTIC_FACT_UNRESOLVED:'Some details of this booking are unclear in the document. Correct them before confirming.',
 };
-/** Plain-language reason a booking cannot be confirmed yet; an unknown code gets a general sentence, never the raw code. */
 export function schedulingBlockMessage(code){
   return schedulingMessages[code] || 'The schedule of this booking needs your review before it can be confirmed.';
 }
