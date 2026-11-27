@@ -150,7 +150,7 @@ final class ChatTopic {
             group = reply.discussedReservationIds().stream().distinct().map(references::get).toList();
         } else if (!reply.discussedReservationIds().isEmpty()) {
             group = reply.discussedReservationIds().stream().distinct().map(references::get).toList();
-            // A partial read/answer must not shrink an established group, including after revocation.
+            // A partial answer keeps the established group, including after access to a trip was revoked.
             if (previous != null && history.searchedGroups.isEmpty() && reply.focusAction() != FocusAction.SET
                     && previous.group().containsAll(group))
                 group = previous.group();

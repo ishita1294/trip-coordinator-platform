@@ -53,11 +53,7 @@ final class StartingTripFacts {
         this.selectedTripId = selectedTripId;
     }
 
-    /**
-     * True when a carried-over booking should be read again this turn. While the conversation is about one trip, only that
-     * trip's bookings are; with no trip focus (for example after the user asked about all trips) every trip's are, so a
-     * follow-up such as "what time is the first one?" still needs no extra lookup.
-     */
+    // With no trip focus (for example after asking about all trips) every trip's bookings count, so follow-ups need no extra lookup.
     private boolean belongsToConversationScope(Long bookingTripId, Long conversationTrip) {
         return conversationTrip == null || bookingTripId == null || conversationTrip.equals(bookingTripId);
     }
@@ -176,7 +172,6 @@ final class StartingTripFacts {
         history.input.add(text("user", text));
     }
 
-    /** Gives the model the traveller's trip notes, labelled as wishes, not facts. */
     private void addTripNotes(Long tripId) {
         String text = tripRepository.findById(tripId).map(t -> TripNotesMessage.of(t.getTripNotes())).orElse(null);
         if (text == null || history.preloadCharacters + text.length() > 128_000)
@@ -185,10 +180,7 @@ final class StartingTripFacts {
         history.input.add(text("user", text));
     }
 
-    /**
-     * Runs a read-only tool before the first model call and adds its result to the prompt; an oversized result is replaced by an error
-     * note, and results that look like credentials fail the turn.
-     */
+    // An oversized result is replaced by an error note; a result that looks like credentials fails the turn.
     private void preload(ReadOnlyAssistantTool.Call call, String label) {
         history.checkAccess();
         long started = System.nanoTime();

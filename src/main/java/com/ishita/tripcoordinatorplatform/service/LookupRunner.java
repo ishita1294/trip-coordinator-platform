@@ -145,7 +145,8 @@ final class LookupRunner {
                     discovery == null ? null : discovery.value().hasMoreCandidates(),
                     enrichment, succeeded, failed, detailFailures, previous != null, previous, durationMs);
         } catch (RuntimeException ignored) {
-            /* Optional diagnostics must not change execution or failure handling. */}
+            // Diagnostics are optional, so a failure here is dropped.
+        }
     }
 
     private String normalizedFilter(String value) {
