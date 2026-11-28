@@ -8,18 +8,10 @@ import ExploreRecommendationCard from './ExploreRecommendationCard';
 import LocalDateTimeInput from './LocalDateTimeInput';
 import ExploreActivityPlan from './ExploreActivityPlan';
 import ExplorationHours from './ExplorationHours.jsx';
-import { formatDay, formatDayTime, formatTime } from '../utils/dateFormat.js';
-
-/**
- * Shows a recorded boundary (an exact moment, or a local clock value when only that is known) in the shared
- * format. Passing `options.hour` without a month/day asks for the clock time alone, as the window list does.
- */
-const calendarTime = (instant, local, zone, options = {}) =>
-  instant ? time(instant, zone, options) : local ? time(local, null, options) : 'Unknown';
-
-/** Formats an instant for display in the given time zone ("Thu 12 Nov, 9:00 AM"), or 'Unknown' when there is none. */
-const time = (value, zone, options = {}) =>
-  options.hour && !options.month && !options.day ? formatTime(value, { zone }) : formatDayTime(value, { zone });
+import AvailableWindows from './AvailableWindows.jsx';
+import { formatDay, formatDayTime } from '../utils/dateFormat.js';
+import { calendarTime, time } from '../utils/calendarTime.js';
+import { saveItemZone } from '../api/itineraryApi.js';
 
 /** Builds the message for a failed request, adding the next time the request may be tried when the server gives one. */
 const problemMessage = (data, fallback) => {
@@ -49,7 +41,6 @@ const bookingEndpointChoice = booking =>
     USER_CONFIRMED_PLACE_ID: 'LOCATION',
   })[booking?.endingLocationSource] || null;
 
-const shortActivity = name => (name?.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
 
 const link = uri => (/^https?:\/\//i.test(uri || '') ? uri : undefined);
 
@@ -89,7 +80,6 @@ const placeTimezone = value => {
  */
 export default function ExploreTab({ tripId, initialMembers, membersObservedAt, actorId, onItineraryChanged }) {
   const [completedAt, setCompletedAt] = useState({});
-  const [expectedEndInputs, setExpectedEndInputs] = useState({});
   const [endEstimates, setEndEstimates] = useState({});
   const [startTimeSupported, setStartTimeSupported] = useState(false);
   const [endingLocation, setEndingLocation] = useState(null);
@@ -671,6 +661,16 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     }
     return refreshed;
   }
+  async function rememberItemZone(itemId, zoneName) {
+    const name = (zoneName || '').trim();
+    if (!itemId || !name) return;
+    try {
+      await saveItemZone(tripId, itemId, name);
+      onItineraryChanged?.();
+    } catch {
+      // The typed zone is still used for this window; saving it for the item is only a convenience.
+    }
+  }
   function clearRestAssessment() {
     restRequest.current?.abort();
     restRequest.current = null;
@@ -724,13 +724,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       }
     }
   }
-  function displayWindowEnd(item) {
-    const arrival =
-      item.id === opportunity?.id && context?.next?.itineraryItemId === windowCommitment(item)?.itineraryItemId
-        ? context?.next?.requiredArrivalAt
-        : null;
-    return arrival && item.latestEnd && Date.parse(arrival) < Date.parse(item.latestEnd) ? arrival : item.latestEnd;
-  }
   const tripDays = [];
   if (schedule?.tripStart && schedule?.tripEnd)
     for (
@@ -745,23 +738,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   }
   tripDays.sort();
   const dayCommitment = nextCalendarCommitment(scheduleContext, schedule?.opportunities, selectedDay);
-  function expectedEndsToApply() {
-    const result = { ...endEstimates };
-    for (const [id, value] of Object.entries(expectedEndInputs)) {
-      const boundary = schedule?.opportunities.find(item => String(item.before?.itineraryItemId) === id)?.before;
-      if (value) result[id] = localInstant(value, boundary?.timeZone || timeZoneClarifications[id]);
-      else delete result[id];
-    }
-    return result;
-  }
-  async function applyExpectedEnds() {
-    invalidateRecommendations();
-    try {
-      await loadOpportunities(false, expectedEndsToApply());
-    } catch (failure) {
-      setError(failure.message);
-    }
-  }
   const openEnded = workflow === 'OPEN_ENDED';
   const endpointEvidence = opportunity?.before?.endingEvidence;
   // Match ExplorationStartPlanner's trusted underway exception, including freshness and accuracy.
@@ -2068,7 +2044,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     scheduleRevision.current = null;
     setCompletedAt({});
     setOpportunity(null);
-    setExpectedEndInputs({});
     setEndEstimates({});
     previewRequest.current?.abort();
     setWindowPreview(null);
@@ -2740,204 +2715,48 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               ))}
             </select>
           </label>
-          {!openEnded && (
-            <>
-              <label className="explore-field">
-                Trip day
-                <select
-                  value={selectedDay}
-                  onChange={event => {
-                    const date = event.target.value;
-                    const next =
-                      schedule?.opportunities.find(item => windowCalendarDate(item) === date && selectableWindow(item)) ||
-                      schedule?.opportunities.find(item => windowCalendarDate(item) === date && inspectableWindow(item));
-                    selectWindow(next, date);
-                  }}
-                >
-                  <option value="">Choose a day</option>
-                  {tripDays.map(date => (
-                    <option key={date} value={date}>
-                      {date}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="explore-field">
-                Available window
-                <select
-                  value={opportunity?.id || ''}
-                  onChange={event => selectWindow(schedule?.opportunities.find(item => item.id === event.target.value))}
-                >
-                  <option value="">Choose an available window</option>
-                  {(schedule?.opportunities || [])
-                    .filter(item => windowCalendarDate(item) === selectedDay)
-                    .map(item => (
-                      <option
-                        key={item.id}
-                        value={item.id}
-                        title={[item.before?.title, windowCommitment(item)?.title].filter(Boolean).join(' → ')}
-                        disabled={!inspectableWindow(item)}
-                      >
-                        {calendarTime(item.earliestStart, item.localEarliestStart, item.timeZone, {
-                          ...(item.overnight ? { month: 'short', day: 'numeric' } : {}),
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}
-                        –
-                        {calendarTime(displayWindowEnd(item), item.localLatestEnd, item.timeZone, {
-                          ...(item.overnight ? { month: 'short', day: 'numeric' } : {}),
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}
-                        {windowCalendarDate(item) !== item.localDate ? ` · Continuation from ${formatDay(item.localDate)} exploration hours` : ''}
-                        {item.before ? ` · After ${shortActivity(item.before.title)}` : ''}
-                        {windowCommitment(item)
-                          ? `${item.before ? ' →' : ' · Before'} ${shortActivity(windowCommitment(item).title)}`
-                          : ''}
-                        {item.status === 'ESTIMATED_AVAILABILITY'
-                          ? ' · Estimated availability'
-                          : item.status === 'CALENDAR_NEEDS_TIMEZONE'
-                            ? ' · Timezone needed'
-                            : !selectableWindow(item)
-                              ? ' · Expected end / clarification needed'
-                              : ''}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              {selectedDay && schedule && !schedule.opportunities.some(item => windowCalendarDate(item) === selectedDay) && (
-                <p className="explore-muted">No remaining window starts on this day.</p>
-              )}
-              {opportunity && windowCalendarDate(opportunity) !== opportunity.localDate && (
-                <p className="explore-muted">
-                  Continuation of the {formatDay(opportunity.localDate)} exploration period. Its original hours and planning boundaries still apply.
-                </p>
-              )}
-              {schedule?.opportunities.some(
-                item => windowCalendarDate(item) === selectedDay && item.status === 'CALENDAR_NEEDS_TIMEZONE'
-              ) && (
-                <p className="explore-muted">
-                  Choose and save this day's exploration timezone before checking routes. Your device location does not set it.
-                  {schedule?.hours && String(actorId) === userId ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        // Open the existing settings; nothing is inferred or saved by this action.
-                        setHoursOpen({ zone: null });
-                      }}
-                    >
-                      Set exploration timezone
-                    </button>
-                  ) : (
-                    ' The selected traveler can update their exploration hours.'
-                  )}
-                </p>
-              )}
-              {String(actorId) === userId && (
-                <ExplorationHours
-                  key={`${tripId}|${actorId}|${userId}`}
-                  tripId={tripId}
-                  userId={userId}
-                  selectedDay={selectedDay}
-                  zone={openEnded ? null : selectedPlaceTimezone?.zone}
-                  windowZone={opportunity?.timeZone}
-                  savedHours={schedule?.hours}
-                  savedVersion={schedule?.hoursVersion}
-                  open={hoursOpen}
-                  onEdited={invalidateRecommendations}
-                  onSaveStart={() => setError('')}
-                  onSaved={hoursSaved}
-                  onStatus={setHoursStatus}
-                />
-              )}
-              {opportunity?.reasons
-                ?.filter(reason => reason.includes('potential rest/preparation'))
-                .map(reason => (
-                  <p key={reason} className="explore-muted">
-                    {reason}
-                  </p>
-                ))}
-              {!schedule && userId && (
-                <p className="explore-muted">
-                  {contextLoading ? 'Loading available windows…' : 'Available windows could not be loaded. Retry availability.'}
-                </p>
-              )}
-              {schedule && !schedule.opportunities.length && (
-                <p>
-                  No supported free windows found in the remaining trip. Check your saved exploration hours; bookings outside those hours do
-                  not extend availability.
-                </p>
-              )}
-              {opportunity?.before &&
-                ((!opportunity.before.localEnd && !opportunity.before.end) || endEstimates[opportunity.before.itineraryItemId]) && (
-                  <>
-                    <LocalDateTimeInput
-                      label={`Expected end of ${opportunity.before.title}`}
-                      value={expectedEndInputs[opportunity.before.itineraryItemId] || ''}
-                      onChange={value => {
-                        invalidateRecommendations();
-                        setExpectedEndInputs(current => ({ ...current, [opportunity.before.itineraryItemId]: value }));
-                      }}
-                      help={`Your estimate only; the booking and completion status stay unchanged. ${
-                        opportunity.before.timeZone || 'Confirm this activity’s timezone below.'
-                      }`}
-                    />
-                    <button type="button" onClick={applyExpectedEnds}>
-                      Use expected ends
-                    </button>
-                  </>
-                )}
-              {[
-                ...new Map(
-                  [opportunity?.before, windowCommitment(opportunity)]
-                    .filter(item => item && !item.timeZone)
-                    .map(item => [item.itineraryItemId, item])
-                ).values(),
-              ].map(item => (
-                <p key={item.itineraryItemId} className="explore-muted">
-                  {item.title}: its scheduled timezone still needs item-specific clarification below. Setting exploration hours will not
-                  change this booking.
-                </p>
-              ))}
-              {opportunity?.before && !opportunity.before.timeZone && (
-                <label className="explore-field">
-                  Previous activity timezone
-                  <input
-                    value={timeZoneClarifications[opportunity.before.itineraryItemId] || ''}
-                    onChange={event => {
-                      invalidateRecommendations();
-                      setTimeZoneClarifications(current => ({ ...current, [opportunity.before.itineraryItemId]: event.target.value }));
-                    }}
-                    placeholder="e.g. Europe/Rome"
-                  />
-                </label>
-              )}
-              {opportunity?.before && !opportunity.before.timeZone && opportunity.before.localEnd && (
-                <button type="button" onClick={() => loadOpportunities()}>
-                  Use timezone for this window
-                </button>
-              )}
-              {opportunity?.status === 'CALENDAR_NEEDS_TIMEZONE' &&
-                opportunity.reasons?.some(reason => reason.startsWith('Resolve the timezone')) && (
-                  <p role="status">{opportunity.reasons.find(reason => reason.startsWith('Resolve the timezone'))}</p>
-                )}
-              {opportunity?.status === 'ESTIMATED_AVAILABILITY' && (
-                <p className="explore-muted">Availability depends on your expected activity end.</p>
-              )}
-              {opportunity?.status === 'CALENDAR_NEEDS_TIMEZONE' &&
-                !opportunity.reasons?.some(reason => reason.startsWith('Resolve the timezone')) && (
-                  <p className="explore-muted">Calendar boundaries are known; timezone evidence is still needed for routing.</p>
-                )}
-              {windowPreview?.status === 'NO_DISCRETIONARY_TIME' && (
-                <p role="status">
-                  {windowPreview.warnings?.[0] || 'Travel and the selected start leave no discretionary time in this window.'}
-                </p>
-              )}
-              {windowPreview?.status === 'PROVISIONAL' && (
-                <p role="status">{windowPreview.warnings?.[0] || 'Travel estimate unavailable.'}</p>
-              )}
-            </>
-          )}
+          <AvailableWindows
+            key={`${tripId}|${actorId}|${userId}`}
+            openEnded={openEnded}
+            userId={userId}
+            ownHours={String(actorId) === userId}
+            schedule={schedule}
+            days={tripDays}
+            selectedDay={selectedDay}
+            opportunity={opportunity}
+            context={context}
+            contextLoading={contextLoading}
+            windowPreview={windowPreview}
+            endEstimates={endEstimates}
+            timeZoneClarifications={timeZoneClarifications}
+            selectable={selectableWindow}
+            inspectable={inspectableWindow}
+            load={loadOpportunities}
+            onSelectWindow={selectWindow}
+            onEdited={invalidateRecommendations}
+            onError={setError}
+            onClarifyZone={(itemId, value) => setTimeZoneClarifications(current => ({ ...current, [itemId]: value }))}
+            onRememberZone={rememberItemZone}
+            onSetHoursZone={() => setHoursOpen({ zone: null })}
+          >
+            {String(actorId) === userId && (
+              <ExplorationHours
+                key={`${tripId}|${actorId}|${userId}`}
+                tripId={tripId}
+                userId={userId}
+                selectedDay={selectedDay}
+                zone={openEnded ? null : selectedPlaceTimezone?.zone}
+                windowZone={opportunity?.timeZone}
+                savedHours={schedule?.hours}
+                savedVersion={schedule?.hoursVersion}
+                open={hoursOpen}
+                onEdited={invalidateRecommendations}
+                onSaveStart={() => setError('')}
+                onSaved={hoursSaved}
+                onStatus={setHoursStatus}
+              />
+            )}
+          </AvailableWindows>
           {openEnded && <p>Explore without a scheduled deadline. Existing commitments are not checked in this mode.</p>}
         </section>
         {!openEnded && endpointEvidence?.reservationId && (
