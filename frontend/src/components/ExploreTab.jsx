@@ -9,6 +9,9 @@ import LocalDateTimeInput from './LocalDateTimeInput';
 import ExploreActivityPlan from './ExploreActivityPlan';
 import ExplorationHours from './ExplorationHours.jsx';
 import AvailableWindows from './AvailableWindows.jsx';
+import { useMeetingLookup } from '../hooks/useMeetingLookup.js';
+import { meetingSearchText } from '../utils/meetingSearchText.js';
+import { meetingPointState, shouldResolveMeetingPoint } from '../utils/meetingPointState.js';
 import RestPlanner from './RestPlanner.jsx';
 import { formatDay, formatDayTime } from '../utils/dateFormat.js';
 import { calendarTime, time } from '../utils/calendarTime.js';
@@ -167,12 +170,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [destinationLat, setDestinationLat] = useState('');
   const [destinationLng, setDestinationLng] = useState('');
   const [lead, setLead] = useState('');
-  const [placeId, setPlaceId] = useState('');
-  const [destinationChoices, setDestinationChoices] = useState([]);
-  const [meetingPointQuery, setMeetingPointQuery] = useState('');
-  const [meetingLookupStatus, setMeetingLookupStatus] = useState('IDLE');
-  const [meetingLookupMessage, setMeetingLookupMessage] = useState('');
-  const meetingLookupInFlight = useRef(false);
   const [commitment, setCommitment] = useState(null);
   const [result, setResult] = useState(null);
   const [searchFailure, setSearchFailure] = useState('');
@@ -184,6 +181,14 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const contextRequest = useRef(null);
   const membersTrip = useRef(null);
   const requestVersion = useRef(0);
+  const meeting = useMeetingLookup(tripId, {
+    busy, commitment, context, contextLoading, requestVersion, invalidateRecommendations, loadContext,
+  });
+  const {
+    placeId, setPlaceId, destinationChoices, setDestinationChoices, meetingPointQuery, setMeetingPointQuery,
+    meetingLookupStatus, setMeetingLookupStatus, meetingLookupMessage, setMeetingLookupMessage,
+    meetingLookupInFlight, meetingCheckedFor, meetingRequestedFor, findMeetingPoints,
+  } = meeting;
 
   useEffect(() => {
     const newContext = restoration.current?.key !== uiSessionKey || restoration.current?.tripId !== tripId;
@@ -288,13 +293,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       .then(items => {
         if (controller.signal.aborted || !Array.isArray(items)) return;
         const location = items.find(item => item.id === commitment.itineraryItemId)?.reservation?.structuredLocation;
-        // Search the venue, not the booking's entrance instructions or full postal address.
-        const venue = location?.name?.replace(/\s*(?:[-–—,]\s*)?(?:main\s+)?(?:entrance|entry|meeting)\b.*$/i, '').trim();
-        const city = location?.address
-          ?.split(',')
-          .map(part => part.trim())
-          .filter(Boolean)[1];
-        const query = [venue, city].filter(Boolean).join(', ').slice(0, 160);
+        const query = meetingSearchText(commitment, location);
         if (query) setMeetingPointQuery(current => current || query);
       })
       .catch(() => {});
@@ -425,7 +424,13 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       }
     }
   }
-  function loadContext(itemId = null, nameQuery = null) {
+  // One place-details call for an activity added from Explore; remembered so the safety-net effect never asks twice.
+  function resolveMeetingPoint(itemId) {
+    meetingRequestedFor.current = itemId;
+    loadContext(itemId);
+  }
+  // `quiet` keeps the meeting-point list on screen while asking, instead of the "Checking..." state that replaces it.
+  function loadContext(itemId = null, nameQuery = null, quiet = false) {
     contextRequest.current?.abort();
     setError('');
     if (nameQuery !== null) {
@@ -435,6 +440,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       setPlaceId('');
       setDestinationLat('');
       setDestinationLng('');
+    } else if (itemId && !quiet) {
+      setMeetingLookupStatus('CHECKING');
+      setMeetingLookupMessage('Checking the meeting point…');
     }
     const controller = new AbortController();
     contextRequest.current = controller;
@@ -455,6 +463,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           setContext(data);
           setCommitment(data.next);
           setDestinationChoices(data.destinationChoices || []);
+          if (nameQuery === null && itemId) {
+            meetingCheckedFor.current = itemId;
+            setMeetingLookupStatus('IDLE');
+            setMeetingLookupMessage('');
+          }
           if (nameQuery !== null) {
             const count = (data.destinationChoices || []).length;
             setMeetingLookupStatus(count ? 'RESULTS' : 'EMPTY');
@@ -467,11 +480,21 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         }
       })
       .catch(failure => {
+        if (controller.signal.aborted && nameQuery === null && meetingRequestedFor.current === itemId) meetingRequestedFor.current = null;
         if (!controller.signal.aborted) {
           if (nameQuery !== null) {
             setMeetingLookupStatus('ERROR');
             setMeetingLookupMessage(`Meeting-point lookup failed: ${failure.message}`);
-          } else setError(failure.message);
+          } else {
+            if (itemId) {
+              setMeetingLookupStatus('IDLE');
+              setMeetingLookupMessage('');
+              setContext(current =>
+                current?.status === 'CONTEXT_LOOKUP_REQUIRED' ? { ...current, status: 'DESTINATION_LOOKUP_UNAVAILABLE' } : current
+              );
+            }
+            setError(failure.message);
+          }
         }
       })
       .finally(() => {
@@ -624,6 +647,20 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       window.removeEventListener('focus', refresh);
     };
   }, [tripId, userId]);
+  useEffect(() => {
+    const bound = opportunity && !openEnded ? windowCommitment(opportunity) : null;
+    if (!bound || !userId || contextLoading) return;
+    if (
+      shouldResolveMeetingPoint({
+        itemId: bound.itineraryItemId,
+        status: context?.status,
+        commitment,
+        checkedFor: meetingCheckedFor.current,
+        requestedFor: meetingRequestedFor.current,
+      })
+    )
+      resolveMeetingPoint(bound.itineraryItemId);
+  }, [opportunity?.id, context?.status, commitment?.itineraryItemId, contextLoading]);
   async function hoursSaved(hours, version) {
     const savingTrip = tripId,
       savingTraveler = userId,
@@ -974,42 +1011,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       item.latestEnd &&
       new Date(item.latestEnd).getTime() > new Date(item.earliestStart).getTime()
     );
-  }
-  async function findMeetingPoints() {
-    if (!commitment || busy || contextLoading || meetingLookupInFlight.current || destinationChoices.length) return;
-    meetingLookupInFlight.current = true;
-    const itemId = commitment.itineraryItemId;
-    const version = requestVersion.current;
-    setMeetingLookupStatus('LOADING');
-    setMeetingLookupMessage('Finding matching meeting points…');
-    try {
-      let query = meetingPointQuery.trim();
-      if (!query) {
-        const response = await apiFetch(`/api/trips/${tripId}/itinerary/items`);
-        if (!response.ok) throw new Error('Unable to read the booking’s meeting-point information.');
-        const items = await response.json();
-        const location = items.find(item => item.id === itemId)?.reservation?.structuredLocation;
-        const venue = location?.name?.replace(/\s*(?:[-–—,]\s*)?(?:main\s+)?(?:entrance|entry|meeting)\b.*$/i, '').trim();
-        const city = location?.address
-          ?.split(',')
-          .map(part => part.trim())
-          .filter(Boolean)[1];
-        query = [venue, city].filter(Boolean).join(', ').slice(0, 160);
-      }
-      if (version !== requestVersion.current) {
-        meetingLookupInFlight.current = false;
-        return;
-      }
-      if (query.length < 2) throw new Error('The booking has no usable venue name. Its meeting point cannot be looked up by name.');
-      invalidateRecommendations();
-      loadContext(itemId, query);
-    } catch (failure) {
-      meetingLookupInFlight.current = false;
-      if (version === requestVersion.current) {
-        setMeetingLookupStatus('ERROR');
-        setMeetingLookupMessage(`Meeting-point lookup failed: ${failure.message}`);
-      }
-    }
   }
   async function resolveStartingVenue(item) {
     originRequest.current?.abort();
@@ -1524,12 +1525,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setContextLoading(false);
     setContext(null);
     setCommitment(null);
-    meetingLookupInFlight.current = false;
-    setMeetingPointQuery('');
-    setMeetingLookupStatus('IDLE');
-    setMeetingLookupMessage('');
-    setPlaceId('');
-    setDestinationChoices([]);
+    meeting.reset();
     setDestinationLat('');
     setDestinationLng('');
     setLead('');
@@ -1619,19 +1615,15 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     if (point && item.before?.originRequiresConfirmation)
       setOriginStatus('Confirm that this venue is where the activity ends, or change the starting point.');
     if (!sameCommitment) {
+      meetingRequestedFor.current = null;
       contextRequest.current?.abort();
       contextRequest.current = null;
       setContextLoading(false);
-      meetingLookupInFlight.current = false;
+      meeting.reset();
       setLead('');
-      setPlaceId('');
-      setDestinationChoices([]);
       setDestinationLat('');
       setDestinationLng('');
       setZone('');
-      setMeetingPointQuery('');
-      setMeetingLookupStatus('IDLE');
-      setMeetingLookupMessage('');
     }
     if (!windowCommitment(item)) {
       setCommitment(null);
@@ -1652,13 +1644,15 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       if (restoring || initialContext || passive) {
         const matching = initialContext?.next?.itineraryItemId === bound.itineraryItemId;
         setContext(
-          matching ? initialContext : { status: 'DESTINATION_RESOLUTION_NEEDED', next: null, warnings: [], destinationChoices: [] }
+          matching ? initialContext : { status: 'CONTEXT_LOOKUP_REQUIRED', next: null, warnings: [], destinationChoices: [] }
         );
         if (matching) {
           setCommitment(initialContext.next);
           setDestinationChoices(initialContext.destinationChoices || []);
+          if (initialContext.status === 'READY') meetingCheckedFor.current = bound.itineraryItemId;
         }
-      } else loadContext(bound.itineraryItemId);
+        if (!(matching && initialContext.status === 'READY')) resolveMeetingPoint(bound.itineraryItemId);
+      } else resolveMeetingPoint(bound.itineraryItemId);
     }
     const genuinelyNow =
       !item.before &&
@@ -1969,17 +1963,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setDeparture('');
     setScenarioDeparture('');
     setScenarioZone('');
-    setMeetingPointQuery('');
-    setMeetingLookupStatus('IDLE');
-    setMeetingLookupMessage('');
     setCommitment(null);
     setDestinationLat('');
     setDestinationLng('');
     setLead('');
     setZone('');
     setTimeZoneClarifications({});
-    setPlaceId('');
-    setDestinationChoices([]);
   }
   function clarifyTimezone(value) {
     changeInput(setZone, value);
@@ -2336,8 +2325,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const hasRecommendations = result && [...result.feasible, ...result.conditional, ...(result.openEnded || [])].length > 0;
   const contextStatus = result?.contextStatus || context?.status;
   const contextWarnings = result?.warnings || context?.warnings || [];
+  const meetingState = meetingPointState({ status: contextStatus, commitment, lookupStatus: meetingLookupStatus });
+  const knownMeetingPoint = meetingState === 'KNOWN';
+  const checkingMeetingPoint = meetingState === 'CHECKING';
   const resolutionNeeded =
     !openEnded &&
+    !checkingMeetingPoint &&
     contextStatus &&
     !['OPEN_ENDED', 'WINDOW_WITHOUT_NEXT_COMMITMENT', 'READY', 'ARRIVAL_DEADLINE_PASSED', 'NO_FUTURE_COMMITMENT'].includes(contextStatus);
   const showComparisonError = result && !expired && !resolutionNeeded && compareIds.length > 0;
@@ -2999,7 +2992,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                       : contextStatus === 'NEEDS_TIMEZONE_RESOLUTION'
                         ? 'This scheduled local time needs clarification.'
                         : contextStatus === 'DESTINATION_LOOKUP_UNAVAILABLE'
-                          ? 'Destination lookup is unavailable.'
+                          ? 'We could not check the saved meeting point just now. Try again in a moment, or choose it below.'
                           : 'Confirm your meeting or entry point.'}
                   </strong>
                   {contextWarnings.length > 0 && (
@@ -3016,6 +3009,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                   </p>
                 </div>
               )}
+              {knownMeetingPoint ? (
+                commitment.meetingPlaceName ? <p className="explore-muted">Meeting point: {commitment.meetingPlaceName}</p> : null
+              ) : checkingMeetingPoint ? (
+                <p className="explore-muted" role="status">Checking the meeting point…</p>
+              ) : (
+                <>
               {meetingLookupStatus === 'CONFIRMED' && placeId && (
                 <p className="explore-muted">
                   Meeting point: {destinationChoices.find(place => place.id === placeId)?.name || 'Confirmed selected place'}
@@ -3121,6 +3120,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               >
                 Confirm meeting point
               </button>
+                </>
+              )}
               {resolutionNeeded && (
                 <>
                   <button
