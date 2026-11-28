@@ -7,6 +7,7 @@ import ExploreComparisons from './ExploreComparisons';
 import ExploreRecommendationCard from './ExploreRecommendationCard';
 import LocalDateTimeInput from './LocalDateTimeInput';
 import ExploreActivityPlan from './ExploreActivityPlan';
+import ExplorationHours from './ExplorationHours.jsx';
 import { formatDay, formatDayTime, formatTime } from '../utils/dateFormat.js';
 
 /**
@@ -26,29 +27,6 @@ const problemMessage = (data, fallback) => {
   const retry = data.retryAt && new Date(data.retryAt);
   return retry && !Number.isNaN(retry.getTime()) ? `${message} Next eligible time: ${formatDayTime(retry.toISOString())}.` : message;
 };
-
-// Mirror interval validation for actionable feedback; the server remains authoritative.
-function hoursValidation(hours) {
-  for (const [label, day] of [['Default hours', hours], ...Object.entries(hours.overrides || {})]) {
-    const minutes = value => (/^\d{2}:\d{2}(:00)?$/.test(value || '') ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : NaN);
-    const start = minutes(day.dayStart),
-      end = minutes(day.dayEnd);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= 1440 || end >= 1440)
-      return `${label}: enter valid start and end times in whole minutes.`;
-    if (day.endDayOffset !== 1 && end <= start)
-      return `${label}: the end must be later than the start. For an overnight period, select the next-day checkbox.`;
-    if (day.timeZone) {
-      try {
-        new Intl.DateTimeFormat('en', { timeZone: day.timeZone }).format();
-      } catch {
-        return `${label}: enter a valid IANA timezone, such as Asia/Kolkata.`;
-      }
-    }
-  }
-  if (!Number.isInteger(hours.minimumRestMinutes) || hours.minimumRestMinutes < 0 || hours.minimumRestMinutes > 1440)
-    return 'Rest / preparation warning must be between 0 and 24 hours in whole minutes.';
-  return '';
-}
 
 const validPlaceId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,255}$/.test(id);
 const freshObservation = location =>
@@ -94,10 +72,6 @@ function verifyModes(actual, input) {
     throw new Error('Journey modes were not verified by the backend. Refresh using a compatible backend before relying on this plan.');
 }
 
-// Labels describe IANA regions, not fixed offsets (which change with the date).
-const explorationTimezones = [...new Set(['UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])])];
-/** A readable label for a time zone name. */
-const timezoneLabel = zone => zone.replaceAll('_', ' ').replaceAll('/', ' / ');
 /** Returns the time zone name if it is a valid zone, otherwise null. */
 const placeTimezone = value => {
   if (typeof value !== 'string' || !(value === 'UTC' || value.includes('/'))) return null;
@@ -144,13 +118,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [selectedDay, setSelectedDay] = useState('');
   const dayExplicit = useRef(false),
     calendarSelection = useRef(null);
-  const [hoursDraft, setHoursDraft] = useState(null);
-  const [hoursSaving, setHoursSaving] = useState(false);
-  const [hoursFeedback, setHoursFeedback] = useState(null);
-  const hoursDirty = useRef(false),
-    hoursDraftVersion = useRef(0),
-    hoursRequest = useRef(null),
-    hoursPanel = useRef(null);
+  const [hoursOpen, setHoursOpen] = useState(null);
+  const [hoursStatus, setHoursStatus] = useState({ zone: '', failed: false });
+  const savedHoursZone = hoursStatus.zone;
   const [restCandidate, setRestCandidate] = useState('');
   const [restLocation, setRestLocation] = useState(null);
   const [choosingRest, setChoosingRest] = useState(false);
@@ -610,10 +580,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       scheduleRevision.current = data.revision;
       setSchedule(data);
       setEndEstimates(expectedEnds);
-      if (data.hours && !hoursDirty.current) {
-        setHoursDraft(data.hours);
-        hoursDraftVersion.current = data.hoursVersion;
-      }
       const initializing = !autoSelected.current;
       if (initializing && workflow !== 'OPEN_ENDED') {
         autoSelected.current = true;
@@ -674,89 +640,36 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       window.removeEventListener('focus', refresh);
     };
   }, [tripId, userId]);
-  function editHours(key, value) {
-    invalidateRecommendations();
-    hoursDirty.current = true;
-    setHoursFeedback(null);
-    setHoursDraft(current => ({ ...current, [key]: value }));
-  }
-  function editDayHours(key, value) {
-    editHours('overrides', { ...hoursDraft.overrides, [selectedDay]: { ...hoursDraft.overrides[selectedDay], [key]: value } });
-  }
-  async function saveHours() {
-    if (hoursSaving) return;
-    const invalid = hoursValidation(hoursDraft);
-    if (invalid) {
-      setHoursFeedback({ error: true, message: invalid });
-      return;
-    }
-    const controller = new AbortController();
-    hoursRequest.current = controller;
-    setHoursSaving(true);
-    setHoursFeedback(null);
-    setError('');
+  async function hoursSaved(hours, version) {
     const savingTrip = tripId,
       savingTraveler = userId,
       savingDay = selectedDay;
     const savedWindow = selectedWindow.current,
       chosenOrigin = explicitOrigin && observation ? { place: explicitOrigin, observation, zone: selectedPlaceTimezone } : null;
     const current = () =>
-      !controller.signal.aborted &&
-      hoursRequest.current === controller &&
-      membersTrip.current === savingTrip &&
-      travelerRef.current === savingTraveler &&
-      calendarSelection.current.day === savingDay;
-    try {
-      const response = await apiFetch(`/api/trips/${tripId}/explore/hours`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({ hours: hoursDraft, version: hoursDraftVersion.current }),
-      });
-      const data = await response.json();
-      if (!current()) return;
-      if (!response.ok) throw new Error(problemMessage(data, 'Unable to save exploration hours. Your changes have not been saved.'));
-      hoursDirty.current = false;
-      hoursDraftVersion.current = data.version;
-      setHoursDraft(data.hours);
-      setSchedule(previous => (previous ? { ...previous, hours: data.hours, hoursVersion: data.version } : previous));
-      setHoursFeedback({ error: false, message: 'Exploration hours saved. Refreshing available windows…' });
-      // Keep the chosen calendar day, but discard all old route and plan evidence.
-      if (selectedDay) dayExplicit.current = true;
-      clearSelectedWindow();
-      autoSelected.current = true;
-      const refreshed = await loadOpportunities(false, null, true);
-      if (current()) {
-        if (refreshed) {
-          setError('');
-          const sameWindow = refreshed.opportunities.find(item => item.id === savedWindow && windowCalendarDate(item) === selectedDay);
-          if (sameWindow && chosenOrigin) {
-            // Keep the selected map identity, but discard all old route and plan evidence.
-            chooseOpportunity(sameWindow, false, false, null, true);
-            previewAllowed.current = false;
-            setExplicitOrigin(chosenOrigin.place);
-            setLatitude(String(chosenOrigin.place.coordinates.latitude));
-            setLongitude(String(chosenOrigin.place.coordinates.longitude));
-            setObservation(chosenOrigin.observation);
-            setOriginName(chosenOrigin.place.name);
-            setSelectedPlaceTimezone(chosenOrigin.zone);
-          }
-        }
-        setHoursFeedback({
-          error: !refreshed,
-          message: refreshed
-            ? 'Exploration hours saved. Available windows refreshed.'
-            : 'Exploration hours saved, but available windows could not be refreshed. Retry availability before planning.',
-        });
-      }
-    } catch (failure) {
-      if (current()) setHoursFeedback({ error: true, message: failure.message });
-    } finally {
-      if (hoursRequest.current === controller) {
-        hoursRequest.current = null;
-        setHoursSaving(false);
+      membersTrip.current === savingTrip && travelerRef.current === savingTraveler && calendarSelection.current.day === savingDay;
+    setSchedule(previous => (previous ? { ...previous, hours, hoursVersion: version } : previous));
+    // Keep the chosen calendar day, but discard all old route and plan evidence.
+    if (selectedDay) dayExplicit.current = true;
+    clearSelectedWindow();
+    autoSelected.current = true;
+    const refreshed = await loadOpportunities(false, null, true);
+    if (current() && refreshed) {
+      setError('');
+      const sameWindow = refreshed.opportunities.find(item => item.id === savedWindow && windowCalendarDate(item) === selectedDay);
+      if (sameWindow && chosenOrigin) {
+        // Keep the selected map identity, but discard all old route and plan evidence.
+        chooseOpportunity(sameWindow, false, false, null, true);
+        previewAllowed.current = false;
+        setExplicitOrigin(chosenOrigin.place);
+        setLatitude(String(chosenOrigin.place.coordinates.latitude));
+        setLongitude(String(chosenOrigin.place.coordinates.longitude));
+        setObservation(chosenOrigin.observation);
+        setOriginName(chosenOrigin.place.name);
+        setSelectedPlaceTimezone(chosenOrigin.zone);
       }
     }
+    return refreshed;
   }
   function clearRestAssessment() {
     restRequest.current?.abort();
@@ -2150,13 +2063,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setRequestedStart('');
     setSchedule(null);
     setSelectedDay('');
-    setHoursDraft(null);
-    hoursRequest.current?.abort();
-    hoursRequest.current = null;
-    hoursDirty.current = false;
-    hoursDraftVersion.current = 0;
-    setHoursSaving(false);
-    setHoursFeedback(null);
     autoSelected.current = false;
     selectedWindow.current = null;
     scheduleRevision.current = null;
@@ -2912,15 +2818,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               ) && (
                 <p className="explore-muted">
                   Choose and save this day's exploration timezone before checking routes. Your device location does not set it.
-                  {hoursDraft && String(actorId) === userId ? (
+                  {schedule?.hours && String(actorId) === userId ? (
                     <button
                       type="button"
                       onClick={() => {
                         // Open the existing settings; nothing is inferred or saved by this action.
-                        hoursPanel.current.open = true;
-                        hoursPanel.current
-                          .querySelector(hoursDraft.overrides?.[selectedDay] ? '[data-day-timezone]' : '[data-exploration-timezone]')
-                          ?.focus();
+                        setHoursOpen({ zone: null });
                       }}
                     >
                       Set exploration timezone
@@ -2930,147 +2833,22 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                   )}
                 </p>
               )}
-              {hoursDraft && String(actorId) === userId && (
-                <details ref={hoursPanel} className="explore-details">
-                  <summary>Exploration hours</summary>
-                  <p className="explore-muted">
-                    Personal preferences. Day end means stop exploring; bookings stay unchanged. To end after midnight, select the next-day
-                    checkbox.
-                  </p>
-                  {schedule?.hours && (
-                    <p className="explore-muted">
-                      Saved default: {schedule.hours.dayStart.slice(0, 5)}–{schedule.hours.dayEnd.slice(0, 5)}
-                      {schedule.hours.endDayOffset === 1 ? ' (next day)' : ''} ·{' '}
-                      {schedule.hours.timeZone || 'Timezone derived from scheduled activities'}
-                    </p>
-                  )}
-                  <fieldset disabled={hoursSaving} style={{ border: 0, padding: 0, margin: 0 }}>
-                    <label className="explore-field">
-                      Default day start
-                      <input type="time" value={hoursDraft.dayStart} onChange={event => editHours('dayStart', event.target.value)} />
-                    </label>
-                    <label className="explore-field">
-                      Default day end
-                      <input type="time" value={hoursDraft.dayEnd} onChange={event => editHours('dayEnd', event.target.value)} />
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={hoursDraft.endDayOffset === 1}
-                        onChange={event => editHours('endDayOffset', event.target.checked ? 1 : 0)}
-                      />{' '}
-                      Default end is next day
-                    </label>
-                    <label className="explore-field">
-                      Exploration timezone
-                      <select
-                        data-exploration-timezone
-                        value={hoursDraft.timeZone || ''}
-                        onChange={event => editHours('timeZone', event.target.value || null)}
-                      >
-                        <option value="">Choose a timezone (or use verified schedule context)</option>
-                        {[...new Set([...explorationTimezones, ...(hoursDraft.timeZone ? [hoursDraft.timeZone] : [])])].map(name => (
-                          <option key={name} value={name}>
-                            {timezoneLabel(name)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="explore-field">
-                      Rest / preparation warning below (hours)
-                      <input
-                        type="number"
-                        min="0"
-                        max="24"
-                        step="0.5"
-                        value={hoursDraft.minimumRestMinutes / 60}
-                        onChange={event => editHours('minimumRestMinutes', Number(event.target.value) * 60)}
-                      />
-                    </label>
-                    {selectedDay && (
-                      <>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={!!hoursDraft.overrides?.[selectedDay]}
-                            onChange={event => {
-                              const overrides = { ...hoursDraft.overrides };
-                              if (event.target.checked)
-                                overrides[selectedDay] = {
-                                  dayStart: hoursDraft.dayStart,
-                                  dayEnd: hoursDraft.dayEnd,
-                                  endDayOffset: hoursDraft.endDayOffset,
-                                  timeZone: opportunity?.timeZone || hoursDraft.timeZone,
-                                };
-                              else delete overrides[selectedDay];
-                              editHours('overrides', overrides);
-                            }}
-                          />{' '}
-                          Different hours on {selectedDay}
-                        </label>
-                        {hoursDraft.overrides?.[selectedDay] && (
-                          <>
-                            <label className="explore-field">
-                              This day's start
-                              <input
-                                type="time"
-                                value={hoursDraft.overrides[selectedDay].dayStart}
-                                onChange={event => editDayHours('dayStart', event.target.value)}
-                              />
-                            </label>
-                            <label className="explore-field">
-                              This day's end
-                              <input
-                                type="time"
-                                value={hoursDraft.overrides[selectedDay].dayEnd}
-                                onChange={event => editDayHours('dayEnd', event.target.value)}
-                              />
-                            </label>
-                            <label>
-                              <input
-                                type="checkbox"
-                                checked={hoursDraft.overrides[selectedDay].endDayOffset === 1}
-                                onChange={event => editDayHours('endDayOffset', event.target.checked ? 1 : 0)}
-                              />{' '}
-                              End on the following date
-                            </label>
-                            <label className="explore-field">
-                              This day's timezone
-                              <select
-                                data-day-timezone
-                                value={hoursDraft.overrides[selectedDay].timeZone || ''}
-                                onChange={event => editDayHours('timeZone', event.target.value || null)}
-                              >
-                                <option value="">Use default exploration timezone</option>
-                                {[
-                                  ...new Set([
-                                    ...explorationTimezones,
-                                    ...(hoursDraft.overrides[selectedDay].timeZone ? [hoursDraft.overrides[selectedDay].timeZone] : []),
-                                  ]),
-                                ].map(name => (
-                                  <option key={name} value={name}>
-                                    {timezoneLabel(name)}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          </>
-                        )}
-                      </>
-                    )}
-                  </fieldset>
-                  <button type="button" disabled={hoursSaving} onClick={saveHours}>
-                    {hoursSaving ? 'Saving…' : 'Save exploration hours'}
-                  </button>
-                  {hoursFeedback && (
-                    <p
-                      role={hoursFeedback.error ? 'alert' : 'status'}
-                      className={hoursFeedback.error ? 'status-message error' : 'explore-muted'}
-                    >
-                      {hoursFeedback.message}
-                    </p>
-                  )}
-                </details>
+              {String(actorId) === userId && (
+                <ExplorationHours
+                  key={`${tripId}|${actorId}|${userId}`}
+                  tripId={tripId}
+                  userId={userId}
+                  selectedDay={selectedDay}
+                  zone={openEnded ? null : selectedPlaceTimezone?.zone}
+                  windowZone={opportunity?.timeZone}
+                  savedHours={schedule?.hours}
+                  savedVersion={schedule?.hoursVersion}
+                  open={hoursOpen}
+                  onEdited={invalidateRecommendations}
+                  onSaveStart={() => setError('')}
+                  onSaved={hoursSaved}
+                  onStatus={setHoursStatus}
+                />
               )}
               {opportunity?.reasons
                 ?.filter(reason => reason.includes('potential rest/preparation'))
@@ -3329,23 +3107,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                   ? `Selected place timezone: ${selectedPlaceTimezone.zone}.`
                   : 'The selected place did not provide a reliable timezone. Choose the timezone in Exploration hours.'}
                 {selectedPlaceTimezone.zone &&
-                  (hoursDraft?.overrides?.[selectedDay]?.timeZone || hoursDraft?.timeZone) &&
-                  (hoursDraft.overrides?.[selectedDay]?.timeZone || hoursDraft.timeZone) !== selectedPlaceTimezone.zone &&
+                  savedHoursZone &&
+                  savedHoursZone !== selectedPlaceTimezone.zone &&
                   ' This differs from your exploration timezone; your explicit setting has not been changed.'}
-                {!openEnded && hoursDraft && String(actorId) === userId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (selectedPlaceTimezone.zone) {
-                        if (hoursDraft.overrides?.[selectedDay]) editDayHours('timeZone', selectedPlaceTimezone.zone);
-                        else editHours('timeZone', selectedPlaceTimezone.zone);
-                      }
-                      hoursPanel.current.open = true;
-                      hoursPanel.current
-                        .querySelector(hoursDraft.overrides?.[selectedDay] ? '[data-day-timezone]' : '[data-exploration-timezone]')
-                        ?.focus();
-                    }}
-                  >
+                {!openEnded && schedule?.hours && String(actorId) === userId && (
+                  <button type="button" onClick={() => setHoursOpen({ zone: selectedPlaceTimezone.zone || null })}>
                     {selectedPlaceTimezone.zone ? 'Use selected place timezone…' : 'Choose exploration timezone'}
                   </button>
                 )}{' '}
