@@ -9,6 +9,7 @@ import LocalDateTimeInput from './LocalDateTimeInput';
 import ExploreActivityPlan from './ExploreActivityPlan';
 import ExplorationHours from './ExplorationHours.jsx';
 import AvailableWindows from './AvailableWindows.jsx';
+import RestPlanner from './RestPlanner.jsx';
 import { formatDay, formatDayTime } from '../utils/dateFormat.js';
 import { calendarTime, time } from '../utils/calendarTime.js';
 import { saveItemZone } from '../api/itineraryApi.js';
@@ -111,13 +112,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [hoursOpen, setHoursOpen] = useState(null);
   const [hoursStatus, setHoursStatus] = useState({ zone: '', failed: false });
   const savedHoursZone = hoursStatus.zone;
-  const [restCandidate, setRestCandidate] = useState('');
-  const [restLocation, setRestLocation] = useState(null);
-  const [choosingRest, setChoosingRest] = useState(false);
-  const [restResult, setRestResult] = useState(null);
-  const [restBusy, setRestBusy] = useState(false);
-  const [restError, setRestError] = useState('');
-  const restRequest = useRef(null);
+  const restPlanner = useRef(null);
   const autoSelected = useRef(false);
   const travelerRef = useRef(null);
   const [changingOrigin, setChangingOrigin] = useState(false);
@@ -164,7 +159,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [mode, setMode] = useState('WALK');
   const [repositioningMode, setRepositioningMode] = useState('');
   const [onwardMode, setOnwardMode] = useState('');
-  const [travelToRestMode, setTravelToRestMode] = useState('');
   const [preference, setPreference] = useState('ANYTHING');
   const [intent, setIntent] = useState('');
   const [context, setContext] = useState(null);
@@ -671,59 +665,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       // The typed zone is still used for this window; saving it for the item is only a convenience.
     }
   }
-  function clearRestAssessment() {
-    restRequest.current?.abort();
-    restRequest.current = null;
-    setRestResult(null);
-    setRestError('');
-    setRestBusy(false);
-  }
-  async function assessRest() {
-    const candidate = [...(result?.feasible || []), ...(result?.conditional || [])].find(item => item.place.id === restCandidate);
-    if (!candidate || !searchInputs || restBusy) return;
-    clearRestAssessment();
-    setRestBusy(true);
-    const controller = new AbortController();
-    restRequest.current = controller;
-    const version = requestVersion.current;
-    const timer = setTimeout(() => controller.abort(), 75000);
-    try {
-      const restContext = { ...planningContext(searchInputs), ...(onwardMode ? { onwardMode } : {}) };
-      if (!sameModes(effectiveModes(restContext), effectiveModes(searchInputs))) restContext.continuation = null;
-      const response = await apiFetch(`/api/trips/${tripId}/explore/rest-plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          context: restContext,
-          placeId: candidate.place.id,
-          leaveAt: candidate.visitEndsAt,
-          restingPlaceId: restLocation?.id || null,
-          ...(restLocation && travelToRestMode ? { travelToRestMode } : {}),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(problemMessage(data, 'Unable to assess this rest plan.'));
-      const expectedRestMode = restLocation ? travelToRestMode || restContext.mode : null;
-      if (
-        (data.travelToRestMode !== undefined ||
-          data.onwardMode !== undefined ||
-          (travelToRestMode && restLocation) ||
-          restContext.onwardMode) &&
-        (data.travelToRestMode !== expectedRestMode || data.onwardMode !== (restContext.onwardMode || restContext.mode))
-      )
-        throw new Error('Rest journey modes were not verified by the backend. Reassess using a compatible backend.');
-      if (!controller.signal.aborted && restRequest.current === controller && version === requestVersion.current) setRestResult(data);
-    } catch (failure) {
-      if (!controller.signal.aborted && version === requestVersion.current) setRestError(failure.message);
-    } finally {
-      clearTimeout(timer);
-      if (restRequest.current === controller) {
-        restRequest.current = null;
-        setRestBusy(false);
-      }
-    }
-  }
   const tripDays = [];
   if (schedule?.tripStart && schedule?.tripEnd)
     for (
@@ -1177,7 +1118,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       setOriginLoading(false);
       setOriginChoices([]);
       setOriginQuery('');
-      setChoosingRest(false);
+      restPlanner.current?.stopChoosing();
     }
     originPurpose.current = 'ORIGIN';
     setChangingOrigin(true);
@@ -1551,11 +1492,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setEndpointDraft(null);
     setEndpointSaving(false);
     endpointPickerChoice.current = null;
-    setRestLocation(null);
-    setChoosingRest(false);
+    restPlanner.current?.clearPlace();
     setRepositioningMode('');
     setOnwardMode('');
-    setTravelToRestMode('');
     invalidateRecommendations();
     selectedWindow.current = null;
     setOpportunity(null);
@@ -1604,11 +1543,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     if (!inspectableWindow(item)) return;
     if (selectedWindow.current !== item.id) {
       setEndpointFeedback(null);
-      setRestLocation(null);
-      setChoosingRest(false);
+      restPlanner.current?.clearPlace();
       setRepositioningMode('');
       setOnwardMode('');
-      setTravelToRestMode('');
     }
     setExplicitOrigin(null);
     setSelectedPlaceTimezone(null);
@@ -1953,13 +1890,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     previewRequest.current?.abort();
     previewRequest.current = null;
     setWindowPreview(current => (current?.status === 'LOADING' ? null : current));
-    restRequest.current?.abort();
-    restRequest.current = null;
-    setRestResult(null);
-    setRestBusy(false);
-    setRestError('');
-    setRestCandidate('');
-    setChoosingRest(false);
+    restPlanner.current?.invalidate();
     request.current?.abort();
     comparisonRequest.current?.abort();
     comparisonRequest.current = null;
@@ -1974,17 +1905,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setSearchFailure('');
     setError('');
   }
-  useEffect(() => {
-    if (!restResult) return;
-    const timer = setTimeout(
-      () => {
-        setRestResult(null);
-        setRestError('This rest plan expired. Reassess it before relying on the travel estimate.');
-      },
-      Math.max(0, Date.parse(restResult.expiresAt) - Date.now())
-    );
-    return () => clearTimeout(timer);
-  }, [restResult]);
   function changeJourneyMode(setter, value) {
     previewAllowed.current = true;
     previewRequest.current?.abort();
@@ -1999,7 +1919,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   useEffect(
     () => () => {
       originRequest.current?.abort();
-      restRequest.current?.abort();
     },
     [tripId, userId]
   );
@@ -2012,8 +1931,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setEndpointFeedback(null);
     endpointPickerChoice.current = null;
     originPurpose.current = 'ORIGIN';
-    setRestLocation(null);
-    setChoosingRest(false);
+    restPlanner.current?.clearPlace();
     originRequest.current?.abort();
     originRequest.current = null;
     setOriginLoading(false);
@@ -2680,6 +2598,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     </div>
   );
 
+  // The place search is shared with the starting point, so the rest check borrows its state and functions.
+  const search = {
+    originRequest, originPurpose, setOriginQuery, setOriginChoices, setOriginStatus, setOriginLoading, originQuery, originLoading,
+    findOrigins, originStatus, originChoices, setChangingOrigin, setManualOrigin, endpointDraft, cancelEndpointEdit,
+  };
   return (
     <section className="content-section explore">
       <div className="explore-intro">
@@ -3571,174 +3494,23 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             )}
           </>
         )}
-        {hasRecommendations && !expired && !openEnded && (
-          <details className="explore-card explore-details">
-            <summary>Plan rest / next commitment</summary>
-            <p className="explore-muted">
-              Assess one selected plan at its displayed visit finish. Extra route checks run only when requested. No hotel or sleep duration
-              is assumed.
-            </p>
-            <label className="explore-field">
-              Exploration destination
-              <select
-                value={restCandidate}
-                onChange={event => {
-                  clearRestAssessment();
-                  setRestCandidate(event.target.value);
-                }}
-              >
-                <option value="">Choose a recommendation</option>
-                {[...result.feasible, ...result.conditional].map(item => (
-                  <option key={item.place.id} value={item.place.id} disabled={!item.visitEndsAt}>
-                    {item.place.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="explore-muted">
-              {restLocation ? `Resting at ${restLocation.name}.` : 'No resting location selected; estimate remaining scheduling time.'}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (endpointDraft) cancelEndpointEdit();
-                clearRestAssessment();
-                originRequest.current?.abort();
-                originRequest.current = null;
-                originPurpose.current = 'REST';
-                setOriginQuery('');
-                setOriginChoices([]);
-                setOriginStatus('');
-                setOriginLoading(false);
-                setChoosingRest(true);
-              }}
-            >
-              Choose resting location
-            </button>
-            {restLocation && (
-              <>
-                {modeOverride('Travel to rest location', travelToRestMode, value => {
-                  clearRestAssessment();
-                  setTravelToRestMode(value);
-                })}
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearRestAssessment();
-                    setRestLocation(null);
-                    setTravelToRestMode('');
-                  }}
-                >
-                  No resting location
-                </button>
-              </>
-            )}
-            {restCandidate &&
-              opportunity?.after &&
-              !windowCommitment(opportunity) &&
-              modeOverride('Travel to next booking', onwardMode, value => {
-                clearRestAssessment();
-                setOnwardMode(value);
-              })}
-            {choosingRest && (
-              <>
-                <label className="explore-field">
-                  Resting place name or address
-                  <input
-                    value={originQuery}
-                    onChange={event => {
-                      originRequest.current?.abort();
-                      originRequest.current = null;
-                      setOriginLoading(false);
-                      setOriginQuery(event.target.value);
-                      setOriginStatus('');
-                    }}
-                  />
-                </label>
-                <button type="button" disabled={originLoading || originQuery.trim().length < 2} onClick={findOrigins}>
-                  Find resting place
-                </button>
-                {originLoading && <p role="status">Finding places…</p>}
-                {originStatus && <p role="status">{originStatus}</p>}
-                {originChoices.length > 0 && (
-                  <label className="explore-field">
-                    Resting place
-                    <select
-                      value=""
-                      onChange={event => {
-                        const place = originChoices.find(item => item.id === event.target.value);
-                        if (place) {
-                          clearRestAssessment();
-                          setRestLocation(place);
-                          setChoosingRest(false);
-                          originRequest.current?.abort();
-                          originRequest.current = null;
-                          setOriginLoading(false);
-                          setChangingOrigin(false);
-                          setManualOrigin(false);
-                        }
-                      }}
-                    >
-                      <option value="">Choose a resting place</option>
-                      {originChoices.map(place => (
-                        <option key={place.id} value={place.id}>
-                          {place.name} — {place.address}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {originChoices.length > 0 && (
-                  <>
-                    <p translate="no">Google Maps</p>
-                    {attribution(originChoices.flatMap(place => place.attributions || []))}
-                  </>
-                )}
-              </>
-            )}
-            <button type="button" disabled={!restCandidate || restBusy || busy} onClick={assessRest}>
-              {restBusy ? 'Checking travel…' : 'Assess selected plan'}
-            </button>
-            {restError && <p role="status">{restError}</p>}
-            {restResult && (
-              <div role="status">
-                <strong>{restResult.status.replaceAll('_', ' ')}</strong>
-                <p className="explore-muted">Times shown in {opportunity?.timeZone}.</p>
-                {restResult.availableMinutes != null && (
-                  <p>
-                    {restResult.availableMinutes} minutes{' '}
-                    {restResult.restingLocationSelected ? 'at the selected resting place' : 'of remaining scheduling time'}.
-                  </p>
-                )}
-                {restResult.leaveRestBy && (
-                  <p>
-                    Leave for the next commitment by {time(restResult.leaveRestBy, opportunity?.timeZone)}; arrive by{' '}
-                    {time(restResult.requiredArrivalAt, opportunity?.after?.timeZone || opportunity?.timeZone)}.
-                  </p>
-                )}
-                {restResult.warnings.map(warning => (
-                  <p key={warning}>{warning}</p>
-                ))}
-                {restResult.routes?.map((route, index) => (
-                  <p key={index}>
-                    {restResult.restingLocationSelected
-                      ? index === 0
-                        ? 'Attraction → rest location'
-                        : 'Rest location → next booking'
-                      : 'Attraction → next booking'}{' '}
-                    · {modeLabels[route.mode] || 'Mode unverified'} ·{' '}
-                    {Number.isFinite(Date.parse(route.arrivalAt) - Date.parse(route.departureAt)) &&
-                    Date.parse(route.arrivalAt) >= Date.parse(route.departureAt)
-                      ? `${Math.ceil((Date.parse(route.arrivalAt) - Date.parse(route.departureAt)) / 60000)} minutes · `
-                      : ''}
-                    {time(route.departureAt, opportunity?.timeZone)} →{' '}
-                    {time(route.arrivalAt, opportunity?.after?.timeZone || opportunity?.timeZone)} {attribution(route.attributions || [])}
-                  </p>
-                ))}
-              </div>
-            )}
-          </details>
-        )}
+        <RestPlanner
+          ref={restPlanner}
+          key={`${tripId}|${actorId}|${userId}`}
+          tripId={tripId}
+          visible={hasRecommendations && !expired && !openEnded}
+          result={result}
+          opportunity={opportunity}
+          searchInputs={searchInputs}
+          planningContext={planningContext}
+          requestVersion={requestVersion}
+          onwardMode={onwardMode}
+          onOnwardMode={setOnwardMode}
+          busy={busy}
+          search={search}
+          modeOverride={modeOverride}
+          attribution={attribution}
+        />
         {hasRecommendations && !expired && !resolutionNeeded && (
           <details className="explore-card explore-details" open={compareIds.length > 0 || Boolean(comparison) || undefined}>
             <summary>Compare destinations & what-if plans</summary>
