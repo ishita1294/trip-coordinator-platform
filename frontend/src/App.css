@@ -282,14 +282,16 @@ h3 {
 .itinerary-item:focus-visible { outline: 2px solid #386a8d; outline-offset: -2px; }
 .itinerary-item.is-selected { background: #edf3f8; box-shadow: inset 3px 0 0 #386a8d; }
 .itinerary-item.is-overlap-highlight { background: #fff8ea; box-shadow: inset 3px 0 0 #e0ad55; }
-.item-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: #5d778c; background: #f0f4f7; }
+.item-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: #5d778c;
+  background: #f0f4f7; }
 .time-block { display: grid; gap: 3px; font-size: 0.8rem; color: #687789; }
 .time-block > :first-child { font-weight: 600; color: #24303f; }
 .item-details { display: grid; min-width: 0; gap: 4px; }
 .item-title { font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
 .item-location { font-size: 0.78rem; color: #687789; overflow-wrap: anywhere; }
 .item-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 240px; }
-.timing-badge, .item-tags .conflict-badge { border: 1px solid #dce2ea; border-radius: 4px; padding: 3px 6px; font-size: 0.7rem; font-weight: 500; white-space: nowrap; }
+.timing-badge, .item-tags .conflict-badge { border: 1px solid #dce2ea; border-radius: 4px; padding: 3px 6px; font-size: 0.7rem;
+  font-weight: 500; white-space: nowrap; }
 .timing-badge { background: #f6f7f9; color: #5b6878; }
 .timing-fixed { background: #edf3f8; color: #345b78; border-color: #d7e3ed; }
 .timing-flexible { background: #f2faf4; color: #386849; border-color: #d5e7da; }
@@ -299,7 +301,8 @@ h3 {
 .itinerary-empty { border: 1px dashed #cbd5df; border-radius: 8px; background: #fff; padding: 24px; }
 .itinerary-empty h3 { margin-bottom: 8px; }
 .itinerary-empty p { max-width: 580px; color: #687789; font-size: 0.9rem; line-height: 1.5; margin-bottom: 14px; }
-.itinerary-empty button { border: 1px solid #d4dbe4; border-radius: 6px; background: #f7fafc; padding: 8px 12px; color: #386a8d; cursor: pointer; }
+.itinerary-empty button { border: 1px solid #d4dbe4; border-radius: 6px; background: #f7fafc; padding: 8px 12px; color: #386a8d;
+  cursor: pointer; }
 .itinerary-empty button:focus-visible { outline: 2px solid #386a8d; outline-offset: 2px; }
 
 .conflicts-table {
@@ -558,26 +561,41 @@ h3 {
 .explore-result-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .explore-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .explore-full-width { grid-column: 1 / -1; }
-.explore-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 0.9rem; font-weight: 600; min-width: 0; }
+.explore-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 0.9rem; font-weight: 600;
+  min-width: 0; }
 .explore-field > span { color: #687789; font-weight: 400; font-size: 0.8rem; }
-.explore-field input, .explore-field select { width: 100%; min-width: 0; min-height: 42px; border: 1px solid #d4dbe4; border-radius: 6px; background: #fff; padding: 9px 10px; color: inherit; font-weight: 400; }
+.explore-field input, .explore-field select { width: 100%; min-width: 0; min-height: 42px; border: 1px solid #d4dbe4; border-radius: 6px;
+  background: #fff; padding: 9px 10px; color: inherit; font-weight: 400; }
+/* A tick-box list: a normal small checkbox with its name on the same line (the .explore-field input rule would make it a wide box). */
+.explore-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.9rem; font-weight: 400; }
+.explore-check input { width: auto; min-height: 0; margin: 0; }
+.explore .explore-link { min-height: 0; border: 0; background: none; padding: 0; color: #386a8d; text-decoration: underline; }
+.explore-checks { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.explore-fits { color: #2f6b45; margin: 4px 0; }
+.explore-problem { color: #9a3b2e; margin: 4px 0; }
+.explore-other-options { font-size: 0.85rem; margin: 2px 0 6px; }
+.explore-clash-box { border: 1px solid #e0b8b0; border-radius: 6px; padding: 4px 12px 8px; margin: 10px 0; }
+.explore-clash-box h4 { margin: 8px 0 4px; color: #9a3b2e; }
 .explore-traveler { max-width: 340px; }
 .explore button { min-height: 42px; border: 1px solid #d4dbe4; border-radius: 6px; background: #fff; padding: 9px 16px; cursor: pointer; }
 .explore button:hover:not(:disabled) { border-color: #386a8d; background: #edf1f5; }
 .explore button:disabled { opacity: 0.6; cursor: default; }
-.explore button:focus-visible, .explore input:focus-visible, .explore select:focus-visible, .explore summary:focus-visible, .explore a:focus-visible { outline: 2px solid #386a8d; outline-offset: 3px; }
+.explore button:focus-visible, .explore input:focus-visible, .explore select:focus-visible, .explore summary:focus-visible,
+  .explore a:focus-visible { outline: 2px solid #386a8d; outline-offset: 3px; }
 .explore button.explore-primary { background: #386a8d; border-color: #386a8d; color: #fff; }
 .explore button.explore-primary:hover:not(:disabled) { background: #2d5672; }
 .explore-search { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin: 24px 0 32px; }
 .explore-search p { margin: 0; }
-.explore-badge { display: inline-block; border: 1px solid #d4dbe4; border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; font-weight: 600; background: #edf1f5; color: #4f5e70; }
+.explore-badge { display: inline-block; border: 1px solid #d4dbe4; border-radius: 999px; padding: 4px 10px; font-size: 0.78rem;
+  font-weight: 600; background: #edf1f5; color: #4f5e70; }
 .explore-badge.is-feasible { background: #f2faf4; border-color: #bdd9c5; color: #28583b; }
 .explore-badge.is-conditional { background: #fff8ea; border-color: #e0ad55; color: #7a4a0c; }
 .explore-details { margin-top: 18px; border-top: 1px solid #e8edf3; padding-top: 14px; font-size: 0.86rem; }
 .explore-details summary { cursor: pointer; color: #386a8d; font-weight: 600; }
 .explore-details[open] > summary { margin-bottom: 14px; }
 .explore-details p { overflow-wrap: anywhere; }
-.explore-notice { border: 1px solid #e0ad55; border-radius: 6px; background: #fff8ea; color: #6f430b; padding: 14px; margin: 16px 0; font-size: 0.9rem; }
+.explore-notice { border: 1px solid #e0ad55; border-radius: 6px; background: #fff8ea; color: #6f430b; padding: 14px; margin: 16px 0;
+  font-size: 0.9rem; }
 .explore-notice p { margin: 8px 0 0; }
 .explore-notice h4 { margin: 0 0 8px; }
 .explore-notice ul { margin: 0; padding-left: 20px; }
@@ -605,7 +623,8 @@ h3 {
 }
 
 /* EXPLORE decision facts stay visible; supporting evidence is expandable. */
-.explore-travel-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; background: #f4f7fa; border-radius: 6px; }
+.explore-travel-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; background: #f4f7fa;
+  border-radius: 6px; }
 .explore-travel-metrics dt { font-size: .78rem; color: #687789; }
 .explore-travel-metrics dd { margin: 5px 0 0; font-weight: 700; }
 .explore-reputation { font-size: .86rem; font-weight: 600; margin: 8px 0; }
@@ -618,11 +637,13 @@ h3 {
 .explore-comparisons h4 { margin: 20px 0 12px; }
 .explore-comparison-scroll { overflow-x: auto; margin: 12px 0; }
 .explore-comparison-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
-.explore-comparison-table th, .explore-comparison-table td { padding: 10px 12px; border-bottom: 1px solid #e0e6ed; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.explore-comparison-table th, .explore-comparison-table td { padding: 10px 12px; border-bottom: 1px solid #e0e6ed; text-align: left;
+  vertical-align: top; overflow-wrap: anywhere; }
 .explore-comparison-table thead th { background: #f4f7fa; }
 .explore-comparison-table th > span { display: block; font-weight: 400; margin-top: 4px; }
 .explore-comparison-table tbody th { color: #5a697b; font-weight: 500; }
-.explore-comparison-deltas { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 12px 14px; background: #f4f7fa; border-radius: 6px; font-size: .9rem; }
+.explore-comparison-deltas { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 12px 14px; background: #f4f7fa; border-radius: 6px;
+  font-size: .9rem; }
 .explore-comparison-deltas > strong, .explore-comparison-deltas > p { width: 100%; margin: 0; }
 .explore-comparison-reasons { padding-left: 16px; margin: 0; }
 .explore-comparison-reasons li + li { margin-top: 5px; }
@@ -638,13 +659,16 @@ h3 {
 
 .explore-comparisons .explore-badge.is-infeasible { background: #fff1f0; border-color: #e4a6a0; color: #8c332b; }
 
-.explore-local-time { border: 1px solid var(--border-color, #dce2e7); border-radius: 8px; padding: 10px 12px; margin: 12px 0; min-width: 0; }
+.explore-local-time { border: 1px solid var(--border-color, #dce2e7); border-radius: 8px; padding: 10px 12px; margin: 12px 0;
+  min-width: 0; }
 .explore-local-time legend { font-weight: 600; padding: 0 4px; }
 
 .account-bar {display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:8px 24px;font-size:14px;}
 .auth-panel {max-width:520px;margin:48px auto;padding:24px;border:1px solid #dce2e8;border-radius:12px;background:white;}
 
-.create-trip {margin:8px 24px;font-size:14px;} .create-trip form {display:flex;flex-wrap:wrap;gap:12px;padding:12px 0;align-items:end;} .create-trip label {display:grid;gap:4px;}
+.create-trip {margin:8px 24px;font-size:14px;}
+.create-trip form {display:flex;flex-wrap:wrap;gap:12px;padding:12px 0;align-items:end;}
+.create-trip label {display:grid;gap:4px;}
 
 .explore-origin-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .explore-origin-summary .explore-muted { margin: 4px 0; font-size: 0.85rem; }
@@ -855,3 +879,13 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* Trip notes: question above, full-width box, then the counter line; used by the create form and the trip page. */
+.trip-notes-field { display: grid; gap: 4px; flex: 1 1 100%; width: 100%; }
+.trip-notes-field textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.trip-notes-count { background: none; border: 0; padding: 0; color: #687789; font-size: 0.9rem; font-weight: 400; }
+.trip-notes form { display: grid; gap: 10px; justify-items: start; }
+.trip-notes form .trip-notes-field { justify-self: stretch; }
+.trip-notes-actions { display: flex; gap: 8px; }
+
+.explore-sort { margin: 0 0 0.5rem; }
