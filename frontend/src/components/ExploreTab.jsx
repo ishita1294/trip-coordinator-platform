@@ -1,73 +1,55 @@
-import { readUiSession, writeUiSession, uiKey, windowSelectionContext, matchesWindowSelectionContext } from '../utils/uiSession.js';
-import { apiFetch } from '../api/authenticatedApi.js';
 import { useEffect, useRef, useState } from 'react';
-import { localInstant, localDateTime } from '../utils/exploreTime';
-import { windowCalendarDate, nextCalendarCommitment, automaticTripDay } from '../utils/exploreCalendar.js';
-import ExploreComparisons from './ExploreComparisons';
-import ExploreRecommendationCard from './ExploreRecommendationCard';
-import LocalDateTimeInput from './LocalDateTimeInput';
-import ExploreActivityPlan from './ExploreActivityPlan';
-import ExplorationHours from './ExplorationHours.jsx';
-import AvailableWindows from './AvailableWindows.jsx';
-import { useMeetingLookup } from '../hooks/useMeetingLookup.js';
-import { meetingSearchText } from '../utils/meetingSearchText.js';
-import { meetingPointState, shouldResolveMeetingPoint } from '../utils/meetingPointState.js';
-import RestPlanner from './RestPlanner.jsx';
-import { formatDay, formatDayTime } from '../utils/dateFormat.js';
-import { calendarTime, time } from '../utils/calendarTime.js';
+
+import { apiFetch } from '../api/authenticatedApi.js';
 import { saveItemZone } from '../api/itineraryApi.js';
+import { loadPreferences } from '../api/recommendationsApi.js';
 
-/** Builds the message for a failed request, adding the next time the request may be tried when the server gives one. */
-const problemMessage = (data, fallback) => {
-  const message = data.detail || data.message || fallback;
-  const retry = data.retryAt && new Date(data.retryAt);
-  return retry && !Number.isNaN(retry.getTime()) ? `${message} Next eligible time: ${formatDayTime(retry.toISOString())}.` : message;
-};
+import { useMeetingLookup } from '../hooks/useMeetingLookup.js';
+import { useOriginSearch } from '../hooks/useOriginSearch.js';
+import { useTripTravellers } from '../hooks/useTripTravellers.js';
 
-const validPlaceId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,255}$/.test(id);
-const freshObservation = location =>
-  Boolean(
-    location?.coordinates &&
-      Number.isFinite(location.coordinates.latitude) &&
-      Number.isFinite(location.coordinates.longitude) &&
-      Number.isFinite(Date.parse(location.observedAt)) &&
-      Date.parse(location.observedAt) >= Date.now() - 300000 &&
-      Date.parse(location.observedAt) <= Date.now() + 60000 &&
-      (location.accuracyMeters == null || location.accuracyMeters <= 500) &&
-      (location.source === 'SELECTED' || (location.source === 'DEVICE' && location.accuracyMeters != null))
-  );
+import ActivityChoice from './ActivityChoice.jsx';
+import AvailableWindows from './AvailableWindows.jsx';
+import ExplorationHours from './ExplorationHours.jsx';
+import ExploreActivityPlan, { planPanelKey, suggestedPlanStart, withoutHidden } from './ExploreActivityPlan.jsx';
+import ExploreCardExtras from './ExploreCardExtras.jsx';
+import ExploreComparisons from './ExploreComparisons.jsx';
+import ExploreRecommendationCard from './ExploreRecommendationCard.jsx';
+import HiddenPlacesPanel from './HiddenPlacesPanel.jsx';
+import LocalDateTimeInput from './LocalDateTimeInput.jsx';
+import PlacePicker from './PlacePicker.jsx';
+import PreferencesPanel from './PreferencesPanel.jsx';
+import PreviousActivity from './PreviousActivity.jsx';
+import RestPlanner from './RestPlanner.jsx';
+import StartPoint from './StartPoint.jsx';
 
-const bookingEndpointChoice = booking =>
-  ({
-    USER_CONFIRMED_SAME_AS_MEETING: 'SAME_AS_MEETING_POINT',
-    UNKNOWN: 'UNKNOWN',
-    USER_CONFIRMED: 'LOCATION',
-    USER_CONFIRMED_PLACE_ID: 'LOCATION',
-  })[booking?.endingLocationSource] || null;
-
+import { areaHints } from '../utils/areaHints.js';
+import { calendarTime, time } from '../utils/calendarTime.js';
+import { formatDay } from '../utils/dateFormat.js';
+import { debugOn } from '../utils/debugMode.js';
+import { windowCalendarDate, nextCalendarCommitment, automaticTripDay } from '../utils/exploreCalendar.js';
+import * as exploreOrigin from '../utils/exploreOrigin.js';
+import { validPlaceId } from '../utils/exploreOrigin.js';
+import { buildExploreRequest } from '../utils/exploreRequest.js';
+import { localInstant, localDateTime } from '../utils/exploreTime.js';
+import { windowCommitment, effectiveModes, sameModes, verifyModes } from '../utils/journeyModes.js';
+import { freshObservation, selectedObservation } from '../utils/locationObservation.js';
+import {
+  currentContextStatus, statusLine, meetingPointState, shouldResolveMeetingPoint,
+} from '../utils/meetingPointState.js';
+import { meetingSearchText } from '../utils/meetingSearchText.js';
+import { tripHoursZone } from '../utils/openEndedStart.js';
+import { searchStoppedByLimit } from '../utils/plainLimitMessage.js';
+import { NO_TRANSIT_TIMETABLE, minutesPhrase, routeMinutes, transitTimetablesMissing } from '../utils/planPreview.js';
+import { problemMessage } from '../utils/problemMessage.js';
+import { forgetStart, loadRememberedStartOnce, readRememberedStart, rememberStart, startContextOf } from '../utils/rememberedStart.js';
+import { searchBiasPoint } from '../utils/searchBias.js';
+import { readUiSession, writeUiSession, uiKey, windowSelectionContext, matchesWindowSelectionContext } from '../utils/uiSession.js';
+import { windowTooShort } from '../utils/windowLength.js';
+import { kindWords, spreadByKind } from '../utils/spreadByKind.js';
 
 const link = uri => (/^https?:\/\//i.test(uri || '') ? uri : undefined);
 
-/** The commitment that bounds a free-time window: its own constraining commitment when set, otherwise the booking after it. */
-function windowCommitment(window) {
-  return window && Object.prototype.hasOwnProperty.call(window, 'constrainingCommitment') ? window.constrainingCommitment : window?.after;
-}
-
-/** The three travel modes of a journey (getting to the start, exploring, onward), each defaulting to the main mode. */
-const effectiveModes = input => ({
-  repositioning: input.repositioningMode || input.mode,
-  exploration: input.mode,
-  onward: input.onwardMode || input.mode,
-});
-/** True when two sets of journey modes are equal. */
-const sameModes = (first, second) => first && second && ['repositioning', 'exploration', 'onward'].every(leg => first[leg] === second[leg]);
-/** Throws unless the server confirmed the journey modes that were asked for. */
-function verifyModes(actual, input) {
-  if (actual ? !sameModes(actual, effectiveModes(input)) : input.repositioningMode || input.onwardMode)
-    throw new Error('Journey modes were not verified by the backend. Refresh using a compatible backend before relying on this plan.');
-}
-
-/** Returns the time zone name if it is a valid zone, otherwise null. */
 const placeTimezone = value => {
   if (typeof value !== 'string' || !(value === 'UTC' || value.includes('/'))) return null;
   try {
@@ -78,33 +60,351 @@ const placeTimezone = value => {
   }
 };
 
+// Only these server statuses stop a search; any other status means the search ran.
+const BLOCKING_CONTEXT_STATUSES = new Set(['NEEDS_SCHEDULE', 'NEEDS_ARRIVAL_REVIEW', 'NEEDS_TIMEZONE_RESOLUTION', 'NEEDS_TIMEZONE',
+  'CONTEXT_LOOKUP_REQUIRED', 'DESTINATION_RESOLUTION_NEEDED', 'DESTINATION_LOOKUP_UNAVAILABLE']);
+
+const STEP = { time: 1, start: 2, next: 3, activity: 4, mode: 5, more: 6, find: 7 };
+
+const NO_START_POINT = {
+  explicitOrigin: null,
+  observation: null,
+  originName: '',
+  latitude: '',
+  longitude: '',
+  selectedPlaceTimezone: null,
+};
+
+export function AvoidedHiddenLine({ result }) {
+  const kinds = result?.recommendation?.avoidedKinds || [];
+  const hidden = result?.recommendation?.hiddenByAvoid || [];
+  if (!kinds.length && !hidden.length) return null;
+  const parts = [];
+  const kindsWord = kinds.length === 1 ? 'kind of place' : 'kinds of places';
+  if (kinds.length) parts.push(`Avoiding ${kinds.length} ${kindsWord} from your things to avoid`);
+  if (hidden.length) parts.push(`${hidden.length} ${hidden.length === 1 ? 'place' : 'places'} hidden`);
+  parts.push(hidden.length ? 'Show them' : 'Show');
+  return <details className="explore-card notes-left-out">
+    <summary>{parts.join(' · ')}</summary>
+    {kinds.length > 0 && <ul aria-label="Kinds of places avoided">{kinds.map(kind => <li key={kind}>{kind}</li>)}</ul>}
+    {hidden.length > 0 && <ul aria-label="Places hidden">
+      {hidden.map(place => <li key={place.id}><strong>{place.name}</strong>{place.kind ? ` — ${place.kind}` : ''}</li>)}
+    </ul>}
+  </details>;
+}
+
+export function BeyondLimitLine({ result }) {
+  const beyond = result?.recommendation?.beyondLimit;
+  const places = beyond?.places || [];
+  if (!places.length) return null;
+  const limit = beyond.limitMinutes ? `your walking limit of ${beyond.limitMinutes} minutes` : 'your travel limits';
+  return <details className="explore-card notes-left-out">
+    <summary>{places.length} {places.length === 1 ? 'place' : 'places'} just beyond {limit} · Show them</summary>
+    <ul>{places.map(place => <li key={`${place.name}-${place.minutes}`}>
+      <strong>{place.name}</strong>{place.kind ? ` — ${place.kind}` : ''} · {place.minutes} min ({place.mode})</li>)}</ul>
+    {beyond.limitMinutes && <p className="explore-muted">Allow a longer walk in Your preferences to include them.</p>}
+  </details>;
+}
+
+const CUISINE_LINE = /^No (.+) places (within your walking limit|near your starting point) fit this time\.$/;
+
+function joinWithOr(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+}
+
+function capitalised(name) {
+  return name.replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase());
+}
+
+export function combineCuisineNotices(notices) {
+  const others = [];
+  const names = [];
+  let walking = false;
+  (notices || []).forEach(line => {
+    const found = CUISINE_LINE.exec(line);
+    if (!found) return others.push(line);
+    names.push(capitalised(found[1]));
+    walking = walking || found[2] === 'within your walking limit';
+  });
+  if (!names.length) return { line: null, others };
+  const where = walking ? 'fit your walking limit in this window. Try a longer walk or another window.'
+    : 'near your starting point in this window. Try another window.';
+  const line = `No ${joinWithOr(names)} places ${where}`;
+  return { line, others };
+}
+
+export function ExploreRecommendationNotice({ notes, hasPlaces, searchStopped = false, onShowWithoutPreferences }) {
+  if (!notes?.preferencesUsed) return null;
+  const unapplied = notes.travelModesNotApplied || [];
+  const nothingMatches = !searchStopped && !hasPlaces && notes.removedByPreferences > 0;
+  return <div className="explore-recommendation-notice">
+    {unapplied.length > 0 && <p role="status">Can’t apply yet: {unapplied.join(', ')}. These are not used to filter places.</p>}
+    {combineCuisineNotices(notes.notices).others.map((line) => <p key={line} role="status">{line}</p>)}
+    {nothingMatches && <p role="status">Nothing matches your preferences.{' '}
+      <button type="button" onClick={onShowWithoutPreferences}>Show without preferences</button></p>}
+  </div>;
+}
+
+function findNote(openEnded, boundedWindow) {
+  if (openEnded) return 'Outbound travel and opening-hours evidence; no arrival deadline.';
+  if (boundedWindow) return 'Travel and opening hours are checked against the selected window; no onward commitment is assumed.';
+  return 'Travel, opening hours and your arrival deadline are checked together.';
+}
+
+function buttonLabel(busy, comparing, openEnded) {
+  if (busy) return comparing ? 'Comparing plans…' : 'Finding options…';
+  return openEnded ? 'Discover places' : 'Find places that fit';
+}
+
+/** The button submits the surrounding form; the screen's submit handler runs the search. */
+function FindPlaces({ step, disabled, busy, comparing, openEnded, boundedWindow, whyDisabled }) {
+  return (
+    <div className="explore-search">
+      <h3>{step}. Find places that fit</h3>
+      <button className="explore-primary" disabled={disabled} type="submit">
+        {buttonLabel(busy, comparing, openEnded)}
+      </button>
+      {whyDisabled && <p className="explore-muted" role="status" data-testid="find-disabled-reason">{whyDisabled}</p>}
+      <p className="explore-muted">{findNote(openEnded, boundedWindow)}</p>
+    </div>
+  );
+}
+
 /**
- * The Explore tab of a trip: the traveler picks a free-time window, sees the commitment that follows it, looks up starting and ending
- * places, searches for places that fit, compares visits and adds chosen activities to the itinerary.
+ * Places left out of one search because they clearly clash with the traveller's trip notes: the list the server sent
+ * (each with the AI's short reason). Nothing here is saved; it only lasts as long as the search result on screen.
  */
+export function leftOutByNotes(result) {
+  return result?.recommendation?.leftOutByNotes || [];
+}
+
+export function bringIntoResults(result, placeId) {
+  const held = leftOutByNotes(result).find(entry => entry.candidate?.place?.id === placeId);
+  if (!held) return result;
+  const conditional = held.candidate.status === 'CONDITIONAL';
+  return {
+    ...result,
+    feasible: conditional ? result.feasible : [...(result.feasible || []), held.candidate],
+    conditional: conditional ? [...(result.conditional || []), held.candidate] : result.conditional,
+    recommendation: {
+      ...result.recommendation,
+      leftOutByNotes: leftOutByNotes(result).filter(entry => entry !== held),
+      placeFits: {
+        ...result.recommendation.placeFits,
+        [placeId]: { matchedInterests: [], dietNote: null, aiNote: held.reason || null },
+      },
+    },
+  };
+}
+
+/**
+ * The line under the results: "N places hidden because of your trip notes · Show them". Opening it lists each place with the
+ * AI's short reason and a button to bring it into this result list. It is per search; nothing is saved.
+ */
+export function NotesLeftOutLine({ result, onBringBack }) {
+  const held = leftOutByNotes(result);
+  if (!held.length) return null;
+  return <details className="explore-card notes-left-out">
+    <summary>{held.length} {held.length === 1 ? 'place' : 'places'} hidden because of your trip notes · Show them</summary>
+    <ul>{held.map(({ candidate, reason }) => <li key={candidate.place.id}>
+      <strong>{candidate.place.name}</strong>{reason ? ` — ${reason}` : ''}{' '}
+      <button type="button" onClick={() => onBringBack(candidate.place.id)}>Bring into the results</button></li>)}</ul>
+  </details>;
+}
+
+function SortChoice({ value, onChange }) {
+  return <p className="explore-sort">
+    <label>Sort: <select value={value} onChange={event => onChange(event.target.value)}>
+      <option value="best">Best match</option>
+      <option value="nearest">Nearest first</option>
+    </select></label>
+  </p>;
+}
+
+export function SpreadByKind({ candidates, renderCard, fits, before }) {
+  const { main, more } = spreadByKind(candidates, fits, before);
+  return <>
+    {main.map(renderCard)}
+    {more.map(({ kind, candidates: rest }) => <details key={kind} className="explore-more-of-kind" style={{ gridColumn: '1 / -1' }}>
+      <summary>{rest.length} more {kindWords(kind)}</summary>
+      <div className="explore-result-grid">{rest.map(renderCard)}</div>
+    </details>)}
+  </>;
+}
+
+const SEARCH_MODE_OF = { walking: 'WALK', transit: 'TRANSIT', taxi: 'DRIVE', car: 'DRIVE' };
+const ALL_MODES = ['WALK', 'DRIVE', 'TRANSIT'];
+const MODE_LABELS = { WALK: 'Walking', DRIVE: 'Driving', TRANSIT: 'Transit' };
+
+export function allowedJourneyModes(tripPreferences, ownPreferences) {
+  const saved = [tripPreferences?.travelModes, ownPreferences?.travelModes].find(list => Array.isArray(list) && list.length > 0);
+  if (!saved) return ALL_MODES;
+  const allowed = ALL_MODES.filter(mode => saved.some(word => SEARCH_MODE_OF[word] === mode));
+  return allowed.length ? allowed : ALL_MODES;
+}
+
+export function modeRefusal(mode, allowed) {
+  if (!mode || allowed.includes(mode)) return null;
+  const choices = allowed.map(item => MODE_LABELS[item]).join(' or ');
+  return `${MODE_LABELS[mode] || 'That mode'} isn't one of your ways to travel. Add it in Your preferences, or choose ${choices}.`;
+}
+
+export function modeOptionLabel(mode, allowed) {
+  return allowed.includes(mode) ? MODE_LABELS[mode] : `${MODE_LABELS[mode]} (not in your preferences)`;
+}
+
+/**
+ * The muted note shown in the what-if box when the chosen way of travelling is not one of the saved ways. The what-if still runs
+ * (it is only a comparison), so unlike {@link modeRefusal} this never blocks anything. Null when the mode is allowed or unset.
+ */
+export function modeComparisonNote(mode, allowed) {
+  if (!mode || allowed.includes(mode)) return null;
+  return `${MODE_LABELS[mode] || 'That mode'} isn't in your preferences - shown for comparison only.`;
+}
+
+/**
+ * Finds the window in a freshly loaded list that is the same stretch of free time as the one the traveller had chosen.
+ * Saving exploration hours can re-number the windows (for example once a time zone is known), so an exact id match is tried first
+ * and then the same calendar day between the same two bookings. Returns null when nothing matches, so a window that really
+ * disappeared is never replaced by a different one.
+ */
+export function findEquivalentWindow(windows, previous, calendarDateOf) {
+  if (!previous || !Array.isArray(windows)) return null;
+  const day = calendarDateOf(previous);
+  const sameDay = windows.filter(item => calendarDateOf(item) === day);
+  const exact = sameDay.find(item => item.id === previous.id);
+  if (exact) return exact;
+  const ends = item => `${item.before?.itineraryItemId ?? ''}|${item.after?.itineraryItemId ?? ''}`;
+  const matches = sameDay.filter(item => ends(item) === ends(previous));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/**
+ * Decides whether pressing "Explore more places" is a continuation of the search already on screen (so the new cards are added
+ * to the old ones) or really a new search. It exists because a search for a free window with no next commitment has no fixed start
+ * time of its own: its start is "the window's start", so we must not call it out of date just because the clock moved on.
+ */
+
+function isWindowSearch(inputs) {
+  return Boolean(inputs?.opportunity || inputs?.workflow === 'OPEN_ENDED');
+}
+
+/**
+ * Returns the earlier result and inputs to continue from, or nulls when this must be a fresh search.
+ * A window search can always be continued; a search with its own start time only while that start is still in the future.
+ * Without an explicit start, the window's start is used so the continuation is asked for the same moment as the first search.
+ */
+export function continuationBase({ more, result, searchInputs, windowStart = null, now = Date.now() }) {
+  if (!more || !result || !searchInputs) return { prior: null, priorInputs: null };
+  const start = searchInputs.departureAt || windowStart;
+  const usable = isWindowSearch(searchInputs) || (start && Date.parse(start) > now + 5000);
+  if (!usable) return { prior: null, priorInputs: null };
+  return { prior: result, priorInputs: { ...searchInputs, departureAt: start } };
+}
+
+/**
+ * True when the new answer was worked out from the same start as the earlier one, so the cards may be combined.
+ * For a window search the same window counts as the same start (the exact second moves with the clock); otherwise the start
+ * times must match exactly, and an answer with no start at all only matches an earlier answer that had none either.
+ */
+export function sameStartForMore({ prior, data, priorInputs }) {
+  if (!prior) return false;
+  const before = prior.explorationStart?.explorationAt;
+  const now = data?.explorationStart?.explorationAt;
+  if (isWindowSearch(priorInputs)) return true;
+  if (!before && !now) return true;
+  return Boolean(before && now) && Date.parse(before) === Date.parse(now);
+}
+
+const LISTS = ['feasible', 'conditional', 'openEnded'];
+
+/**
+ * Finds the card of a place in the current results, so it can be kept in memory while the place is hidden. It remembers which list the
+ * card was in, where, and which search it belongs to. Returns null when the place is not in the results.
+ */
+export function rememberHiddenCard(result, placeId) {
+  for (const list of LISTS) {
+    const index = (result?.[list] || []).findIndex(candidate => candidate.place.id === placeId);
+    if (index >= 0) return { candidate: result[list][index], list, index, searchedAt: result.assessedAt };
+  }
+  return null;
+}
+
+/** True when a kept card belongs to the search now on screen (so it can be put back now rather than on the next search). */
+export function belongsToThisSearch(kept, result) {
+  return Boolean(kept && result && kept.searchedAt === result.assessedAt);
+}
+
+export function putBackHiddenCard(result, kept) {
+  const list = [...(result[kept.list] || [])];
+  if (list.some(candidate => candidate.place.id === kept.candidate.place.id)) return result;
+  list.splice(Math.min(kept.index, list.length), 0, kept.candidate);
+  return { ...result, [kept.list]: list };
+}
+
+/**
+ * Decides what to put back after the Explore mode changes (into or out of "Explore without a time limit"). Switching resets the
+ * selected window, which also wipes the starting point; if the traveller had chosen one, it is returned so it can be restored,
+ * otherwise null (nothing to restore).
+ */
+export function startingPointToRestore(kept) {
+  return kept && (kept.explicitOrigin || kept.observation) ? kept : null;
+}
+
+export function travelMinutes(candidate) {
+  return routeMinutes(candidate?.outbound);
+}
+
+export function nearestFirst(candidates) {
+  const key = candidate => travelMinutes(candidate) ?? Infinity;
+  return (candidates || []).map((candidate, index) => ({ candidate, index }))
+    .sort((a, b) => key(a.candidate) - key(b.candidate) || a.index - b.index)
+    .map(item => item.candidate);
+}
+
+const STORAGE_KEY = 'explore-sort';
+
+export function readSortChoice() {
+  try {
+    return sessionStorage.getItem(STORAGE_KEY) === 'nearest' ? 'nearest' : 'best';
+  } catch {
+    return 'best';
+  }
+}
+
+export function saveSortChoice(choice) {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, choice);
+  } catch {
+  }
+}
+
+export function windowAfterAdd(opportunities, lastEndsAt, day, usable, dayOf) {
+  const lastEnd = Date.parse(lastEndsAt);
+  if (!Number.isFinite(lastEnd)) return null;
+  return (opportunities || [])
+    .filter(item => usable(item) && dayOf(item) === day && Date.parse(item.earliestStart) >= lastEnd - 60000)
+    .sort((a, b) => Date.parse(a.earliestStart) - Date.parse(b.earliestStart))[0] || null;
+}
+
+export function addedMessage(nextWindow) {
+  const base = 'Added to your itinerary. Open Itinerary to view them. Your free time changed.';
+  return nextWindow ? base : `${base} Choose a window to keep exploring.`;
+}
+
 export default function ExploreTab({ tripId, initialMembers, membersObservedAt, actorId, onItineraryChanged }) {
-  const [completedAt, setCompletedAt] = useState({});
   const [endEstimates, setEndEstimates] = useState({});
   const [startTimeSupported, setStartTimeSupported] = useState(false);
   const [endingLocation, setEndingLocation] = useState(null);
   const [endingName, setEndingName] = useState('');
-  const [endpointResolution, setEndpointResolution] = useState('IDLE');
-  const [endpointChoice, setEndpointChoice] = useState(null);
-  const [endpointDraft, setEndpointDraft] = useState(null);
-  const [endpointSaving, setEndpointSaving] = useState(false);
-  const [endpointFeedback, setEndpointFeedback] = useState(null);
-  const [endpointChoiceStatus, setEndpointChoiceStatus] = useState('IDLE');
-  // Set after a reload when the booking already holds the answer "I do not know yet" (see rememberSavedUnknownAnswer).
-  const [savedUnknownAnswer, setSavedUnknownAnswer] = useState(null);
-  const endpointPickerChoice = useRef(null);
-  const endpointChoiceRequest = useRef(null);
   const savedEndpointChoice = useRef(null);
   const [requestedStart, setRequestedStart] = useState('');
   const [windowPreview, setWindowPreview] = useState(null);
   const previewRequest = useRef(null);
   const previewAllowed = useRef(false);
+  const [planAdded, setPlanAdded] = useState('');
+  const planRows = useRef({ key: '', rows: [] });
   const [schedule, setSchedule] = useState(null);
-  // DB-only bootstrap metadata is independent of a selected window's routing context.
   const [scheduleContext, setScheduleContext] = useState(null);
   const [availabilityFailed, setAvailabilityFailed] = useState(false);
   const [opportunity, setOpportunity] = useState(null);
@@ -112,27 +412,29 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [selectedDay, setSelectedDay] = useState('');
   const dayExplicit = useRef(false),
     calendarSelection = useRef(null);
-  const [hoursOpen, setHoursOpen] = useState(null);
-  const [hoursStatus, setHoursStatus] = useState({ zone: '', failed: false });
-  const savedHoursZone = hoursStatus.zone;
-  const restPlanner = useRef(null);
   const autoSelected = useRef(false);
   const travelerRef = useRef(null);
-  const [changingOrigin, setChangingOrigin] = useState(false);
-  const [originName, setOriginName] = useState('');
-  const [explicitOrigin, setExplicitOrigin] = useState(null);
+  const [startPoint, setStartPointState] = useState(NO_START_POINT);
+  const { explicitOrigin, observation, originName, latitude, longitude, selectedPlaceTimezone } = startPoint;
+  function setStartPoint(change) {
+    setStartPointState(current => ({ ...current, ...(typeof change === 'function' ? change(current) : change) }));
+  }
+  // What the server last confirmed for a start sent by place identity. Session only, never saved.
+  const placeStartEcho = useRef(null);
   const uiSessionKey = uiKey(actorId, 'explore', tripId);
   const restoration = useRef(null);
   const [workflow, setWorkflow] = useState('AUTO');
   calendarSelection.current = { day: selectedDay, openEnded: workflow === 'OPEN_ENDED' };
   const [departureZone, setDepartureZone] = useState('');
-  const [, setDeparture] = useState('');
   const [searchInputs, setSearchInputs] = useState(null);
-  const [planAdded, setPlanAdded] = useState('');
+  const [withoutPreferences, setWithoutPreferences] = useState(false);
+  const [hiddenVersion, setHiddenVersion] = useState(0);
+  const [hiddenIds, setHiddenIds] = useState(() => new Set());
+  const hiddenCards = useRef(new Map());
   const [compareIds, setCompareIds] = useState([]);
   const [comparison, setComparison] = useState(null);
-  const [scenarioMode, setScenarioMode] = useState('DRIVE');
-  const [delay, setDelay] = useState('30');
+  const [scenarioMode, setScenarioMode] = useState('');
+  const [delay, setDelay] = useState('');
   const [scenarioZone, setScenarioZone] = useState('');
   const [scenarioDeparture, setScenarioDeparture] = useState('');
   const [scenarioMinimum, setScenarioMinimum] = useState('');
@@ -141,27 +443,29 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const scheduleInputs = useRef(null);
   const scheduleRevision = useRef(null);
   const comparisonRequest = useRef(null);
-  const [members, setMembers] = useState([]);
-  const [userId, setUserId] = useState('');
-  useEffect(() => setPlanAdded(''), [tripId, userId]);
-  const [latitude, setLatitude] = useState('');
-  const [longitude, setLongitude] = useState('');
-  const [observation, setObservation] = useState(null);
-  const [originSelection, setOriginSelection] = useState('');
-  const [selectedPlaceTimezone, setSelectedPlaceTimezone] = useState(null);
-  const [manualOrigin, setManualOrigin] = useState(false);
-  const [originQuery, setOriginQuery] = useState('');
-  const [originChoices, setOriginChoices] = useState([]);
-  const [originStatus, setOriginStatus] = useState('');
-  const [originLoading, setOriginLoading] = useState(false);
-  const originRequest = useRef(null);
-  const originLookupKind = useRef(null);
-  const originPurpose = useRef('ORIGIN');
+  const { members, userId, setUserId, membersTrip } = useTripTravellers(tripId, actorId, initialMembers, membersObservedAt, {
+    onStart: startTrip,
+    onLoaded: chooseTraveller,
+    onError: message => setError(message),
+  });
   const [zone, setZone] = useState('');
   const [timeZoneClarifications, setTimeZoneClarifications] = useState({});
   const [mode, setMode] = useState('WALK');
+  const [allowedModes, setAllowedModes] = useState(allowedJourneyModes());
+  // Bumped when preferences are saved so the list below reloads.
+  const [preferencesSaves, setPreferencesSaves] = useState(0);
+  useEffect(() => {
+    let current = true;
+    Promise.all([loadPreferences(tripId), loadPreferences()])
+      .then(([trip, own]) => current && setAllowedModes(allowedJourneyModes(trip, own)))
+      .catch(() => current && setAllowedModes(allowedJourneyModes()));
+    return () => { current = false; };
+  }, [tripId, actorId, preferencesSaves]);
+  const modeRefused = modeRefusal(mode, allowedModes);
+  const scenarioNote = modeComparisonNote(scenarioMode, allowedModes);
   const [repositioningMode, setRepositioningMode] = useState('');
   const [onwardMode, setOnwardMode] = useState('');
+  const restPlanner = useRef(null);
   const [preference, setPreference] = useState('ANYTHING');
   const [intent, setIntent] = useState('');
   const [context, setContext] = useState(null);
@@ -175,11 +479,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [searchFailure, setSearchFailure] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sortBy, setSortBy] = useState(readSortChoice);
   const [locating, setLocating] = useState(false);
   const [expired, setExpired] = useState(false);
+  const [staleMessage, setStaleMessage] = useState('');
   const request = useRef(null);
   const contextRequest = useRef(null);
-  const membersTrip = useRef(null);
   const requestVersion = useRef(0);
   const meeting = useMeetingLookup(tripId, {
     busy, commitment, context, contextLoading, requestVersion, invalidateRecommendations, loadContext,
@@ -189,59 +494,100 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     meetingLookupStatus, setMeetingLookupStatus, meetingLookupMessage, setMeetingLookupMessage,
     meetingLookupInFlight, meetingCheckedFor, meetingRequestedFor, findMeetingPoints,
   } = meeting;
+  const search = useOriginSearch(
+    {
+      tripId, userId, workflow, busy, endingLocation, endEstimates, timeZoneClarifications, requestedStart, savedEndpointChoice,
+      nextItemId: opportunity?.after?.itineraryItemId || (!opportunity ? context?.next?.itineraryItemId : null),
+    },
+    opportunity,
+    startPoint,
+    { selectedWindow, requestVersion, previewRequest, membersTrip },
+    {
+      error: setError,
+      invalidate: invalidateRecommendations,
+      searchBias: currentSearchBias,
+      stopChoosingRest: () => restPlanner.current?.stopChoosing(),
+      setEndingName,
+      setEndingLocation,
+      setStartPoint,
+      setWindowPreview,
+      windowGone: dropWindowAfterSave,
+      endingSaved: applySavedEnding,
+    }
+  );
+  const {
+    endpointChoice, endpointChoiceStatus, savedUnknownAnswer, endpointPickerChoice,
+    changingOrigin, setChangingOrigin, originSelection, setOriginSelection, manualOrigin, setManualOrigin,
+    originQuery, setOriginQuery, originChoices, setOriginChoices, originStatus, setOriginStatus,
+    originLoading, setOriginLoading, originRequest, originLookupKind, originPurpose,
+    endpointDraft, endpointFeedback, endpointResolution, endpointSaving,
+    setEndpointDraft, setEndpointFeedback, setEndpointResolution, setEndpointSaving,
+    findOrigins, resolveStartingVenue, openStartingPlaces, resolveSavedEndpoint, openEndingPlaces, cancelEndpointEdit,
+    changeEndpointChoice, saveEndingPlace,
+  } = search;
 
-  useEffect(() => {
+  function dropWindowAfterSave() {
+    clearSelectedWindow();
+    setError('Activity ending location saved. Select a freshly calculated window.');
+  }
+  function applySavedEnding({ fresh, window, place, confirmed, previous }) {
+    scheduleRevision.current = fresh.revision;
+    setSchedule(fresh);
+    chooseOpportunity(window, false);
+    if (freshObservation(confirmed)) {
+      setEndingLocation(confirmed);
+      setEndingName(place.name);
+      if (!previous.origin) {
+        setStartPoint({
+          latitude: String(place.coordinates.latitude),
+          longitude: String(place.coordinates.longitude),
+          observation: confirmed,
+          originName: window.before?.endingEvidence?.name || place.name,
+        });
+      }
+    }
+    if (previous.origin) {
+      const { coordinates } = previous.origin;
+      setStartPoint({
+        latitude: coordinates ? String(coordinates.latitude) : '',
+        longitude: coordinates ? String(coordinates.longitude) : '',
+        observation: previous.origin.observation,
+        originName: previous.origin.name,
+        explicitOrigin: previous.origin.explicitOrigin,
+      });
+    }
+    setRequestedStart(previous.requestedStart);
+  }
+
+  function startTrip() {
     const newContext = restoration.current?.key !== uiSessionKey || restoration.current?.tripId !== tripId;
-    if (newContext) {
-      restoration.current = { key: uiSessionKey, tripId, saved: readUiSession(uiSessionKey), ready: false };
-      membersTrip.current = null;
+    if (!newContext) return false;
+    restoration.current = { key: uiSessionKey, tripId, saved: readUiSession(uiSessionKey), ready: false };
+    invalidateRecommendations();
+    clearArrivalContext();
+    setWorkflow('AUTO');
+    setMode('WALK');
+    setRepositioningMode('');
+    setOnwardMode('');
+    setPreference('ANYTHING');
+    setIntent('');
+    return true;
+  }
+  function chooseTraveller(data, newContext) {
+    const saved = restoration.current.saved;
+    const valid = id => data.some(member => String(member.user.id) === String(id));
+    const previous = travelerRef.current;
+    let selected = '';
+    if (!newContext && valid(previous)) selected = previous;
+    else if (saved?.version === 1 && valid(saved.userId)) selected = String(saved.userId);
+    else if (data.length === 1) selected = String(data[0].user.id);
+    if (!newContext && previous !== selected) {
       invalidateRecommendations();
       clearArrivalContext();
-      setUserId('');
-      setMembers([]);
-      setWorkflow('AUTO');
-      setMode('WALK');
-      setRepositioningMode('');
-      setOnwardMode('');
-      setPreference('ANYTHING');
-      setIntent('');
     }
-    const controller = new AbortController();
-    function acceptMembers(data) {
-      if (controller.signal.aborted) return;
-      membersTrip.current = tripId;
-      setMembers(data);
-      const saved = restoration.current.saved;
-      const valid = id => data.some(member => String(member.user.id) === String(id));
-      const previous = travelerRef.current;
-      const selected =
-        !newContext && valid(previous)
-          ? previous
-          : saved?.version === 1 && valid(saved.userId)
-            ? String(saved.userId)
-            : data.length === 1
-              ? String(data[0].user.id)
-              : '';
-      if (!newContext && previous !== selected) {
-        invalidateRecommendations();
-        clearArrivalContext();
-      }
-      setUserId(selected);
-      if (!selected) restoration.current.ready = true;
-    }
-    if (Array.isArray(initialMembers) && Date.now() - membersObservedAt < 60000) acceptMembers(initialMembers);
-    else
-      apiFetch(`/api/trips/${tripId}/members`, { signal: controller.signal })
-        .then(async response => {
-          if (!response.ok) throw new Error('Unable to load trip members.');
-          return response.json();
-        })
-        .then(acceptMembers)
-        .catch(failure => {
-          if (!controller.signal.aborted) setError(failure.message);
-        });
-    return () => controller.abort();
-  }, [tripId, actorId, initialMembers, membersObservedAt]);
+    if (!selected) restoration.current.ready = true;
+    return selected;
+  }
   useEffect(
     () => () => {
       requestVersion.current++;
@@ -299,129 +645,75 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       .catch(() => {});
     return () => controller.abort();
   }, [tripId, commitment?.itineraryItemId]);
-  async function findOrigins() {
-    originRequest.current?.abort();
-    originRequest.current = null;
-    originLookupKind.current = 'MANUAL';
-    if (!userId || membersTrip.current !== tripId) {
-      setOriginStatus('Select a traveler from this trip before searching for a starting place.');
-      setOriginLoading(false);
-      return;
-    }
-    const query = originQuery.trim();
-    if (query.length < 2) {
-      setOriginStatus('Enter at least two characters of a place name or address.');
-      return;
-    }
-    const controller = new AbortController();
-    originRequest.current = controller;
-    // Search bias is geographic context, not proof of the departure position or a restriction.
+  function currentSearchBias() {
     const contextualDestination =
       !opportunity || context?.next?.itineraryItemId === windowCommitment(opportunity)?.itineraryItemId ? context?.next?.destination : null;
-    const observedPoint =
-      observation &&
-      Date.now() - new Date(observation.observedAt).getTime() <= 300000 &&
-      (observation.accuracyMeters == null || observation.accuracyMeters <= 500)
-        ? { latitude: Number(latitude), longitude: Number(longitude) }
-        : null;
-    const bias =
-      (!opportunity?.before?.flight && opportunity?.before?.coordinates) ||
-      opportunity?.suggestedOrigin ||
-      opportunity?.after?.coordinates ||
-      contextualDestination ||
-      observedPoint;
-    const biasQuery = bias ? `&biasLatitude=${encodeURIComponent(bias.latitude)}&biasLongitude=${encodeURIComponent(bias.longitude)}` : '';
-    const originItemId = opportunity?.before?.itineraryItemId;
-    const nextItemId = opportunity?.after?.itineraryItemId || (!opportunity ? context?.next?.itineraryItemId : null);
-    const areaQuery = `${originItemId ? `&originItemId=${originItemId}` : ''}${nextItemId ? `&nextItemId=${nextItemId}` : ''}`;
-    const windowId = selectedWindow.current,
-      lookupPurpose = originPurpose.current;
-    const current = () =>
-      !controller.signal.aborted &&
-      originRequest.current === controller &&
-      selectedWindow.current === windowId &&
-      originPurpose.current === lookupPurpose;
-    if (lookupPurpose === 'ENDPOINT') setEndpointResolution('RESOLVING');
-    setChangingOrigin(true);
-    setOriginLoading(true);
-    setOriginStatus(
-      endpointDraft
-        ? 'Finding locations…'
-        : lookupPurpose === 'ENDPOINT'
-          ? 'Finding matching activity ending places…'
-          : 'Finding starting places…'
-    );
-    setOriginChoices([]);
-    setOriginSelection('');
+    return searchBiasPoint({ opportunity, contextualDestination, earlierStart: earlierConfirmedStart() });
+  }
+
+  function earlierConfirmedStart() {
+    const own = explicitOrigin?.coordinates;
+    if (own) return own;
+    const all = [...rememberedOrigins.current.values()].filter(v => v.explicitOrigin?.coordinates);
+    return all.length ? all[all.length - 1].explicitOrigin.coordinates : null;
+  }
+  const rememberedOrigins = useRef(new Map());
+  const explicitOriginNow = useRef(null);
+  const [rememberedStartProblem, setRememberedStartProblem] = useState('');
+  useEffect(() => {
+    explicitOriginNow.current = explicitOrigin;
+    if (explicitOrigin) setRememberedStartProblem('');
+    const windowId = selectedWindow.current;
+    if (windowId && explicitOrigin && observation) {
+      rememberedOrigins.current.set(windowId, { explicitOrigin, observation, name: originName, zone: selectedPlaceTimezone });
+      rememberStart(userId, tripId, explicitOrigin);
+    }
+  }, [explicitOrigin, observation, originName, selectedPlaceTimezone]);
+  function fillStartContext(placeId) {
+    if (!userId) return;
+    loadRememberedStartOnce(userId, tripId, placeId, () =>
+      apiFetch(`/api/trips/${tripId}/explore/origin-place?userId=${encodeURIComponent(userId)}&placeId=${encodeURIComponent(placeId)}`)
+    ).then(answer => {
+      if (answer.ok && answer.place?.id === placeId)
+        setStartPoint(current => ({
+          selectedPlaceTimezone: current.selectedPlaceTimezone || startContextOf(answer.place, placeTimezone(answer.place.timeZone)),
+        }));
+    });
+  }
+  async function restoreRememberedStart(windowId) {
+    const saved = readRememberedStart(userId, tripId);
+    if (!saved || !userId) return;
     try {
-      const response = await apiFetch(
-        `/api/trips/${tripId}/explore/origins?userId=${encodeURIComponent(userId)}&query=${encodeURIComponent(
-          query
-        )}${biasQuery}${areaQuery}`,
-        { signal: controller.signal }
+      const answer = await loadRememberedStartOnce(userId, tripId, saved.placeId, () =>
+        apiFetch(
+`/api/trips/${tripId}/explore/origin-place?userId=${encodeURIComponent(userId)}&placeId=${encodeURIComponent(saved.placeId)}`
+)
       );
-      let data;
-      try {
-        data = await response.json();
-      } catch {
-        throw new Error(
-          `${
-            lookupPurpose === 'ENDPOINT' ? 'Activity ending-place' : 'Starting-place'
-          } lookup returned an unreadable response (HTTP ${response.status || 'unknown'}).`
-        );
+      if (!answer.ok) {
+        if (answer.status === 404 || answer.status === 400) forgetStart(userId, tripId);
+        console.warn(`Remembered starting place could not be loaded (HTTP ${answer.status}).`);
+        if (selectedWindow.current === windowId && !explicitOriginNow.current)
+          setRememberedStartProblem('Your remembered starting place could not be loaded. Choose a starting place.');
+        return;
       }
-      if (!response.ok)
-        throw new Error(
-          problemMessage(data, lookupPurpose === 'ENDPOINT' ? 'Unable to find activity ending places.' : 'Unable to find starting places.')
-        );
-      if (!Array.isArray(data))
-        throw new Error(
-          `${
-            lookupPurpose === 'ENDPOINT' ? 'Activity ending-place' : 'Starting-place'
-          } lookup returned an invalid response; no places were selected.`
-        );
-      const choices = data
-        .filter(
-          place =>
-            place?.id &&
-            place.name &&
-            Number.isFinite(place.coordinates?.latitude) &&
-            Number.isFinite(place.coordinates?.longitude) &&
-            Math.abs(place.coordinates.latitude) <= 90 &&
-            Math.abs(place.coordinates.longitude) <= 180
-        )
-        .map(place => ({ ...place, observedAt: new Date().toISOString() }));
-      if (current()) {
-        if (lookupPurpose === 'ENDPOINT') setEndpointResolution(choices.length ? 'IDLE' : 'FAILED');
-        setOriginChoices(choices);
-        setOriginStatus(
-          choices.length
-            ? lookupPurpose === 'ENDPOINT'
-              ? endpointPickerChoice.current === 'SAME_AS_MEETING_POINT'
-                ? 'Select the matching meeting location.'
-                : 'Select the activity ending place.'
-              : choices.length > 1
-                ? 'Several places match. Check the addresses and select your starting place.'
-                : 'Select your starting place.'
-            : data.length
-              ? 'Matches were returned without usable location evidence. Try a more specific name or address.'
-              : lookupPurpose === 'ENDPOINT'
-                ? 'No matching activity ending places found. Try a more specific name or address.'
-                : 'No matching starting places found. Try a more specific name or address.'
-        );
-      }
+      const place = answer.place;
+      if (selectedWindow.current !== windowId || explicitOriginNow.current || !place?.coordinates || place.id !== saved.placeId) return;
+      setStartPoint({
+        explicitOrigin: { id: place.id, name: place.name, address: place.address || '', coordinates: place.coordinates },
+        selectedPlaceTimezone: startContextOf(place, placeTimezone(place.timeZone)),
+        latitude: String(place.coordinates.latitude),
+        longitude: String(place.coordinates.longitude),
+        observation: selectedObservation(),
+        originName: place.name,
+      });
+      setOriginSelection(place.id);
+      originLookupKind.current = 'MANUAL';
+      setOriginStatus(`Starting from ${place.name}.`);
+      setRememberedStartProblem('');
     } catch (failure) {
-      if (current()) {
-        if (lookupPurpose === 'ENDPOINT') setEndpointResolution('FAILED');
-        setOriginStatus(
-          `${lookupPurpose === 'ENDPOINT' ? 'Activity ending-place search failed' : 'Starting-place search failed'}: ${failure.message}`
-        );
-      }
-    } finally {
-      if (originRequest.current === controller) {
-        originRequest.current = null;
-        setOriginLoading(false);
-      }
+      console.warn('Remembered starting place could not be loaded.', failure);
+      if (selectedWindow.current === windowId && !explicitOriginNow.current)
+        setRememberedStartProblem('Your remembered starting place could not be loaded. Choose a starting place.');
     }
   }
   // One place-details call for an activity added from Explore; remembered so the safety-net effect never asks twice.
@@ -524,9 +816,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     return () => clearTimeout(timer);
   }, [tripId, userId, workflow, commitment?.itineraryItemId, commitment?.startsAt]);
   travelerRef.current = userId;
-  scheduleInputs.current = { timeZoneClarifications, completedAt, endEstimates };
+  scheduleInputs.current = { timeZoneClarifications, endEstimates };
   async function loadOpportunities(includeContext = false, suppliedEstimates = null, passiveSelection = false) {
-    const { timeZoneClarifications, completedAt, endEstimates } = scheduleInputs.current;
+    const { timeZoneClarifications, endEstimates } = scheduleInputs.current;
     const requestedWindow = selectedWindow.current;
     const expectedEnds = suppliedEstimates || endEstimates;
     scheduleRequest.current?.abort();
@@ -542,18 +834,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           userId: Number(userId),
           expectedEnds,
           timeZoneClarifications: Object.fromEntries(Object.entries(timeZoneClarifications).filter(([, value]) => value.trim())),
-          completedAt: Object.fromEntries(
-            Object.entries(completedAt)
-              .filter(([, value]) => value)
-              .map(([id, value]) => [
-                id,
-                localInstant(
-                  value,
-                  schedule?.opportunities.find(item => String(item.before?.itineraryItemId) === id)?.before?.timeZone ||
-                    timeZoneClarifications[id]
-                ),
-              ])
-          ),
+          completedAt: {},
         }),
       });
       const payload = await response.json();
@@ -661,46 +942,42 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     )
       resolveMeetingPoint(bound.itineraryItemId);
   }, [opportunity?.id, context?.status, commitment?.itineraryItemId, contextLoading]);
+  const [hoursOpen, setHoursOpen] = useState(null);
+  const [hoursStatus, setHoursStatus] = useState({ zone: '', failed: false });
+  const savedHoursZone = hoursStatus.zone;
   async function hoursSaved(hours, version) {
     const savingTrip = tripId,
       savingTraveler = userId,
       savingDay = selectedDay;
     const savedWindow = selectedWindow.current,
-      chosenOrigin = explicitOrigin && observation ? { place: explicitOrigin, observation, zone: selectedPlaceTimezone } : null;
+      savedOpportunity = opportunity,
+      kept = { explicitOrigin, observation, originName, selectedPlaceTimezone, latitude, longitude },
+      dayWaitedForZone = Boolean(
+        schedule?.opportunities.some(
+          item => windowCalendarDate(item) === savingDay && item.status === 'CALENDAR_NEEDS_TIMEZONE'
+        )
+      );
     const current = () =>
       membersTrip.current === savingTrip && travelerRef.current === savingTraveler && calendarSelection.current.day === savingDay;
     setSchedule(previous => (previous ? { ...previous, hours, hoursVersion: version } : previous));
-    // Keep the chosen calendar day, but discard all old route and plan evidence.
     if (selectedDay) dayExplicit.current = true;
     clearSelectedWindow();
     autoSelected.current = true;
     const refreshed = await loadOpportunities(false, null, true);
-    if (current() && refreshed) {
+    if (!current()) return refreshed;
+    if (refreshed) {
       setError('');
-      const sameWindow = refreshed.opportunities.find(item => item.id === savedWindow && windowCalendarDate(item) === selectedDay);
-      if (sameWindow && chosenOrigin) {
-        // Keep the selected map identity, but discard all old route and plan evidence.
-        chooseOpportunity(sameWindow, false, false, null, true);
+      const sameWindow = savedWindow && findEquivalentWindow(refreshed.opportunities, savedOpportunity, windowCalendarDate);
+      // A day that waited for its zone now has windows: pick the first (never choose a window otherwise).
+      const usable = refreshed.opportunities.find(item => windowCalendarDate(item) === savingDay && selectableWindow(item));
+      const next = (kept.explicitOrigin && kept.observation && sameWindow) || (dayWaitedForZone ? usable : null);
+      if (next) {
+        chooseOpportunity(next, false, false, null, true);
         previewAllowed.current = false;
-        setExplicitOrigin(chosenOrigin.place);
-        setLatitude(String(chosenOrigin.place.coordinates.latitude));
-        setLongitude(String(chosenOrigin.place.coordinates.longitude));
-        setObservation(chosenOrigin.observation);
-        setOriginName(chosenOrigin.place.name);
-        setSelectedPlaceTimezone(chosenOrigin.zone);
       }
     }
+    restoreStartingPoint(kept);
     return refreshed;
-  }
-  async function rememberItemZone(itemId, zoneName) {
-    const name = (zoneName || '').trim();
-    if (!itemId || !name) return;
-    try {
-      await saveItemZone(tripId, itemId, name);
-      onItineraryChanged?.();
-    } catch {
-      // The typed zone is still used for this window; saving it for the item is only a convenience.
-    }
   }
   const tripDays = [];
   if (schedule?.tripStart && schedule?.tripEnd)
@@ -718,7 +995,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const dayCommitment = nextCalendarCommitment(scheduleContext, schedule?.opportunities, selectedDay);
   const openEnded = workflow === 'OPEN_ENDED';
   const endpointEvidence = opportunity?.before?.endingEvidence;
-  // Match ExplorationStartPlanner's trusted underway exception, including freshness and accuracy.
   const freshDevice = location =>
     location?.source === 'DEVICE' &&
     Number.isFinite(Date.parse(location.observedAt)) &&
@@ -747,16 +1023,17 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const recoveredObservation = !expired && result?.locationFresh && freshObservation(result.location) ? result.location : null;
   const displayObservation = freshObservation(currentObservation) ? currentObservation : recoveredObservation;
   const originSelected = Boolean(displayObservation || selectedOriginPlaceId);
+  function originContext() {
+    return { displayObservation, selectedOriginPlaceId, explicitOrigin, echo: placeStartEcho.current };
+  }
   function originForPlanning(input = null) {
-    const location = input ? input.location : displayObservation;
-    if (freshObservation(location)) return { location };
-    const id = input?.originPlaceId || selectedOriginPlaceId;
-    if (validPlaceId(id)) return { originPlaceId: id };
-    throw new Error('Select a starting place or refresh your current location before planning.');
+    return exploreOrigin.originForPlanning(originContext(), input);
+  }
+  function originForSearch(input = null) {
+    return exploreOrigin.originForSearch(originContext(), input);
   }
   function planningContext(input) {
-    const { location, originPlaceId, ...context } = input;
-    return { ...context, ...originForPlanning(input) };
+    return exploreOrigin.planningContext(originContext(), input);
   }
   const endpointState = endpointReady
     ? 'ROUTE_READY'
@@ -777,7 +1054,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const endingNotReady = Boolean(
     !openEnded && endpointEvidence?.reservationId && !endpointReady && !endpointIdentityKnown && !trustedUnderway && !saidEndIsUnknown
   );
-  // The option that names the real meeting place, e.g. "Same as Hotel lobby", so nobody has to guess what it refers to.
   const meetingPlaceName = opportunity?.before?.locationName || endpointEvidence?.name;
   const sameAsMeetingLabel = meetingPlaceName ? `Same as ${meetingPlaceName}` : 'Same as the meeting point';
   const sameMeetingEndpoint = endpointChoice === 'SAME_AS_MEETING_POINT';
@@ -820,72 +1096,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     ...(applicableRepositioningMode ? { repositioningMode: applicableRepositioningMode } : {}),
     ...(applicableOnwardMode ? { onwardMode: applicableOnwardMode } : {}),
   };
-  /**
-   * After a page reload, finds out whether the traveller already answered "I do not know yet" for this booking.
-   * The booking keeps that answer as the word UNKNOWN (a booking never asked about has nothing saved), so a quick
-   * look at the booking is enough. A failed look is ignored: Find simply stays as it was.
-   */
-  function rememberSavedUnknownAnswer() {
-    const controller = new AbortController();
-    endpointChoiceRequest.current = controller;
-    const { reservationId, version } = endpointEvidence;
-    apiFetch(`/api/trips/${tripId}/itinerary/items`, { signal: controller.signal })
-      .then(response => (response.ok ? response.json() : []))
-      .then(items => {
-        const booking = items.find(item => item.id === opportunity.before.itineraryItemId)?.reservation;
-        const sameVersion = booking?.id === reservationId && booking.endingLocationVersion === version;
-        if (!controller.signal.aborted && sameVersion && booking.endingLocationSource === 'UNKNOWN') {
-          setSavedUnknownAnswer({ reservationId, version });
-        }
-      })
-      .catch(() => {});
-  }
-  useEffect(() => {
-    endpointChoiceRequest.current?.abort();
-    const savedChoice = savedEndpointChoice.current;
-    setEndpointChoice(
-      savedChoice && savedChoice.reservationId === endpointEvidence?.reservationId && savedChoice?.version === endpointEvidence?.version
-        ? savedChoice.choice
-        : endpointEvidence?.confirmed
-          ? null
-          : 'UNKNOWN'
-    );
-    setSavedUnknownAnswer(null);
-    if (openEnded || !endpointEvidence?.reservationId || !endpointEvidence.confirmed) {
-      setEndpointChoiceStatus('IDLE');
-      if (!openEnded && endpointEvidence?.reservationId) rememberSavedUnknownAnswer();
-      return;
-    }
-    setEndpointChoiceStatus('LOADING');
-    const controller = new AbortController();
-    endpointChoiceRequest.current = controller;
-    // Read provenance from the existing authoritative booking API; coordinates alone cannot identify Same vs Different.
-    apiFetch(`/api/trips/${tripId}/itinerary/items`, { signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) throw new Error('Unable to load the saved ending-location choice. Refresh the available windows.');
-        const items = await response.json();
-        const booking = items.find(item => item.id === opportunity.before.itineraryItemId)?.reservation;
-        if (controller.signal.aborted) return;
-        const choice = bookingEndpointChoice(booking);
-        if (!choice || booking.id !== endpointEvidence.reservationId || booking.endingLocationVersion !== endpointEvidence.version)
-          throw new Error('The saved ending-location choice is unavailable or changed. Refresh the available windows.');
-        savedEndpointChoice.current = {
-          reservationId: booking.id,
-          version: booking.endingLocationVersion,
-          choice,
-          meeting: booking.structuredLocation,
-        };
-        setEndpointChoice(choice);
-        setEndpointChoiceStatus('READY');
-      })
-      .catch(failure => {
-        if (!controller.signal.aborted) {
-          setEndpointChoiceStatus('ERROR');
-          setError(failure.message);
-        }
-      }); // Existing endpoint/readiness evidence remains authoritative if provenance cannot be loaded.
-    return () => controller.abort();
-  }, [tripId, opportunity?.id, endpointEvidence?.reservationId, endpointEvidence?.version, openEnded]);
   async function checkTravelPreview() {
     previewRequest.current?.abort();
     setWindowPreview(null);
@@ -984,406 +1194,22 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     endingLocation,
     startTimeSupported,
   ]);
-  useEffect(() => {
-    if (!windowPreview?.expiresAt) return;
-    const timer = setTimeout(
-      () =>
-        setWindowPreview({
-          status: 'PROVISIONAL',
-          expired: true,
-          warnings: ['The travel preview expired; recommendations will check fresh routes.'],
-        }),
-      Math.max(0, new Date(windowPreview.expiresAt).getTime() - Date.now())
-    );
-    return () => clearTimeout(timer);
-  }, [windowPreview?.expiresAt]);
   function inspectableWindow(item) {
     return (
+      !windowTooShort(item) && (
       selectableWindow(item) ||
       Boolean(item.localLatestEnd && (item.localEarliestStart || item.before?.localStart)) ||
-      Boolean(item.before && !item.before.localEnd && item.latestEnd)
+      Boolean(item.before && !item.before.localEnd && item.latestEnd))
     );
   }
   function selectableWindow(item) {
     return (
+      !windowTooShort(item) &&
       ['NEEDS_ROUTE_EVALUATION', 'ESTIMATED_AVAILABILITY', 'READY'].includes(item.status) &&
       item.earliestStart &&
       item.latestEnd &&
       new Date(item.latestEnd).getTime() > new Date(item.earliestStart).getTime()
     );
-  }
-  async function resolveStartingVenue(item) {
-    originRequest.current?.abort();
-    originLookupKind.current = 'VENUE';
-    const controller = new AbortController();
-    originRequest.current = controller;
-    setOriginChoices([]);
-    setOriginSelection('');
-    const lookupPurpose = originPurpose.current;
-    const resolvingEndpoint = lookupPurpose === 'ENDPOINT';
-    if (resolvingEndpoint) setEndpointResolution('RESOLVING');
-    setOriginLoading(true);
-    setOriginStatus(`Finding the venue of ${item.before.title}…`);
-    try {
-      const sameMeeting = resolvingEndpoint && endpointPickerChoice.current === 'SAME_AS_MEETING_POINT';
-      const saved = savedEndpointChoice.current;
-      const cachedMeeting =
-        sameMeeting &&
-        saved?.reservationId === item.before.endingEvidence?.reservationId &&
-        saved.version === item.before.endingEvidence?.version
-          ? saved.meeting
-          : null;
-      let reservation;
-      if (!cachedMeeting) {
-        const response = await apiFetch(`/api/trips/${tripId}/itinerary/items`, { signal: controller.signal });
-        if (!response.ok) throw new Error('Unable to read the preceding activity’s venue.');
-        const items = await response.json();
-        reservation = items.find(activity => activity.id === item.before.itineraryItemId)?.reservation;
-      }
-      const location = sameMeeting
-        ? cachedMeeting || reservation?.structuredLocation
-        : reservation?.endingLocation || reservation?.structuredLocation;
-      // Keep an explicitly named entrance in the query; a venue listing alone does not verify it.
-      const venue =
-        (sameMeeting
-          ? location?.name
-          : location?.name?.replace(/\s*(?:[-–—,]\s*)?(?:main\s+)?(?:entrance|entry|meeting)\b.*$/i, '').trim()) || item.before.title;
-      const query = [venue, location?.address].filter(Boolean).join(', ').slice(0, 160);
-      if (
-        controller.signal.aborted ||
-        originRequest.current !== controller ||
-        selectedWindow.current !== item.id ||
-        originPurpose.current !== lookupPurpose
-      )
-        return;
-      const lookup = await apiFetch(
-        `/api/trips/${tripId}/explore/origins?userId=${encodeURIComponent(
-          userId
-        )}&originItemId=${item.before.itineraryItemId}&query=${encodeURIComponent(
-          query
-        )}`,
-        { signal: controller.signal }
-      );
-      const data = await lookup.json();
-      if (!lookup.ok) throw new Error(problemMessage(data, 'Unable to resolve the preceding venue.'));
-      if (
-        controller.signal.aborted ||
-        originRequest.current !== controller ||
-        selectedWindow.current !== item.id ||
-        originPurpose.current !== lookupPurpose
-      )
-        return;
-      const choices = (Array.isArray(data) ? data : data.destinationChoices || [])
-        .filter(
-          place =>
-            place?.id &&
-            place.name &&
-            Number.isFinite(place.coordinates?.latitude) &&
-            Number.isFinite(place.coordinates?.longitude) &&
-            Math.abs(place.coordinates.latitude) <= 90 &&
-            Math.abs(place.coordinates.longitude) <= 180
-        )
-        .map(place => ({ ...place, observedAt: new Date().toISOString() }));
-      setOriginChoices(choices);
-      if (resolvingEndpoint) setEndpointResolution(choices.length ? 'IDLE' : 'FAILED');
-      setOriginStatus(
-        choices.length && item.before.endingEvidence?.confirmed
-          ? endpointPickerChoice.current === 'SAME_AS_MEETING_POINT'
-            ? 'Select the matching meeting location.'
-            : 'Select the matching place to verify the saved activity endpoint.'
-          : choices.length
-            ? `Confirm where ${item.before.title} ends. Its meeting venue may differ from its ending point.`
-            : resolvingEndpoint
-              ? 'No matching activity ending places found. Search for its name or address.'
-              : 'The ending location could not be verified. Choose your planned starting place by name.'
-      );
-    } catch (failure) {
-      if (!controller.signal.aborted && originRequest.current === controller && selectedWindow.current === item.id) {
-        if (resolvingEndpoint) setEndpointResolution('FAILED');
-        setOriginStatus(
-          `${resolvingEndpoint ? 'Activity ending-location lookup failed' : 'Starting location unresolved'}: ${failure.message}`
-        );
-      }
-    } finally {
-      if (originRequest.current === controller) {
-        originRequest.current = null;
-        setOriginLoading(false);
-      }
-    }
-  }
-  function openStartingPlaces() {
-    if (endpointDraft) cancelEndpointEdit();
-    if (originPurpose.current === 'REST') {
-      originRequest.current?.abort();
-      originRequest.current = null;
-      setOriginLoading(false);
-      setOriginChoices([]);
-      setOriginQuery('');
-      restPlanner.current?.stopChoosing();
-    }
-    originPurpose.current = 'ORIGIN';
-    setChangingOrigin(true);
-    if (explicitOrigin && !observation) {
-      setOriginQuery([explicitOrigin.name, explicitOrigin.address].filter(Boolean).join(', ').slice(0, 160));
-      setManualOrigin(true);
-      return;
-    }
-    if (originRequest.current || busy || originLoading) return;
-    if (
-      opportunity?.before &&
-      !endingLocation &&
-      !opportunity.before.flight &&
-      !originChoices.length &&
-      !opportunity.before.endingEvidence?.reservationId
-    ) {
-      resolveStartingVenue(opportunity);
-      return;
-    }
-    if (originLookupKind.current === 'MANUAL') return;
-    if (
-      !openEnded &&
-      opportunity?.before &&
-      !opportunity.before.endingEvidence?.reservationId &&
-      !opportunity.before.flight &&
-      !originChoices.some(place => place.id !== 'current-starting-point')
-    )
-      resolveStartingVenue(opportunity);
-  }
-  async function resolveSavedEndpoint(item, defaultOrigin = false) {
-    const evidence = item.before?.endingEvidence;
-    if (!evidence?.placeId) return;
-    setEndpointFeedback(null);
-    setEndpointResolution('RESOLVING');
-    originLookupKind.current = 'SAVED_ENDPOINT';
-    originRequest.current?.abort();
-    const controller = new AbortController();
-    originRequest.current = controller;
-    setOriginLoading(true);
-    setOriginStatus('Verifying the confirmed activity endpoint…');
-    try {
-      const response = await apiFetch(
-        `/api/trips/${tripId}/reservations/${evidence.reservationId}/ending-location?version=${evidence.version}`,
-        { signal: controller.signal }
-      );
-      const data = await response.json();
-      if (!response.ok) throw new Error(problemMessage(data, 'Unable to verify the confirmed endpoint.'));
-      if (controller.signal.aborted || selectedWindow.current !== item.id || originRequest.current !== controller) return;
-      const place = data.place;
-      if (data.version !== evidence.version || !place?.coordinates) throw new Error('Refresh the window’s endpoint evidence.');
-      setEndpointResolution('IDLE');
-      setEndingName(place.name);
-      setEndingLocation({ coordinates: place.coordinates, source: 'SELECTED', observedAt: new Date().toISOString(), accuracyMeters: null });
-      if (defaultOrigin) {
-        setLatitude(String(place.coordinates.latitude));
-        setLongitude(String(place.coordinates.longitude));
-        setObservation({ source: 'SELECTED', observedAt: new Date().toISOString(), accuracyMeters: null });
-        setOriginName(place.name);
-      }
-      setOriginStatus(
-        savedEndpointChoice.current?.choice === 'SAME_AS_MEETING_POINT'
-          ? 'Meeting place found on the map.'
-          : 'Confirmed activity endpoint verified.'
-      );
-    } catch (failure) {
-      if (!controller.signal.aborted && selectedWindow.current === item.id) {
-        setEndpointResolution('FAILED');
-        setError(failure.message);
-      }
-    } finally {
-      if (originRequest.current === controller) {
-        originRequest.current = null;
-        setOriginLoading(false);
-      }
-    }
-  }
-  function openEndingPlaces(choice = endpointChoice) {
-    setEndpointFeedback(null);
-    if (!['SAME_AS_MEETING_POINT', 'LOCATION'].includes(choice)) {
-      setError('Reload the saved ending-location choice before verifying it.');
-      return;
-    }
-    endpointPickerChoice.current = choice;
-    originPurpose.current = 'ENDPOINT';
-    setChangingOrigin(true);
-    setManualOrigin(false);
-    setOriginChoices([]);
-    setOriginSelection('');
-    resolveStartingVenue(opportunity);
-  }
-  function cancelEndpointEdit() {
-    setEndpointFeedback(null);
-    originRequest.current?.abort();
-    originRequest.current = null;
-    endpointPickerChoice.current = null;
-    originPurpose.current = 'ORIGIN';
-    originLookupKind.current = null;
-    setEndpointDraft(null);
-    setOriginLoading(false);
-    setChangingOrigin(false);
-    setManualOrigin(false);
-    setOriginChoices([]);
-    setOriginSelection('');
-    setOriginQuery('');
-    setOriginStatus('');
-    setError('');
-    setEndpointResolution('IDLE');
-  }
-  function changeEndpointChoice(choice) {
-    if (endpointSaving) return;
-    if (choice === 'LOCATION') {
-      cancelEndpointEdit();
-      // Editing a shared booking fact is separate from both its saved choice and map verification.
-      setEndpointDraft('LOCATION');
-      endpointPickerChoice.current = 'LOCATION';
-      originPurpose.current = 'ENDPOINT';
-      originLookupKind.current = 'MANUAL';
-      setChangingOrigin(true);
-      setManualOrigin(true);
-      setOriginStatus('');
-    } else {
-      cancelEndpointEdit();
-      if (choice !== endpointChoice) saveEndingPlace(null, choice);
-    }
-  }
-  async function saveEndingPlace(place, choice) {
-    const selected = opportunity;
-    const evidence = selected?.before?.endingEvidence;
-    setEndpointFeedback(null);
-    if (!evidence?.reservationId) {
-      setEndpointFeedback({ error: true, message: 'Refresh the window to load its booking endpoint.' });
-      return;
-    }
-    invalidateRecommendations();
-    previewRequest.current?.abort();
-    setWindowPreview(null);
-    originRequest.current?.abort();
-    const controller = new AbortController();
-    originRequest.current = controller;
-    setOriginLoading(true);
-    setEndpointSaving(true);
-    const version = requestVersion.current;
-    const previousOrigin =
-      explicitOrigin || observation?.source === 'DEVICE'
-        ? {
-            coordinates: latitude !== '' && longitude !== '' ? { latitude: Number(latitude), longitude: Number(longitude) } : null,
-            observation,
-            name: originName,
-            explicitOrigin,
-          }
-        : null;
-    const previousStart = requestedStart;
-    let savedSuccessfully = false;
-    try {
-      const review = {
-        choice,
-        location:
-          choice === 'LOCATION'
-            ? { name: place.name, address: place.address, latitude: place.coordinates.latitude, longitude: place.coordinates.longitude }
-            : null,
-        placeId: place?.id || null,
-        version: evidence.version,
-      };
-      const response = await apiFetch(`/api/trips/${tripId}/reservations/${evidence.reservationId}/ending-location`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify(review),
-      });
-      let saved;
-      try {
-        saved = await response.json();
-      } catch {
-        throw new Error(`Unable to read the ending-location response (HTTP ${response.status}). Refresh the booking before retrying.`);
-      }
-      if (!response.ok)
-        throw new Error(
-          problemMessage(
-            saved,
-            response.status === 409
-              ? 'The ending location was not changed. Refresh the booking and try again; another update may have changed its version.'
-              : `Unable to save the activity endpoint (HTTP ${response.status}).`
-          )
-        );
-      if (controller.signal.aborted || selectedWindow.current !== selected.id || requestVersion.current !== version) return;
-      savedSuccessfully = true;
-      const authoritativeChoice = bookingEndpointChoice(saved);
-      if (!authoritativeChoice)
-        throw new Error('Endpoint saved, but its authoritative choice was not returned. Refresh the available windows.');
-      savedEndpointChoice.current = {
-        reservationId: evidence.reservationId,
-        version: saved.endingLocationVersion,
-        choice: authoritativeChoice,
-        meeting: saved.structuredLocation,
-      };
-      setEndpointChoice(authoritativeChoice);
-      setEndpointDraft(null);
-      const refresh = await apiFetch(`/api/trips/${tripId}/explore/opportunities`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({ userId: Number(userId), expectedEnds: endEstimates, timeZoneClarifications, completedAt: {} }),
-      });
-      let fresh = await refresh.json();
-      if (!refresh.ok) throw new Error(problemMessage(fresh, 'Endpoint saved; refresh the available windows.'));
-      if (controller.signal.aborted || selectedWindow.current !== selected.id || requestVersion.current !== version) return;
-      const window = fresh.opportunities.find(item => item.id === selected.id);
-      if (!window) {
-        clearSelectedWindow();
-        setError('Activity ending location saved. Select a freshly calculated window.');
-        return;
-      }
-      scheduleRevision.current = fresh.revision;
-      setSchedule(fresh);
-      chooseOpportunity(window, false);
-      const confirmedObservation =
-        place && saved.endingPlaceId === place.id
-          ? { coordinates: place.coordinates, source: 'SELECTED', observedAt: place.observedAt, accuracyMeters: null }
-          : null;
-      // Reuse only the still-fresh picker response accepted by the versioned correction API.
-      if (freshObservation(confirmedObservation)) {
-        setEndingLocation(confirmedObservation);
-        setEndingName(place.name);
-        setEndpointResolution('IDLE');
-        if (!previousOrigin) {
-          setLatitude(String(place.coordinates.latitude));
-          setLongitude(String(place.coordinates.longitude));
-          setObservation(confirmedObservation);
-          setOriginName(window.before?.endingEvidence?.name || place.name);
-        }
-      }
-      if (previousOrigin) {
-        setLatitude(previousOrigin.coordinates ? String(previousOrigin.coordinates.latitude) : '');
-        setLongitude(previousOrigin.coordinates ? String(previousOrigin.coordinates.longitude) : '');
-        setObservation(previousOrigin.observation);
-        setOriginName(previousOrigin.name);
-        setExplicitOrigin(previousOrigin.explicitOrigin);
-      }
-      setRequestedStart(previousStart);
-      setChangingOrigin(false);
-      setManualOrigin(false);
-      setOriginStatus('Activity ending location saved.');
-      setEndpointFeedback({ error: false, message: 'Activity ending location saved.' });
-    } catch (failure) {
-      if (!controller.signal.aborted && selectedWindow.current === selected.id) {
-        if (!endpointDraft) {
-          setEndpointResolution('FAILED');
-          setEndingLocation(null);
-        }
-        setWindowPreview(null);
-        setEndpointFeedback({
-          error: true,
-          message: savedSuccessfully
-            ? `Activity ending location saved, but planning information needs refreshing: ${failure.message}`
-            : failure.message,
-        });
-      }
-    } finally {
-      setEndpointSaving(false);
-      if (originRequest.current === controller) {
-        originRequest.current = null;
-        setOriginLoading(false);
-      }
-    }
   }
   function selectAutomaticDay(data, initialContext = null) {
     dayExplicit.current = false;
@@ -1419,10 +1245,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       matchesWindowSelectionContext(saved, window) &&
       (!dayExplicit.current || windowCalendarDate(window) === saved.selectedDay) &&
       (!advancing || windowCalendarDate(window) === today);
-    if (saved.openEnded) {
-      clearSelectedWindow();
-      setWorkflow('OPEN_ENDED');
-    } else if (unchanged) chooseOpportunity(window, false, true, initialContext);
+    // Open-ended mode is never restored on a reload: the page opens on the traveller's schedule.
+    if (unchanged) chooseOpportunity(window, false, true, initialContext);
     else if (advancing) selectAutomaticDay(data, initialContext);
     else {
       clearSelectedWindow();
@@ -1448,31 +1272,34 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     )
       setIntent(saved.intent);
     if (
-      (unchanged || saved.openEnded) &&
+      unchanged &&
       typeof saved.requestedStart === 'string' &&
       /^([01]\d|2[0-3]):[0-5]\d$/.test(saved.requestedStart)
     )
       setRequestedStart(saved.requestedStart);
     const origin = saved.explicitOrigin;
-    if ((unchanged || saved.openEnded) && typeof origin?.name === 'string' && typeof origin.id === 'string' && validPlaceId(origin.id)) {
+    if (unchanged && typeof origin?.name === 'string' && typeof origin.id === 'string' && validPlaceId(origin.id)) {
       const choice = {
         id: origin.id,
         name: origin.name.slice(0, 200),
         address: typeof origin.address === 'string' ? origin.address.slice(0, 500) : '',
         coordinates: origin.coordinates,
       };
-      setExplicitOrigin(choice);
-      setOriginName(choice.name);
-      setLatitude(choice.coordinates ? String(choice.coordinates.latitude) : '');
-      setLongitude(choice.coordinates ? String(choice.coordinates.longitude) : '');
+      setStartPoint({
+        explicitOrigin: choice,
+        originName: choice.name,
+        latitude: choice.coordinates ? String(choice.coordinates.latitude) : '',
+        longitude: choice.coordinates ? String(choice.coordinates.longitude) : '',
+      });
       setOriginQuery([choice.name, choice.address].filter(Boolean).join(', ').slice(0, 160));
       originLookupKind.current = 'MANUAL';
       setOriginChoices([]);
       setOriginSelection('');
       setOriginStatus('Starting place selected. Fresh geographic and travel evidence will be checked when you plan.');
+      fillStartContext(choice.id);
     }
     // Local preferences are not fresh device/provider evidence. Restoring never dispatches paid planning work.
-    setObservation(null);
+    setStartPoint({ observation: null });
     setWindowPreview(null);
   }
   function selectWindow(item, date = null) {
@@ -1485,11 +1312,35 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     chooseOpportunity(item, false, false, date !== null ? scheduleContext : null, date !== null);
     previewAllowed.current = date === null;
   }
+  function keepingStartingPoint(change) {
+    const kept = startPoint;
+    change();
+    restoreStartingPoint(kept);
+  }
+  function restoreStartingPoint(kept) {
+    const restore = startingPointToRestore(kept);
+    if (!restore) return;
+    setStartPoint(restore);
+  }
+  function exploreWithoutTimeLimit() {
+    keepingStartingPoint(() => {
+      clearSelectedWindow();
+      setWorkflow('OPEN_ENDED');
+    });
+  }
+  function backToSchedule() {
+    keepingStartingPoint(() => {
+      clearSelectedWindow();
+      setWorkflow('AUTO');
+      setScenarioLead('');
+      if (schedule) selectAutomaticDay(schedule, scheduleContext);
+      loadContext();
+    });
+  }
   function clearSelectedWindow() {
     setEndpointFeedback(null);
     previewAllowed.current = false;
-    setExplicitOrigin(null);
-    setSelectedPlaceTimezone(null);
+    setStartPoint({ explicitOrigin: null, selectedPlaceTimezone: null });
     setEndpointDraft(null);
     setEndpointSaving(false);
     endpointPickerChoice.current = null;
@@ -1503,21 +1354,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setEndingLocation(null);
     setEndingName('');
     setRequestedStart('');
-    originRequest.current?.abort();
-    originRequest.current = null;
-    originLookupKind.current = null;
-    originPurpose.current = 'ORIGIN';
-    setOriginLoading(false);
-    setOriginQuery('');
-    setOriginChoices([]);
-    setOriginSelection('');
-    setOriginStatus('');
-    setOriginName('');
-    setManualOrigin(false);
-    setChangingOrigin(false);
-    setObservation(null);
-    setLatitude('');
-    setLongitude('');
+    search.reset();
+    setStartPoint({ originName: '', observation: null, latitude: '', longitude: '' });
     previewRequest.current?.abort();
     setWindowPreview(null);
     contextRequest.current?.abort();
@@ -1543,8 +1381,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       setRepositioningMode('');
       setOnwardMode('');
     }
-    setExplicitOrigin(null);
-    setSelectedPlaceTimezone(null);
+    setStartPoint({ explicitOrigin: null, selectedPlaceTimezone: null });
     setEndpointDraft(null);
     setEndpointSaving(false);
     setEndpointResolution('IDLE');
@@ -1553,7 +1390,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     endpointPickerChoice.current = null;
     selectedWindow.current = item.id;
     setSelectedDay(windowCalendarDate(item));
-    originLookupKind.current = null;
     const sameCommitment =
       !forceContext &&
       opportunity?.id === item.id &&
@@ -1567,53 +1403,36 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setWindowPreview(null);
     setWorkflow('COMMITMENT_AWARE');
     setOpportunity(item);
-    setDeparture('');
     setDepartureZone(item.timeZone || '');
     setScenarioDeparture('');
     const point = item.before && !item.before.flight ? item.suggestedOrigin || item.before.coordinates || previousPoint : null;
-    setOriginName(point && item.before ? item.before.locationName || item.before.title : item.before?.endingEvidence?.name || '');
-    setChangingOrigin(false);
     setEndingLocation(
       point && !item.before?.originRequiresConfirmation
-        ? { coordinates: point, source: 'SELECTED', observedAt: new Date().toISOString(), accuracyMeters: null }
+        ? { coordinates: point, ...selectedObservation() }
         : null
     );
     setRequestedStart('');
-    setLatitude(point ? String(point.latitude) : '');
-    setLongitude(point ? String(point.longitude) : '');
-    setObservation(
-      point && !item.before?.originRequiresConfirmation
-        ? { source: 'SELECTED', observedAt: new Date().toISOString(), accuracyMeters: null }
-        : null
-    );
-    originRequest.current?.abort();
-    originRequest.current = null;
-    setOriginQuery('');
-    setManualOrigin(false);
-    setOriginSelection(point ? 'current-starting-point' : '');
-    setOriginChoices(
-      point
-        ? [
-            {
-              id: 'current-starting-point',
-              name: item.before.locationName || item.before.title,
-              address: item.before.originRequiresConfirmation ? 'Confirm ending location' : 'Confirmed starting location',
-              coordinates: point,
-              attributions: [],
-            },
-          ]
-        : []
-    );
-    setOriginStatus(
-      point && item.before
-        ? `Using the location of ${item.before.title}.`
-        : item.before
-          ? `Choose where you will start after ${item.before.title}; its location is missing.`
-          : ''
-    );
-    setOriginLoading(false);
-    if (point && item.before?.originRequiresConfirmation)
-      setOriginStatus('Confirm that this venue is where the activity ends, or change the starting point.');
+    setStartPoint({
+      originName: point && item.before ? item.before.locationName || item.before.title : item.before?.endingEvidence?.name || '',
+      latitude: point ? String(point.latitude) : '',
+      longitude: point ? String(point.longitude) : '',
+      observation:
+        point && !item.before?.originRequiresConfirmation ? selectedObservation() : null,
+    });
+    search.seed(item, point);
+    const remembered = point ? null : rememberedOrigins.current.get(item.id);
+    if (remembered) {
+      setStartPoint({
+        explicitOrigin: remembered.explicitOrigin,
+        latitude: String(remembered.explicitOrigin.coordinates.latitude),
+        longitude: String(remembered.explicitOrigin.coordinates.longitude),
+        observation: remembered.observation,
+        originName: remembered.name,
+        selectedPlaceTimezone: remembered.zone,
+      });
+      originLookupKind.current = 'MANUAL';
+      setOriginStatus('Starting place selected. Fresh geographic and travel evidence will be checked when you plan.');
+    } else if (!point && !item.before) restoreRememberedStart(item.id);
     if (!sameCommitment) {
       meetingRequestedFor.current = null;
       contextRequest.current?.abort();
@@ -1659,7 +1478,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       item.earliestStart &&
       new Date(item.earliestStart).getTime() <= Date.now() + 5000 &&
       new Date(item.latestEnd).getTime() > Date.now();
-    if (restoring) setObservation(null);
+    if (restoring) setStartPoint({ observation: null });
     if (restoring || passive) {
       if (!item.before || item.before.flight) setOriginStatus('Choose the planned starting point for this future window.');
       return;
@@ -1667,6 +1486,15 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     if (genuinelyNow) locate(false);
     else if (item.before && !point && !item.before.flight && !item.before.endingEvidence?.reservationId) resolveStartingVenue(item);
     else if (!item.before || item.before.flight) setOriginStatus('Choose the planned starting point for this future window.');
+  }
+  async function rememberItemZone(itemId, zoneName) {
+    const name = (zoneName || '').trim();
+    if (!itemId || !name) return;
+    try {
+      await saveItemZone(tripId, itemId, name);
+      onItineraryChanged?.();
+    } catch {
+    }
   }
   async function confirmCommitment() {
     previewAllowed.current = true;
@@ -1682,7 +1510,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         try {
           new Intl.DateTimeFormat('en', { timeZone: zone.trim() }).format();
         } catch {
-          throw new Error('Choose a valid IANA timezone, such as Asia/Kolkata.');
+          throw new Error('Choose a valid IANA timezone in the form Area/City.');
         }
       }
       const response = await apiFetch(`/api/trips/${tripId}/explore/context`, {
@@ -1703,7 +1531,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       });
       const data = await response.json();
       if (!response.ok) throw new Error(problemMessage(data, 'Unable to confirm commitment details.'));
-      // A newly interpreted boundary needs a fresh opportunity revision before Discover can use it.
+      if (!commitment?.timeZone && zone.trim() && data.next?.timeZone) await rememberItemZone(data.next.itineraryItemId, zone);
       if (
         data.next?.timeZone &&
         data.next?.startsAt &&
@@ -1720,18 +1548,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             userId: Number(userId),
             timeZoneClarifications: resolvedClarifications,
             expectedEnds: endEstimates,
-            completedAt: Object.fromEntries(
-              Object.entries(completedAt)
-                .filter(([, value]) => value)
-                .map(([id, value]) => [
-                  id,
-                  localInstant(
-                    value,
-                    schedule?.opportunities.find(item => String(item.before?.itineraryItemId) === id)?.before?.timeZone ||
-                      timeZoneClarifications[id]
-                  ),
-                ])
-            ),
+            completedAt: {},
           }),
         });
         const updated = await scheduleResponse.json();
@@ -1791,7 +1608,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setter(value);
   }
   async function compare(includeAlternative = false) {
-    if (!searchInputs || !compareIds.length || busy || expired) return;
+    if (!searchInputs || !compareIds.length || busy || expired || staleMessage) return;
     comparisonRequest.current?.abort();
     const controller = new AbortController();
     comparisonRequest.current = controller;
@@ -1838,7 +1655,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               ? [
                   {
                     name: 'What-if',
-                    mode: scenarioMode,
+                    mode: scenarioMode || searchInputs.mode,
                     departureAt: adjusted,
                     minimumVisitMinutes: scenarioMinimum === '' ? searchInputs.minimumVisitMinutes : Number(scenarioMinimum),
                     arrivalLeadMinutes: !result.nextCommitment
@@ -1879,7 +1696,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     return () => clearTimeout(timer);
   }, [result]);
 
-  function invalidateRecommendations() {
+  function invalidateRecommendations(keepResults = false) {
     requestVersion.current++;
     previewRequest.current?.abort();
     previewRequest.current = null;
@@ -1890,25 +1707,36 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     comparisonRequest.current = null;
     setComparison(null);
     setCompareIds([]);
-    setSearchInputs(null);
     request.current = null;
     setBusy(false);
     setLocating(false);
-    setResult(null);
-    setExpired(false);
     setSearchFailure('');
     setError('');
+    if (keepResults) return;
+    setSearchInputs(null);
+    setResult(null);
+    setExpired(false);
+    setStaleMessage('');
   }
+  // Results on screen are kept but marked out of date, so chosen places and typed times survive until the next search.
   function changeJourneyMode(setter, value) {
     previewAllowed.current = true;
     previewRequest.current?.abort();
     setWindowPreview(null);
-    invalidateRecommendations();
+    const keep = Boolean(result && searchInputs?.opportunity);
+    invalidateRecommendations(keep);
+    if (keep) setStaleMessage('Travel mode changed - search again to update travel times.');
     setter(value);
   }
   function changeInput(setter, value) {
     invalidateRecommendations();
     setter(value);
+  }
+  const settings = { preference, intent, mode, repositioningMode, onwardMode, minimum, lead };
+  function changeSettings(patch) {
+    const setters = { preference: setPreference, intent: setIntent, minimum: setMinimum, lead: setLead };
+    invalidateRecommendations();
+    Object.entries(patch).forEach(([name, value]) => setters[name](value));
   }
   useEffect(
     () => () => {
@@ -1918,26 +1746,14 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   );
   function clearArrivalContext() {
     previewAllowed.current = false;
-    setExplicitOrigin(null);
-    setSelectedPlaceTimezone(null);
+    setStartPoint({ explicitOrigin: null, selectedPlaceTimezone: null });
     setEndpointDraft(null);
     setEndpointSaving(false);
     setEndpointFeedback(null);
     endpointPickerChoice.current = null;
-    originPurpose.current = 'ORIGIN';
-    restPlanner.current?.clearPlace();
-    originRequest.current?.abort();
-    originRequest.current = null;
-    setOriginLoading(false);
-    originLookupKind.current = null;
-    setOriginQuery('');
-    setOriginSelection('');
-    setManualOrigin(false);
-    setOriginChoices([]);
-    setOriginStatus('');
-    setOriginName('');
-    setChangingOrigin(false);
-    meetingLookupInFlight.current = false;
+    search.reset();
+    setStartPoint({ originName: '' });
+    meeting.reset();
     contextRequest.current?.abort();
     contextRequest.current = null;
     setContext(null);
@@ -1954,13 +1770,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     autoSelected.current = false;
     selectedWindow.current = null;
     scheduleRevision.current = null;
-    setCompletedAt({});
     setOpportunity(null);
     setEndEstimates({});
     previewRequest.current?.abort();
     setWindowPreview(null);
     setWorkflow('AUTO');
-    setDeparture('');
     setScenarioDeparture('');
     setScenarioZone('');
     setCommitment(null);
@@ -1982,8 +1796,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   }
   function locate(allowPreview = true) {
     previewAllowed.current = allowPreview;
-    setExplicitOrigin(null);
-    setSelectedPlaceTimezone(null);
+    setStartPoint({ explicitOrigin: null, selectedPlaceTimezone: null });
     originRequest.current?.abort();
     originRequest.current = null;
     setOriginLoading(false);
@@ -1999,10 +1812,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       position => {
         if (version !== requestVersion.current) return;
         invalidateRecommendations();
-        setLatitude(String(position.coords.latitude));
-        setLongitude(String(position.coords.longitude));
         setLocating(false);
-        setOriginName('Current device location');
         if (opportunity?.before && new Date(opportunity.earliestStart).getTime() <= Date.now())
           setEndingLocation({
             coordinates: { latitude: position.coords.latitude, longitude: position.coords.longitude },
@@ -2010,10 +1820,15 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             observedAt: new Date(position.timestamp).toISOString(),
             accuracyMeters: position.coords.accuracy,
           });
-        setObservation({
-          source: 'DEVICE',
-          observedAt: new Date(position.timestamp).toISOString(),
-          accuracyMeters: position.coords.accuracy,
+        setStartPoint({
+          latitude: String(position.coords.latitude),
+          longitude: String(position.coords.longitude),
+          originName: 'Current device location',
+          observation: {
+            source: 'DEVICE',
+            observedAt: new Date(position.timestamp).toISOString(),
+            accuracyMeters: position.coords.accuracy,
+          },
         });
       },
       failure => {
@@ -2025,15 +1840,18 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       { maximumAge: 0, timeout: 10000, enableHighAccuracy: true }
     );
   }
-  async function explore(event, more = false) {
+  async function explore(event, more = false, skipPreferences = withoutPreferences) {
     event.preventDefault();
     if (request.current || contextLoading) return;
     contextRequest.current?.abort();
     previewRequest.current?.abort();
-    // A continuation can share earlier cards only while their effective start is still usable.
-    const sameStart = more && result && searchInputs?.departureAt && Date.parse(searchInputs.departureAt) > Date.now() + 5000;
-    const prior = sameStart ? result : null;
-    const priorInputs = sameStart ? searchInputs : null;
+    const { prior, priorInputs } = continuationBase({
+      more,
+      result,
+      searchInputs,
+      windowStart: opportunity?.earliestStart || null,
+    });
+    const sameStart = Boolean(prior);
     invalidateRecommendations();
     setBusy(true);
     const version = requestVersion.current;
@@ -2041,6 +1859,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     request.current = controller;
     const timer = setTimeout(() => controller.abort(), 75000);
     try {
+      if (modeRefused) throw new Error(modeRefused);
       if (needsAdjustedStart && !startTimeSupported)
         throw new Error('The updated backend is required to calculate travel to your starting point and delays.');
       if (!validRequestedStart) throw new Error(requestedStartError);
@@ -2052,88 +1871,18 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         throw new Error('Supply both commitment destination coordinates.');
       if (!openEnded && (destinationLat !== '' || lead !== '' || placeId !== '' || zone !== '') && !commitment)
         throw new Error('Find the next commitment first, then supply its arrival context.');
-      const override =
-        !openEnded && commitment && (destinationLat !== '' || lead !== '' || placeId !== '' || zone !== '')
-          ? {
-              itineraryItemId: commitment.itineraryItemId,
-              destination: destinationLat === '' ? null : { latitude: Number(destinationLat), longitude: Number(destinationLng) },
-              timeZone: zone || null,
-              arrivalLeadMinutes: lead === '' ? null : Number(lead),
-              placeId: placeId || null,
-            }
-          : null;
-      const inputs = {
-        userId: Number(userId),
-        ...originForPlanning(),
-        startContext: {
-          precedingItemId: !openEnded ? opportunity?.before?.itineraryItemId || null : null,
-          endpointReference:
-            !openEnded && opportunity?.before?.endingEvidence
-              ? {
-                  reservationId: opportunity.before.endingEvidence.reservationId,
-                  placeId: opportunity.before.endingEvidence.placeId,
-                  version: opportunity.before.endingEvidence.version,
-                }
-              : null,
-          endingLocation: !openEnded ? endingLocation : null,
-          delayMinutes: 0,
-          requestedAt: requestedStartInstant,
+      const inputs = buildExploreRequest({
+        trip: {
+          userId, workflow, openEnded, selectedDay, schedule, opportunity, endingLocation, requestedStartInstant, endEstimates,
+          timeZoneClarifications,
         },
-        workflow: openEnded ? 'OPEN_ENDED' : workflow,
-        continuation: prior?.discovery?.continuation || null,
-        evaluatedPlaceIds: prior?.discovery?.evaluatedPlaceIds || [],
-        mode,
-        ...journeyOverrides,
-        preference,
-        intent: intent || null,
-        minimumVisitMinutes: minimum === '' ? null : Number(minimum),
-        scheduleTimeZone: null,
-        commitmentOverride: override,
-        opportunity:
-          !openEnded && opportunity
-            ? {
-                id: opportunity.id,
-                revision: schedule.revision,
-                expectedEnds: endEstimates,
-                completedAt: Object.fromEntries(
-                  Object.entries(completedAt)
-                    .filter(([, value]) => value)
-                    .map(([id, value]) => [
-                      id,
-                      localInstant(
-                        value,
-                        schedule?.opportunities.find(item => String(item.before?.itineraryItemId) === id)?.before?.timeZone ||
-                          timeZoneClarifications[id]
-                      ),
-                    ])
-                ),
-              }
-            : null,
-        departureAt:
-          !openEnded && opportunity ? new Date(Math.max(Date.now(), new Date(opportunity.earliestStart).getTime())).toISOString() : null,
-        timeZoneClarifications: Object.entries(timeZoneClarifications).map(([id, timeZone]) => ({ itineraryItemId: Number(id), timeZone })),
-      };
-      if (priorInputs) {
-        // departureAt is the free-window departure, while requestedAt is the selected-origin start.
-        // Passing the effective start as departureAt would apply repositioning a second time.
-        delete inputs.location;
-        delete inputs.originPlaceId;
-        Object.assign(inputs, originForPlanning(priorInputs));
-        inputs.mode = priorInputs.mode;
-        if (priorInputs.repositioningMode) inputs.repositioningMode = priorInputs.repositioningMode;
-        else delete inputs.repositioningMode;
-        if (priorInputs.onwardMode) inputs.onwardMode = priorInputs.onwardMode;
-        else delete inputs.onwardMode;
-        inputs.preference = priorInputs.preference;
-        inputs.intent = priorInputs.intent;
-        inputs.minimumVisitMinutes = priorInputs.minimumVisitMinutes;
-        inputs.workflow = priorInputs.workflow;
-        inputs.opportunity = priorInputs.opportunity;
-        inputs.commitmentOverride = priorInputs.commitmentOverride;
-        inputs.timeZoneClarifications = priorInputs.timeZoneClarifications;
-        inputs.startContext = { ...priorInputs.startContext, requestedAt: priorInputs.departureAt };
-      }
-      const response = await apiFetch(`/api/trips/${tripId}/explore`, {
+        settings: { mode, journeyOverrides, preference, intent, minimum },
+        arrival: { commitment, destinationLat, destinationLng, zone, lead, placeId },
+        originForSearch,
+        prior,
+        priorInputs,
+      });
+      const response = await apiFetch(`/api/trips/${tripId}/explore${skipPreferences ? '?usePreferences=false' : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -2162,6 +1911,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         setContext({ next: data.nextCommitment, status: data.contextStatus, warnings: data.warnings });
       if (needsAdjustedStart && !data.explorationStart)
         throw new Error('The backend did not verify the adjusted exploration start. No recommendations were accepted.');
+      if (validPlaceId(inputs.originPlaceId) && data.location?.coordinates)
+        placeStartEcho.current = { id: inputs.originPlaceId, coordinates: data.location.coordinates };
       const resolvedInputs =
         data.locationFresh && freshObservation(data.location) ? planningContext({ ...inputs, location: data.location }) : inputs;
       setSearchInputs({
@@ -2170,10 +1921,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         workflow: data.contextStatus === 'OPEN_ENDED' ? 'OPEN_ENDED' : inputs.workflow,
       });
       const sameEvaluationStart =
-        prior &&
-        sameModes(effectiveModes(inputs), effectiveModes(priorInputs)) &&
-        data.explorationStart?.explorationAt &&
-        Date.parse(data.explorationStart.explorationAt) === Date.parse(priorInputs.departureAt);
+        prior && sameModes(effectiveModes(inputs), effectiveModes(priorInputs)) && sameStartForMore({ prior, data, priorInputs });
       setResult(
         sameEvaluationStart &&
           prior.contextStatus === data.contextStatus &&
@@ -2240,7 +1988,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const startPlan =
     (previewFresh ? windowPreview?.explorationStart : null) ||
     (!expired && Date.parse(result?.expiresAt) > Date.now() ? result?.explorationStart : null);
-  const startZone = openEnded ? departureZone || Intl.DateTimeFormat().resolvedOptions().timeZone : opportunity?.timeZone;
+  const startZone = openEnded ? tripHoursZone(schedule?.hours) || departureZone || Intl.DateTimeFormat().resolvedOptions().timeZone
+    : opportunity?.timeZone;
   const earliestStart = startPlan?.status === 'READY' ? startPlan.earliestAt : null;
   const requiredEnd =
     !openEnded && opportunity?.latestEnd && Number.isFinite(Date.parse(opportunity.latestEnd))
@@ -2306,10 +2055,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       (!endingLocation ||
         Number(latitude) !== endingLocation.coordinates.latitude ||
         Number(longitude) !== endingLocation.coordinates.longitude));
-  /**
-   * One short sentence saying why the Find button cannot be pressed yet, or '' when it can (or when it is simply busy
-   * working). It checks the same things the button checks, most important first, so the person is never left guessing.
-   */
   function reasonFindIsOff() {
     if (!endpointDraft && endingNotReady) return endpointRequirement;
     if (commitmentNotReady) return 'Confirm the next activity’s meeting point before finding places.';
@@ -2322,8 +2067,24 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     return '';
   }
   const whyFindIsOff = busy ? '' : reasonFindIsOff();
+  const findDisabled =
+    endingNotReady ||
+    !validRequestedStart ||
+    (needsAdjustedStart && !startTimeSupported) ||
+    commitmentNotReady ||
+    busy ||
+    contextLoading ||
+    locating ||
+    !userId ||
+    !originSelected ||
+    (!openEnded && (!opportunity || !selectableWindow(opportunity)));
+  const chooseSort = choice => { setSortBy(choice); saveSortChoice(choice); };
+  const inChosenOrder = list => (sortBy === 'nearest' ? nearestFirst(list) : list);
   const hasRecommendations = result && [...result.feasible, ...result.conditional, ...(result.openEnded || [])].length > 0;
-  const contextStatus = result?.contextStatus || context?.status;
+  // Only the status of the selected window's next stop counts, never an older result.
+  const boundNext = !openEnded && opportunity ? windowCommitment(opportunity) : null;
+  const statusSource = currentContextStatus({ result, context, boundItemId: boundNext?.itineraryItemId ?? null });
+  const contextStatus = statusSource.status;
   const contextWarnings = result?.warnings || context?.warnings || [];
   const meetingState = meetingPointState({ status: contextStatus, commitment, lookupStatus: meetingLookupStatus });
   const knownMeetingPoint = meetingState === 'KNOWN';
@@ -2349,12 +2110,38 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       </span>
     ));
   }
+  function hidePlace(placeId) {
+    const card = rememberHiddenCard(result, placeId);
+    if (card) hiddenCards.current.set(placeId, card);
+    const keep = list => (list || []).filter(candidate => candidate.place.id !== placeId);
+    setResult(current => current && { ...current, feasible: keep(current.feasible), conditional: keep(current.conditional),
+      openEnded: keep(current.openEnded) });
+    setHiddenIds(ids => new Set(ids).add(placeId));
+    setHiddenVersion(version => version + 1);
+  }
+  function bringBackFromNotes(placeId) {
+    setResult(current => current && bringIntoResults(current, placeId));
+  }
+  function unhidePlace(placeId) {
+    setHiddenIds(ids => { const next = new Set(ids); next.delete(placeId); return next; });
+    const kept = hiddenCards.current.get(placeId);
+    hiddenCards.current.delete(placeId);
+    if (!belongsToThisSearch(kept, result)) return false;
+    setResult(current => current && putBackHiddenCard(current, kept));
+    return true;
+  }
+  function showWithoutPreferences() {
+    setWithoutPreferences(true);
+    explore({ preventDefault() {} }, false, true);
+  }
   function candidateCard(candidate) {
     const id = candidate.place.id;
+    const shownPlaces = [...result.feasible, ...result.conditional, ...(result.openEnded || [])].map(c => c.place);
     return (
       <ExploreRecommendationCard
         key={id}
         candidate={candidate}
+        areaHint={areaHints(shownPlaces)[id]}
         openEnded={result.contextStatus === 'OPEN_ENDED'}
         timeZone={result.nextCommitment?.timeZone || opportunity?.timeZone}
         noNextCommitment={result.contextStatus === 'WINDOW_WITHOUT_NEXT_COMMITMENT'}
@@ -2366,6 +2153,15 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         }
         time={time}
         attribution={attribution}
+        extras={
+          <ExploreCardExtras
+            tripId={tripId}
+            placeId={id}
+            fit={result.recommendation?.placeFits?.[id]}
+            canAdd={!openEnded && !!searchInputs?.opportunity}
+            onHidden={hidePlace}
+          />
+        }
       />
     );
   }
@@ -2385,223 +2181,159 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       </label>
     );
   }
-  const locationSearch = (
-    <>
-      <label className="explore-field">
-        {endpointDraft ? 'Where does this activity end?' : sameMeetingPicker ? 'Meeting location name or address' : 'Place name or address'}
-        <input
-          value={originQuery}
-          placeholder={endpointDraft ? 'Enter place name or address' : undefined}
-          disabled={endpointSaving}
-          maxLength={160}
-          onChange={event => {
-            originRequest.current?.abort();
-            originRequest.current = null;
-            setOriginLoading(false);
-            originLookupKind.current = 'MANUAL';
-            setOriginQuery(event.target.value);
-            if (endpointDraft || sameMeetingPicker) {
-              setOriginSelection('');
-              setOriginChoices([]);
-            }
-            setOriginStatus('');
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              if (originQuery.trim().length >= 2) findOrigins();
-            }
-          }}
-        />
-      </label>
-      <button
-        type="button"
-        onClick={findOrigins}
-        disabled={busy || !userId || originQuery.trim().length < 2 || originLoading || endpointSaving}
-      >
-        {endpointDraft || sameMeetingPicker
-          ? originLoading && !endpointSaving
-            ? 'Finding location…'
-            : 'Find location'
-          : originPurpose.current === 'ENDPOINT'
-            ? 'Find activity ending place'
-            : 'Find starting place'}
-      </button>
-    </>
-  );
-  const locationPicker = (
-    <>
-      {endpointDraft && locationSearch}
-      {originPurpose.current !== 'ENDPOINT' && (
-        <button type="button" onClick={locate} disabled={busy || locating}>
-          {locating
-            ? 'Getting your location…'
-            : observation?.source === 'DEVICE'
-              ? 'Refresh my current location'
-              : 'Use my current location'}
-        </button>
-      )}
-      {!userId && <p role="status">Select a traveler from this trip before searching for a starting place.</p>}
-      {originStatus && <p role="status">{originStatus}</p>}
-      {((!endpointDraft && originLoading) || originChoices.length > 0) && (
-        <label className="explore-field">
-          {endpointDraft ? 'Matching locations' : originPurpose.current === 'ENDPOINT' ? 'Activity ending place' : 'Starting place'}
-          <select
-            value={originSelection}
-            disabled={busy || originLoading || endpointSaving}
-            onFocus={() => {
-              if (originPurpose.current !== 'ENDPOINT') openStartingPlaces();
-            }}
-            onPointerDown={() => {
-              if (originPurpose.current !== 'ENDPOINT') openStartingPlaces();
-            }}
-            onChange={event => {
-              const place = originChoices.find(item => item.id === event.target.value);
-              if (endpointDraft) {
-                setOriginSelection(place?.coordinates ? place.id : '');
-                setError('');
-                return;
-              }
-              if (!place?.coordinates) return;
-              if (originPurpose.current === 'ENDPOINT') {
-                saveEndingPlace(place, endpointPickerChoice.current);
-                return;
-              }
-              originRequest.current?.abort();
-              originRequest.current = null;
-              setOriginLoading(false);
-              invalidateRecommendations();
-              previewRequest.current?.abort();
-              setWindowPreview(null);
-              if (
-                opportunity?.before &&
-                !endingLocation &&
-                !opportunity.before.endingEvidence?.reservationId &&
-                (originLookupKind.current === 'VENUE' || place.id === 'current-starting-point')
-              )
-                setEndingLocation({
-                  coordinates: place.coordinates,
-                  source: 'SELECTED',
-                  observedAt: new Date().toISOString(),
-                  accuracyMeters: null,
-                });
-              previewAllowed.current = true;
-              setExplicitOrigin(
-                place.id === 'current-starting-point'
-                  ? null
-                  : { id: place.id, name: place.name, address: place.address, coordinates: place.coordinates }
-              );
-              // This provider result already requests an IANA zone; never infer one from a city or device.
-              setSelectedPlaceTimezone({ zone: placeTimezone(place.timeZone), name: place.name });
-              setOriginSelection(place.id);
-              setLatitude(String(place.coordinates.latitude));
-              setLongitude(String(place.coordinates.longitude));
-              setObservation({ source: 'SELECTED', observedAt: new Date().toISOString(), accuracyMeters: null });
-              setOriginStatus(`Starting from ${place.name}.`);
-              setOriginName(place.name);
-              setChangingOrigin(false);
-              setManualOrigin(false);
-            }}
-          >
-            <option value="">
-              {originLoading
-                ? originPurpose.current === 'ENDPOINT'
-                  ? 'Loading activity ending places…'
-                  : 'Loading starting places…'
-                : originChoices.length
-                  ? originPurpose.current === 'ENDPOINT'
-                    ? endpointPickerChoice.current === 'SAME_AS_MEETING_POINT'
-                      ? 'Select the matching meeting location'
-                      : 'Select the activity ending place'
-                    : 'Choose your starting place'
-                  : originStatus
-                    ? 'No selectable places — see the message above'
-                    : originPurpose.current === 'ENDPOINT'
-                      ? 'No activity ending place yet'
-                      : 'No starting place yet — choose one below'}
-            </option>
-            {originChoices.map(place => (
-              <option key={place.id} value={place.id}>
-                {place.name} — {place.address}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {originChoices.some(place => place.id !== 'current-starting-point') && (
-        <>
-          <p className="explore-google" translate="no">
-            Google Maps
-          </p>
-          <p className="explore-attribution">{attribution(originChoices.flatMap(place => place.attributions || []))}</p>
-        </>
-      )}
-      {!endpointDraft && originPurpose.current === 'ENDPOINT' && (
-        <button type="button" onClick={() => setManualOrigin(!manualOrigin)}>
-          {manualOrigin ? 'Close manual place search' : 'Search by name or address'}
-        </button>
-      )}
-      {!endpointDraft && manualOrigin && locationSearch}
-    </>
-  );
-
-  const meetingMatches = (
-    <div aria-label="Matching booking meeting locations">
-      {originStatus && <p role="status">{originStatus}</p>}
-      {originChoices.length > 0 && (
-        <>
-          <p className="explore-muted">Confirm the actual meeting/entry point. A venue listing may not identify a named entrance.</p>
-          <ul>
-            {originChoices.map(place => (
-              <li key={place.id}>
-                <strong>{place.name}</strong>
-                {place.address && <p>{place.address}</p>}
-                <button
-                  type="button"
-                  disabled={busy || originLoading || endpointSaving}
-                  onClick={() => saveEndingPlace(place, 'SAME_AS_MEETING_POINT')}
-                >
-                  Confirm {place.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="explore-google" translate="no">
-            Google Maps
-          </p>
-          <p className="explore-attribution">{attribution(originChoices.flatMap(place => place.attributions || []))}</p>
-        </>
-      )}
-      {manualOrigin ? (
-        locationSearch
-      ) : (
-        <button
-          type="button"
-          disabled={busy || originLoading || endpointSaving}
-          onClick={() => {
-            setManualOrigin(true);
-            setOriginQuery('');
-            setOriginChoices([]);
-            setOriginStatus('');
-          }}
-        >
-          Search for another match
-        </button>
-      )}
-    </div>
-  );
-
-  // The place search is shared with the starting point, so the rest check borrows its state and functions.
-  const search = {
-    originRequest, originPurpose, setOriginQuery, setOriginChoices, setOriginStatus, setOriginLoading, originQuery, originLoading,
-    findOrigins, originStatus, originChoices, setChangingOrigin, setManualOrigin, endpointDraft, cancelEndpointEdit,
+  function chooseOriginPlace(placeId) {
+    const place = originChoices.find(item => item.id === placeId);
+    if (endpointDraft) {
+      setOriginSelection(place?.coordinates ? place.id : '');
+      setError('');
+      return;
+    }
+    if (!place?.coordinates) return;
+    if (originPurpose.current === 'ENDPOINT') {
+      saveEndingPlace(place, endpointPickerChoice.current);
+      return;
+    }
+    originRequest.current?.abort();
+    originRequest.current = null;
+    setOriginLoading(false);
+    invalidateRecommendations();
+    previewRequest.current?.abort();
+    setWindowPreview(null);
+    if (
+      opportunity?.before &&
+      !endingLocation &&
+      !opportunity.before.endingEvidence?.reservationId &&
+      (originLookupKind.current === 'VENUE' || place.id === 'current-starting-point')
+    )
+      setEndingLocation({
+        coordinates: place.coordinates,
+        source: 'SELECTED',
+        observedAt: new Date().toISOString(),
+        accuracyMeters: null,
+      });
+    previewAllowed.current = true;
+    setStartPoint({
+      explicitOrigin:
+        place.id === 'current-starting-point'
+          ? null
+          : { id: place.id, name: place.name, address: place.address, coordinates: place.coordinates },
+      // This provider result already requests an IANA zone; never infer one from a city or device.
+      selectedPlaceTimezone: startContextOf(place, placeTimezone(place.timeZone)),
+      latitude: String(place.coordinates.latitude),
+      longitude: String(place.coordinates.longitude),
+      observation: selectedObservation(),
+      originName: place.name,
+    });
+    setOriginSelection(place.id);
+    setOriginStatus(`Starting from ${place.name}.`);
+    setChangingOrigin(false);
+    setManualOrigin(false);
+  }
+  function changeOriginQuery(value) {
+    originRequest.current?.abort();
+    originRequest.current = null;
+    setOriginLoading(false);
+    originLookupKind.current = 'MANUAL';
+    setOriginQuery(value);
+    if (endpointDraft || sameMeetingPicker) {
+      setOriginSelection('');
+      setOriginChoices([]);
+    }
+    setOriginStatus('');
+  }
+  function searchAnotherMeetingMatch() {
+    setManualOrigin(true);
+    setOriginQuery('');
+    setOriginChoices([]);
+    setOriginStatus('');
+  }
+  function reconfirmStartingPoint() {
+    invalidateRecommendations();
+    setStartPoint({ observation: { ...observation, observedAt: new Date().toISOString() } });
+  }
+  function searchStartByName() {
+    // Manual search never starts a device lookup or resolves an itinerary venue first.
+    originPurpose.current = 'ORIGIN';
+    setChangingOrigin(true);
+    setManualOrigin(!manualOrigin);
+  }
+  const endpointView = {
+    evidence: endpointEvidence,
+    endingName,
+    choice: endpointChoice,
+    draft: endpointDraft,
+    saving: endpointSaving,
+    feedback: endpointFeedback,
+    choiceStatus: endpointChoiceStatus,
+    confirmed: endpointConfirmed,
+    ready: endpointReady,
+    state: endpointState,
+    sameMeeting: sameMeetingEndpoint,
+    sameMeetingPicker,
+    sameAsMeetingLabel,
+    identityKnown: endpointIdentityKnown,
+    notReady: endingNotReady,
+    requirement: endpointRequirement,
   };
+  const endpointActions = {
+    changeChoice: changeEndpointChoice,
+    resolve: () =>
+      sameMeetingEndpoint && endpointIdentityKnown && endpointState === 'RESOLUTION_FAILED'
+        ? resolveSavedEndpoint(opportunity, !originSelected)
+        : openEndingPlaces(),
+    confirmDraft: () =>
+      saveEndingPlace(
+        originChoices.find(place => place.id === originSelection),
+        'LOCATION'
+      ),
+    cancel: cancelEndpointEdit,
+  };
+  const pickerView = {
+    query: originQuery,
+    choices: originChoices,
+    selection: originSelection,
+    loading: originLoading,
+    status: originStatus,
+    manualOpen: manualOrigin,
+    purpose: originPurpose.current,
+    pickerChoice: endpointPickerChoice.current,
+    endpointDraft,
+    endpointSaving,
+    sameMeeting: sameMeetingPicker,
+    deviceLocation: observation?.source === 'DEVICE',
+    busy,
+    hasTraveller: Boolean(userId),
+    locating,
+    hasBias: Boolean(currentSearchBias()),
+    attribution,
+  };
+  const pickerActions = {
+    changeQuery: changeOriginQuery,
+    find: findOrigins,
+    locate,
+    openPlaces: openStartingPlaces,
+    choose: chooseOriginPlace,
+    toggleManual: () => setManualOrigin(!manualOrigin),
+    confirmMeeting: place => saveEndingPlace(place, 'SAME_AS_MEETING_POINT'),
+    searchAnother: searchAnotherMeetingMatch,
+  };
+  const locationPicker = <PlacePicker view={pickerView} actions={pickerActions} />;
+  const meetingMatches = <PlacePicker meeting view={pickerView} actions={pickerActions} />;
+
   return (
     <section className="content-section explore">
       <div className="explore-intro">
         <h2>Make the most of your free time</h2>
         <p className="explore-muted">Discover worthwhile places, with or without a next commitment.</p>
       </div>
+      <PreferencesPanel
+        tripId={tripId}
+        onSaved={() => {
+          setWithoutPreferences(false);
+          setPreferencesSaves(count => count + 1);
+        }}
+      />
+      <HiddenPlacesPanel tripId={tripId} refreshKey={hiddenVersion} onRestored={unhidePlace} />
       {planAdded && (
         <p className="explore-notice" role="status">
           {planAdded}
@@ -2609,7 +2341,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       )}
       <form onSubmit={explore}>
         <section className="explore-card" aria-labelledby="opportunities-title">
-          <h3 id="opportunities-title">1. Your available time</h3>
+          <h3 id="opportunities-title">{STEP.time}. Your available time</h3>
           <label className="explore-field explore-traveler">
             Traveler
             <select
@@ -2618,9 +2350,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               onChange={event => {
                 changeInput(setUserId, event.target.value);
                 clearArrivalContext();
-                setObservation(null);
-                setLatitude('');
-                setLongitude('');
+                setStartPoint({ observation: null, latitude: '', longitude: '' });
               }}
             >
               <option value="">Select a trip member</option>
@@ -2673,170 +2403,48 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               />
             )}
           </AvailableWindows>
-          {openEnded && <p>Explore without a scheduled deadline. Existing commitments are not checked in this mode.</p>}
         </section>
         {!openEnded && endpointEvidence?.reservationId && (
-          <section className="explore-card" aria-label="Previous activity">
-            <h3>Previous activity</h3>
-            <p>
-              <strong>{opportunity.before.title}</strong> · Ends{' '}
-              {calendarTime(opportunity.before.end, opportunity.before.localEnd, opportunity.before.timeZone)}
-            </p>
-            <p className="explore-muted">Where this activity finishes. The original booking stays in Travel Documents.</p>
-            <p>
-              Activity ends at:{' '}
-              {endpointConfirmed
-                ? (sameMeetingEndpoint
-                    ? endpointEvidence.name || endpointEvidence.address || endingName
-                    : endingName || endpointEvidence.name || endpointEvidence.address) || 'Confirmed endpoint'
-                : 'Not confirmed'}
-            </p>
-            <fieldset className="explore-endpoint-options">
-              <legend>Where does this activity end?</legend>
-              {[
-                ['UNKNOWN', 'I do not know yet'],
-                ['SAME_AS_MEETING_POINT', sameAsMeetingLabel],
-                ['LOCATION', 'Somewhere else'],
-              ].map(([choice, label]) => (
-                <label key={choice}>
-                  <input
-                    type="radio"
-                    name="activity-ending-location"
-                    value={choice}
-                    checked={(endpointDraft || endpointChoice) === choice}
-                    disabled={busy || endpointSaving}
-                    onChange={() => changeEndpointChoice(choice)}
-                    onClick={() => {
-                      if (endpointChoice === choice && choice === 'LOCATION' && !endpointDraft) changeEndpointChoice(choice);
-                    }}
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
-            {!endpointDraft && !sameMeetingPicker && endpointConfirmed && !endpointReady && (
-              <button
-                className="explore-origin-action"
-                type="button"
-                disabled={busy || originLoading || endpointChoiceStatus !== 'READY'}
-                onClick={() =>
-                  sameMeetingEndpoint && endpointIdentityKnown && endpointState === 'RESOLUTION_FAILED'
-                    ? resolveSavedEndpoint(opportunity, !originSelected)
-                    : openEndingPlaces()
-                }
-              >
-                {sameMeetingEndpoint
-                  ? endpointEvidence.placeId
-                    ? endpointState === 'RESOLUTION_FAILED'
-                      ? 'Retry saved meeting location'
-                      : 'Change map match'
-                    : 'Find matching meeting locations'
-                  : 'Resolve activity ending location'}
-              </button>
-            )}
-            {endpointChoiceStatus === 'LOADING' && <p role="status">Loading the saved ending-location choice…</p>}
-            {!endpointDraft && endpointReady && sameMeetingEndpoint && (
-              <p className="explore-muted">Meeting place found on the map.</p>
-            )}
-            {!endpointDraft && (endingNotReady || (endpointIdentityKnown && !endpointReady)) && <p role="status">{endpointRequirement}</p>}
-            {originPurpose.current === 'ENDPOINT' &&
-              (changingOrigin || manualOrigin) &&
-              (sameMeetingPicker ? meetingMatches : locationPicker)}
-            {endpointDraft && (
-              <>
-                <button
-                  type="button"
-                  disabled={
-                    busy ||
-                    originLoading ||
-                    endpointSaving ||
-                    endpointChoiceStatus === 'LOADING' ||
-                    endpointChoiceStatus === 'ERROR' ||
-                    !originChoices.some(place => place.id === originSelection && place.coordinates)
-                  }
-                  onClick={() =>
-                    saveEndingPlace(
-                      originChoices.find(place => place.id === originSelection),
-                      'LOCATION'
-                    )
-                  }
-                >
-                  {endpointSaving ? 'Saving ending location…' : 'Confirm ending location'}
-                </button>
-                <button type="button" disabled={endpointSaving} onClick={cancelEndpointEdit}>
-                  Cancel
-                </button>
-              </>
-            )}
-            {endpointFeedback && (
-              <p
-                className={endpointFeedback.error ? 'status-message error' : 'explore-endpoint-success'}
-                role={endpointFeedback.error ? 'alert' : 'status'}
-              >
-                {endpointFeedback.message}
-              </p>
-            )}
-          </section>
+          <PreviousActivity
+            window={opportunity}
+            endsAt={calendarTime(opportunity.before.end, opportunity.before.localEnd, opportunity.before.timeZone)}
+            endpoint={endpointView}
+            busy={busy}
+            loading={originLoading}
+            canConfirm={originChoices.some(place => place.id === originSelection && place.coordinates)}
+            picker={
+              originPurpose.current === 'ENDPOINT' && (changingOrigin || manualOrigin)
+                ? sameMeetingPicker ? meetingMatches : locationPicker
+                : null
+            }
+            actions={endpointActions}
+          />
         )}
         <section className="explore-card" aria-labelledby="explore-location-title">
-          <h3 id="explore-location-title">2. Your exploration starting point</h3>
+          <h3 id="explore-location-title">{STEP.start}. Your exploration starting point</h3>
           {!openEnded && !opportunity && (
             <p className="explore-muted">You can choose a starting place now. Select a verified window before planning routes.</p>
           )}
           <>
-            <div className="explore-origin-summary">
-              <div>
-                <strong>{originName ? `Starting from ${originName}.` : 'Starting point not selected'}</strong>
-                <p
-                  className="explore-muted"
-                  title={
-                    observation
-                      ? `${time(observation.observedAt)}${
-                          observation.accuracyMeters != null ? ` · accuracy ${Math.round(observation.accuracyMeters)} metres` : ''
-                        }`
-                      : undefined
-                  }
-                >
-                  {displayObservation
-                    ? displayObservation.source === 'DEVICE'
-                      ? 'Device location'
-                      : 'Confirmed starting point'
-                    : selectedOriginPlaceId
-                      ? 'Starting place selected · map identity saved; travel needs verification'
-                      : 'Starting point needs confirmation'}
-                </p>
-              </div>
-              <button type="button" className="explore-origin-action" onClick={openStartingPlaces}>
-                {originSelected ? 'Change starting point' : 'Confirm starting point'}
-              </button>
-            </div>
-            {result && !result.locationFresh && (
-              <p className="explore-notice">The starting point is stale or imprecise. Change or reconfirm it before searching.</p>
-            )}
-            {result && !result.locationFresh && observation?.source === 'SELECTED' && (
-              <button
-                type="button"
-                onClick={() => {
-                  invalidateRecommendations();
-                  setObservation({ ...observation, observedAt: new Date().toISOString() });
-                }}
-              >
-                Reconfirm planned starting point
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                // Manual search never starts a device lookup or resolves an itinerary venue first.
-                originPurpose.current = 'ORIGIN';
-                setChangingOrigin(true);
-                setManualOrigin(!manualOrigin);
-              }}
-            >
-              {manualOrigin ? 'Close manual place search' : 'Search by name or address'}
-            </button>
-            {originPurpose.current === 'ORIGIN' && (changingOrigin || manualOrigin) && locationPicker}
-            {selectedPlaceTimezone && (
+            <StartPoint
+              startPoint={startPoint}
+              shown={displayObservation}
+              placeSelected={Boolean(selectedOriginPlaceId)}
+              selected={originSelected}
+              rememberedProblem={rememberedStartProblem}
+              stale={Boolean(result && !result.locationFresh)}
+              manualOpen={manualOrigin}
+              showPicker={originPurpose.current === 'ORIGIN' && (changingOrigin || manualOrigin)}
+              picker={locationPicker}
+              time={time}
+              onOpenPlaces={openStartingPlaces}
+              onReconfirm={reconfirmStartingPoint}
+              onToggleManual={searchStartByName}
+            />
+            {selectedPlaceTimezone &&
+              (!selectedPlaceTimezone.zone ||
+                (savedHoursZone && savedHoursZone !== selectedPlaceTimezone.zone) ||
+                hoursStatus.failed) && (
               <p role="status">
                 {selectedPlaceTimezone.zone
                   ? `Selected place timezone: ${selectedPlaceTimezone.zone}.`
@@ -2879,9 +2487,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 {Number.isFinite(Date.parse(startPlan.repositioning.arrivalAt) - Date.parse(startPlan.repositioning.departureAt)) &&
                 Date.parse(startPlan.repositioning.arrivalAt) >= Date.parse(startPlan.repositioning.departureAt) ? (
                   <p>
-                    {Math.ceil(
-                      (Date.parse(startPlan.repositioning.arrivalAt) - Date.parse(startPlan.repositioning.departureAt)) / 60000
-                    )}
+                    {routeMinutes(startPlan.repositioning)}
                     {' '}
                     minutes{' '}
                     {startPlan.repositioning.mode === 'WALK'
@@ -2931,11 +2537,19 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             {!endpointEvidence?.reservationId && opportunity?.before && !endingLocation && observation && (
               <p role="status">Confirm where {opportunity.before.title} ends before choosing a different starting point.</p>
             )}
-            {earliestStart && <p className="explore-muted">Earliest feasible start: {time(earliestStart, opportunity?.timeZone)}.</p>}
+            {earliestStart && (
+              <p className="explore-muted">
+                Earliest feasible start:{' '}
+                {time(earliestStart, openEnded ? tripHoursZone(schedule?.hours) || undefined : opportunity?.timeZone)}.
+              </p>
+            )}
           </>
         </section>
         <section className="explore-card">
-          <h3>3. Next commitment</h3>
+          <h3>{STEP.next}. Next commitment</h3>
+          {debugOn() && statusLine(contextStatus, statusSource.from) && (
+            <p className="explore-muted">{statusLine(contextStatus, statusSource.from)}</p>
+          )}
           {!openEnded && !opportunity && dayCommitment && (
             <div role="status">
               <p className="explore-commitment-name">Next commitment: {dayCommitment.title}</p>
@@ -2947,12 +2561,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               </p>
             </div>
           )}
-          {!openEnded && opportunity && commitment ? (
+          {openEnded ? null : opportunity && commitment ? (
             <>
               {windowCommitment(opportunity) &&
                 modeOverride('Travel to next booking', onwardMode, value => changeJourneyMode(setOnwardMode, value))}
               <p className="explore-commitment-name">
-                {opportunity ? 'Next boundary: ' : 'Next commitment: '}
+                {opportunity ? 'Next: ' : 'Next commitment: '}
                 {commitment.title}
               </p>
               {!commitment.startsAt && (
@@ -3094,7 +2708,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                     <input
                       value={zone}
                       list="explore-timezones"
-                      placeholder="e.g. Europe/Rome"
+                      placeholder="e.g. Area/City"
                       onChange={event => clarifyTimezone(event.target.value)}
                       aria-describedby="explore-timezone-help"
                     />
@@ -3124,24 +2738,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               )}
               {resolutionNeeded && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearSelectedWindow();
-                      setWorkflow('OPEN_ENDED');
-                    }}
-                  >
-                    Explore without this deadline
-                  </button>
-                  <p className="explore-muted">These places will not be verified to fit before this activity.</p>
                 </>
               )}
             </>
           ) : (
             <p className="explore-muted">
-              {openEnded
-                ? 'Choose an origin and interests to discover places without a commitment deadline.'
-                : contextLoading
+              {contextLoading
                   ? 'Loading your next commitment…'
                   : opportunity && !windowCommitment(opportunity)
                     ? 'No next commitment within this window'
@@ -3152,7 +2754,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                         : !opportunity && scheduleContext
                           ? 'No upcoming commitment found for this calendar day in the current schedule.'
                           : contextStatus === 'NO_FUTURE_COMMITMENT'
-                            ? 'No next scheduled commitment. Choose open-ended discovery to explore without a deadline.'
+                            ? 'No next scheduled commitment. Choose “Explore without a time limit” to explore without a deadline.'
                             : userId
                               ? 'Select an available window to see its next commitment. ' +
                                 'Activities outside your exploration hours remain in your schedule.'
@@ -3171,7 +2773,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               . It does not extend your saved exploration hours.
             </p>
           )}
-          {userId && !contextLoading && !opportunity && (
+          {!openEnded && userId && !contextLoading && !opportunity && (
             <button type="button" onClick={() => loadOpportunities(true, null, true)}>
               {availabilityFailed || !scheduleContext ? 'Retry availability' : 'Refresh availability'}
             </button>
@@ -3182,84 +2784,63 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             </button>
           )}
 
-          {openEnded && commitment && <p className="explore-muted">This search does not enforce arrival before {commitment.title}.</p>}
+          {openEnded ? (
+            <>
+              <p className="explore-muted">Results won't be checked against your next booking.</p>
+              <p className="explore-muted">Places found this way cannot be added to your itinerary from here.</p>
+              <p>
+                <button type="button" className="explore-link" onClick={backToSchedule}>
+                  Back to my schedule
+                </button>
+              </p>
+            </>
+          ) : (
+            resolutionNeeded && (
+              <>
+                <button type="button" className="explore-link" onClick={exploreWithoutTimeLimit}>
+                  Explore without a time limit
+                </button>
+                <p className="explore-muted">Results won't be checked against your next booking.</p>
+              </>
+            )
+          )}
         </section>
+        <ActivityChoice step={STEP.activity} settings={settings} openEnded={openEnded} onChange={changeSettings} />
         <section className="explore-card">
-          <h3>4. What would you like to do?</h3>
-          <label className="explore-field explore-full-width">
-            Activity preference <span>Optional</span>
-            <select
-              value={preference}
-              onChange={event => {
-                changeInput(setPreference, event.target.value);
-                setIntent('');
-              }}
-            >
-              {Object.entries({
-                ANYTHING: openEnded ? 'Anything worthwhile' : 'Anything that fits',
-                CULTURE: 'Museums / Culture',
-                FOOD: 'Food / Coffee',
-                SHOPPING: 'Shopping',
-                OUTDOORS: 'Outdoors',
-                SIGHTSEEING: 'Sightseeing',
-                RELAXATION: 'Relaxation',
-                ENTERTAINMENT: 'Entertainment',
-              }).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {preference === 'SHOPPING' && (
+          <h3>{STEP.mode}. Travel mode</h3>
+          <select
+            aria-label="Travel mode"
+            className="explore-field"
+            value={settings.mode}
+            onChange={event => changeJourneyMode(setMode, event.target.value)}
+          >
+            {Object.keys(MODE_LABELS).map(value => (
+              <option key={value} value={value}>{modeOptionLabel(value, allowedModes)}</option>
+            ))}
+          </select>
+          {modeRefused && <p role="alert">{modeRefused}</p>}
+        </section>
+        <details className="explore-card explore-details">
+          <summary>{STEP.more}. More options</summary>
+          {!openEnded && (
             <label className="explore-field">
-              Shopping intent <span>Optional</span>
-              <select value={intent} onChange={event => changeInput(setIntent, event.target.value)}>
-                <option value="">All shopping</option>
-                {Object.entries({
-                  MALLS: 'Malls',
-                  LOCAL_MARKETS: 'Local markets',
-                  FASHION: 'Fashion',
-                  ELECTRONICS: 'Electronics',
-                  BOOKS_STATIONERY: 'Books / stationery',
-                }).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
+              Exploration mode
+              <select
+                value={workflow}
+                onChange={event => {
+                  keepingStartingPoint(() => {
+                    clearSelectedWindow();
+                    setWorkflow(event.target.value);
+                    setScenarioLead('');
+                    loadContext();
+                  });
+                }}
+              >
+                <option value="AUTO">Automatic · plan around a commitment when available</option>
+                <option value="COMMITMENT_AWARE">Fit around my next booking</option>
               </select>
             </label>
           )}
-        </section>
-        <section className="explore-card">
-          <h3>5. Travel mode</h3>
-          <label className="explore-field">
-            Travel mode
-            <select value={mode} onChange={event => changeJourneyMode(setMode, event.target.value)}>
-              <option value="WALK">Walking</option>
-              <option value="DRIVE">Driving</option>
-              <option value="TRANSIT">Transit</option>
-            </select>
-          </label>
-        </section>
-        <details className="explore-card explore-details">
-          <summary>6. More options</summary>
-          <label className="explore-field">
-            Exploration mode
-            <select
-              value={workflow}
-              onChange={event => {
-                clearSelectedWindow();
-                setWorkflow(event.target.value);
-                setScenarioLead('');
-                if (event.target.value !== 'OPEN_ENDED') loadContext();
-              }}
-            >
-              <option value="AUTO">Automatic · plan around a commitment when available</option>
-              <option value="COMMITMENT_AWARE">Commitment-aware · check a bounded schedule</option>
-              <option value="OPEN_ENDED">Open-ended · discover without a deadline</option>
-            </select>
-          </label>
           <label className="explore-field">
             Minimum visit <span>Optional · minutes</span>
             <input
@@ -3271,7 +2852,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               onChange={event => changeInput(setMinimum, event.target.value)}
             />
           </label>
-          {!openEnded && windowCommitment(opportunity) && (
+          {!openEnded && (windowCommitment(opportunity) || opportunity?.after) && (
             <details className="explore-details">
               <summary>Additional arrival settings</summary>
               <p className="explore-muted">
@@ -3314,44 +2895,25 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             {error}
           </p>
         )}
-        <div className="explore-search">
-          <h3>7. Find places that fit</h3>
-          <button
-            className="explore-primary"
-            disabled={
-              endingNotReady ||
-              !validRequestedStart ||
-              (needsAdjustedStart && !startTimeSupported) ||
-              commitmentNotReady ||
-              busy ||
-              contextLoading ||
-              locating ||
-              !userId ||
-              !originSelected ||
-              (!openEnded && (!opportunity || !selectableWindow(opportunity)))
-            }
-            type="submit"
-          >
-            {busy
-              ? comparisonRequest.current
-                ? 'Comparing plans…'
-                : 'Finding options…'
-              : openEnded
-                ? 'Discover places'
-                : 'Find places that fit'}
-          </button>
-          {whyFindIsOff && <p className="explore-muted" role="status" data-testid="find-disabled-reason">{whyFindIsOff}</p>}
-          <p className="explore-muted">
-            {openEnded
-              ? 'Outbound travel and opening-hours evidence; no arrival deadline.'
-              : opportunity && !windowCommitment(opportunity)
-                ? 'Travel and opening hours are checked against the selected window; no onward commitment is assumed.'
-                : 'Travel, opening hours and your arrival deadline are checked together.'}
-          </p>
-        </div>
+        <FindPlaces
+          step={STEP.find}
+          disabled={findDisabled}
+          busy={busy}
+          comparing={Boolean(comparisonRequest.current)}
+          openEnded={openEnded}
+          boundedWindow={Boolean(opportunity && !windowCommitment(opportunity))}
+          whyDisabled={whyFindIsOff}
+        />
       </form>
       <section className="explore-results" aria-labelledby="explore-results-title" aria-live="polite">
         <h2 id="explore-results-title">Recommendations</h2>
+        {withoutPreferences && <p className="explore-muted">Showing places without your preferences.</p>}
+        <ExploreRecommendationNotice
+          notes={result?.recommendation}
+          hasPlaces={!!hasRecommendations}
+          searchStopped={Boolean(searchFailure) || searchStoppedByLimit(result)}
+          onShowWithoutPreferences={showWithoutPreferences}
+        />
         {busy && !comparisonRequest.current ? (
           <p className="status-message">Checking nearby places and travel time…</p>
         ) : !result && searchFailure ? (
@@ -3388,6 +2950,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           </div>
         ) : (
           <>
+            {staleMessage && <p className="explore-notice" role="status">{staleMessage}</p>}
+            {transitTimetablesMissing(searchInputs?.mode, [...(result.feasible || []), ...(result.conditional || []), ...(result.openEnded
+              || [])])
+              && <p className="explore-notice" role="status">{NO_TRANSIT_TIMETABLE}</p>}
+            <SortChoice value={sortBy} onChange={chooseSort} />
             {result.contextStatus === 'OPEN_ENDED' ? (
               <>
                 <p className="explore-muted">
@@ -3404,7 +2971,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 </p>
                 <div className="explore-result-grid">
                   {result.openEnded.some(c => c.outbound && c.openingHoursEvidence === 'PUBLISHED_OPEN_AT_ARRIVAL') ? (
-                    result.openEnded.filter(c => c.outbound && c.openingHoursEvidence === 'PUBLISHED_OPEN_AT_ARRIVAL').map(candidateCard)
+                    <SpreadByKind
+ candidates={inChosenOrder(result.openEnded.filter(c => c.outbound && c.openingHoursEvidence === 'PUBLISHED_OPEN_AT_ARRIVAL'))}
+ renderCard={candidateCard} fits={result.recommendation?.placeFits} />
                   ) : (
                     <p className="explore-card explore-muted">
                       No relevant options with verified opening at your arrival were found. We won’t fill this list with unrelated
@@ -3441,7 +3010,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 <p className="explore-muted">Calculated to fit your window. Entry availability is not guaranteed.</p>
                 <div className="explore-result-grid">
                   {result.feasible.length ? (
-                    result.feasible.map(candidateCard)
+                    <SpreadByKind candidates={inChosenOrder(result.feasible)} renderCard={candidateCard}
+ fits={result.recommendation?.placeFits} />
                   ) : (
                     <p className="explore-card explore-muted">
                       No relevant places with a verified schedule fit were found. Check the possibilities below, candidate evidence, or
@@ -3456,7 +3026,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 <p className="explore-muted">These may fit, but some facts still need confirmation.</p>
                 <div className="explore-result-grid">
                   {result.conditional.length ? (
-                    result.conditional.map(candidateCard)
+                    <SpreadByKind candidates={inChosenOrder(result.conditional)}
+ before={inChosenOrder(result.feasible)} renderCard={candidateCard}
+                      fits={result.recommendation?.placeFits} />
                   ) : (
                     <p className="explore-card explore-muted">No additional conditional possibilities were found.</p>
                   )}
@@ -3471,23 +3043,31 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             )}
             {!openEnded && searchInputs?.opportunity && (
               <ExploreActivityPlan
-                key={`${tripId}:${userId}:${opportunity?.id}:${requestVersion.current}`}
+                key={planPanelKey(tripId, userId, opportunity?.id)}
                 tripId={tripId}
+                stale={staleMessage}
+                initialRows={planRows.current.key === planPanelKey(tripId, userId, opportunity?.id) ? planRows.current.rows : []}
+                onRowsChange={rows => { planRows.current = { key: planPanelKey(tripId, userId, opportunity?.id), rows }; }}
                 context={searchInputs}
-                candidates={[...result.feasible, ...result.conditional]}
+                candidates={withoutHidden([...result.feasible, ...result.conditional], hiddenIds)}
                 timeZone={opportunity?.timeZone}
-                onAdded={data => {
-                  setPlanAdded(
-                    `Added ${data.itineraryItemIds.length} planned activities. Open Itinerary to view them. No reservation was created.`
-                  );
+                startPlace={selectedPlaceTimezone}
+                suggestedStart={suggestedPlanStart(opportunity)}
+                onAdded={async (data, lastEndsAt) => {
+                  const day = selectedDay;
+                  setPlanAdded(addedMessage(true));
+                  planRows.current = { key: '', rows: [] };
                   clearSelectedWindow();
-                  loadOpportunities(false, null, true);
+                  const fresh = await loadOpportunities(false, null, true);
+                  const next = windowAfterAdd(fresh?.opportunities, lastEndsAt, day, selectableWindow, windowCalendarDate);
+                  if (next) chooseOpportunity(next);
+                  else setPlanAdded(addedMessage(null));
                   onItineraryChanged?.();
                 }}
               />
             )}
             {(result.discovery?.remaining > 0 || result.discovery?.widerSearchAvailable) && (
-              <button type="button" disabled={busy || expired} onClick={event => explore(event, true)}>
+              <button type="button" disabled={busy || expired || Boolean(staleMessage)} onClick={event => explore(event, true)}>
                 {result.discovery.remaining > 0
                   ? `Explore more places (${result.discovery.remaining} not yet assessed)`
                   : 'Search wider area'}
@@ -3495,11 +3075,19 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             )}
           </>
         )}
+        {!busy && <NotesLeftOutLine result={result} onBringBack={bringBackFromNotes} />}
+        {!busy && <AvoidedHiddenLine result={result} />}
+        {!busy && <BeyondLimitLine result={result} />}
+        {!busy && combineCuisineNotices(result?.recommendation?.notices).line && (
+          <p className="explore-muted">{combineCuisineNotices(result.recommendation.notices).line}</p>
+        )}
         <RestPlanner
           ref={restPlanner}
           key={`${tripId}|${actorId}|${userId}`}
           tripId={tripId}
-          visible={hasRecommendations && !expired && !openEnded}
+          visible={
+            hasRecommendations && !expired && !staleMessage && !openEnded && Boolean(windowCommitment(opportunity) || opportunity?.after)
+          }
           result={result}
           opportunity={opportunity}
           searchInputs={searchInputs}
@@ -3512,7 +3100,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           modeOverride={modeOverride}
           attribution={attribution}
         />
-        {hasRecommendations && !expired && !resolutionNeeded && (
+        {hasRecommendations && !expired && !staleMessage && !resolutionNeeded && (
           <details className="explore-card explore-details" open={compareIds.length > 0 || Boolean(comparison) || undefined}>
             <summary>Compare destinations & what-if plans</summary>
             {error && showComparisonError && (
@@ -3521,8 +3109,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               </p>
             )}
             <p className="explore-muted">
-              Select up to two destinations. Compare them under one refreshed baseline, then evaluate an alternative. Routes are estimates;
-              unknown facts remain unknown.
+              Pick two places to see them side by side, then try 'what if' - leave later or travel another way.
             </p>
             <button type="button" onClick={() => compare(false)} disabled={busy || !compareIds.length}>
               {busy ? 'Comparing…' : 'Compare selected destinations'}
@@ -3537,20 +3124,22 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 intent={searchInputs.intent}
               >
                 <section className="explore-whatif-controls" aria-labelledby="explore-whatif-title">
-                  <h4 id="explore-whatif-title">What would change?</h4>
+                  <h4 id="explore-whatif-title">What if you…</h4>
                   <div className="explore-grid">
                     <label className="explore-field">
-                      Alternative travel mode
+                      Travel another way
                       <select value={scenarioMode} onChange={event => changeScenario(setScenarioMode, event.target.value)}>
-                        {Object.entries(modeLabels).map(([value, label]) => (
+                        <option value="">Same as now ({modeLabels[searchInputs.mode]})</option>
+                        {Object.keys(modeLabels).map(value => (
                           <option key={value} value={value}>
-                            {label}
+                            {modeOptionLabel(value, allowedModes)}
                           </option>
                         ))}
                       </select>
                     </label>
+                    {scenarioNote && <p className="explore-muted" role="status">{scenarioNote}</p>}
                     <label className="explore-field">
-                      Leave later (minutes)
+                      Leave later by (minutes)
                       <input
                         type="number"
                         min="0"
@@ -3560,6 +3149,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                         onChange={event => changeScenario(setDelay, event.target.value)}
                       />
                     </label>
+                    <details className="explore-details">
+                      <summary>More options</summary>
                     <label className="explore-field">
                       Alternative minimum visit
                       <input
@@ -3584,7 +3175,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                         />
                       </label>
                     )}
-                  </div>
                   <details className="explore-details">
                     <summary>Choose an exact alternative departure</summary>
                     <label className="explore-field">
@@ -3595,7 +3185,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                         Alternative departure timezone
                         <input
                           value={scenarioZone}
-                          placeholder="e.g. Asia/Kolkata"
+                          placeholder="e.g. Area/City"
                           onChange={event => {
                             changeScenario(setScenarioZone, event.target.value);
                           }}
@@ -3609,12 +3199,10 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                       help="Overrides the delay above. Clear to return to a relative delay."
                     />
                   </details>
-                  <p className="explore-muted">
-                    Edits do not call providers. Evaluate explicitly to refresh both plans for their exact departure times. If the previous
-                    departure is past, the baseline is clearly labelled as refreshed.
-                  </p>
+                    </details>
+                  </div>
                   <button type="button" onClick={() => compare(true)} disabled={busy}>
-                    {busy ? 'Evaluating…' : 'Evaluate what-if'}
+                    {busy ? 'Checking…' : 'Show what changes'}
                   </button>
                 </section>
               </ExploreComparisons>
@@ -3623,7 +3211,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         )}
         {result && (
           <>
-            <details className="explore-details">
+            {debugOn() && <details className="explore-details">
               <summary>Search context & verification notes</summary>
               <p>
                 Assessed {time(result.assessedAt)} · valid until {time(result.expiresAt)}.
@@ -3635,7 +3223,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                   <p>Timezone source: {commitment.timezoneSource.replaceAll('_', ' ').toLowerCase()}.</p>
                 </>
               )}
-              {!['OPEN_ENDED', 'READY', 'NO_FUTURE_COMMITMENT'].includes(result.contextStatus) && (
+              {BLOCKING_CONTEXT_STATUSES.has(result.contextStatus) && (
                 <p>
                   Search is blocked for {commitment?.title || 'the selected traveler'}. Resolve the issue shown in the commitment section,
                   then retry. Other search inputs and per-item timezone confirmations are retained.
@@ -3680,7 +3268,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                   </details>
                 </>
               )}
-            </details>
+            </details>}
             <p className="explore-google" translate="no">
               Google Maps
             </p>
