@@ -15,7 +15,6 @@ public class WatchSettings {
         this.enabled = enabled;
     }
 
-    /** True when the scheduled watch work should run. */
     public boolean enabled() {
         return enabled;
     }

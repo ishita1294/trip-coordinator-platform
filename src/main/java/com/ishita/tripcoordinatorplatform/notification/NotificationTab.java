@@ -5,10 +5,7 @@ import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * The three tabs of the Updates inbox. Each tab shows some of the message kinds:
- * "all" shows everything, "mentions" only mentions and "actions" only things to do.
- */
+/** The tabs of the Updates inbox, each showing some of the message kinds. */
 public enum NotificationTab {
     ALL(EnumSet.allOf(NotificationKind.class)),
     MENTIONS(EnumSet.of(NotificationKind.MENTION)),
@@ -20,7 +17,6 @@ public enum NotificationTab {
         this.kinds = kinds;
     }
 
-    /** The message kinds this tab shows. */
     public Set<NotificationKind> kinds() {
         return kinds;
     }

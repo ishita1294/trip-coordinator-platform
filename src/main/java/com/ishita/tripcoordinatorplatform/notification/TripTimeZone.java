@@ -14,8 +14,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Works out which time zone a trip is "in" right now, using the time zones saved on its destinations.
- * It never guesses: if the trip has no usable zone, or is split across zones with no clear current one,
- * the answer is empty.
+ * The answer is empty when the trip has no usable zone, or is split across zones with no clear current one.
  */
 @Component
 public class TripTimeZone {
