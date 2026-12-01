@@ -2,8 +2,11 @@ package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.model.TravelDocument;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentProcessingStatus;
+import com.ishita.tripcoordinatorplatform.notification.DocumentNotices;
 import com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,14 +17,18 @@ import java.util.UUID;
 
 @Service
 public class DocumentProcessingFailureService {
+    private static final Logger log = LoggerFactory.getLogger(DocumentProcessingFailureService.class);
 
     private final TravelDocumentRepository documents;
     private final DocumentProcessingOutboxRepository outbox;
+    private final DocumentNotices notices;
 
     public DocumentProcessingFailureService(TravelDocumentRepository documents,
-            DocumentProcessingOutboxRepository outbox) {
+            DocumentProcessingOutboxRepository outbox,
+            DocumentNotices notices) {
         this.outbox = outbox;
         this.documents = documents;
+        this.notices = notices;
     }
 
     public enum FailureResult { OWNERSHIP_LOST, RETRY, FAILED }
@@ -56,6 +63,7 @@ public class DocumentProcessingFailureService {
         document.setProcessingStatus(TravelDocumentProcessingStatus.FAILED);
         document.setProcessingFailedAt(Instant.now());
         markJobFailed(document);
+        tellUploader(document);
         return FailureResult.FAILED;
     }
 
@@ -74,7 +82,17 @@ public class DocumentProcessingFailureService {
         document.setProcessingFailedAt(java.time.Instant.now());
         document.setProcessingAttemptId(null);document.setProcessingStartedAt(null);
         markJobFailed(document);
+        tellUploader(document);
         return true;
+    }
+
+    // A failed notice is only logged, so it cannot undo the saved failure.
+    private void tellUploader(TravelDocument document) {
+        try {
+            notices.readingFailed(document);
+        } catch (RuntimeException problem) {
+            log.warn("Could not queue the 'could not be read' notice for document {}", document.getId(), problem);
+        }
     }
 
     private void markJobFailed(TravelDocument document) {
