@@ -12,11 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * Creates and manages the messages in people's Updates inbox.
- * Creating is "only if not already there", reading is always limited to the person's own messages,
- * and ordinary messages created during quiet hours (22:00-07:00 trip time) are held until 07:00.
- */
+/** The messages in people's Updates inbox. Ordinary messages created during quiet hours are held until 07:00. */
 @Service
 public class NotificationService {
     static final int PAGE_SIZE = 30;
@@ -49,7 +45,7 @@ public class NotificationService {
         return added == 1;
     }
 
-    /** One page of the person's visible messages, newest first. {@code before} is the cursor from the previous page. */
+    /** {@code before} is the cursor returned with the previous page. */
     @Transactional
     public NotificationPage inbox(Long userId, NotificationTab tab, boolean unreadOnly, String before) {
         closeFinishedActions(userId);
@@ -62,7 +58,6 @@ public class NotificationService {
         return new NotificationPage(shown.stream().map(NotificationResponse::from).toList(), next);
     }
 
-    /** How many visible messages the person has not read yet. */
     @Transactional
     public long unreadCount(Long userId) {
         closeFinishedActions(userId);
@@ -78,19 +73,17 @@ public class NotificationService {
         return true;
     }
 
-    /** Marks all the person's visible messages as read, optionally only those on one tab. Returns how many changed. */
+    /** Marks the person's visible messages (on one tab, or all) as read; returns how many changed. */
     @Transactional
     public int markAllRead(Long userId, NotificationTab tab) {
         return notifications.markAllRead(userId, tab.kinds(), now());
     }
 
-    /** Marks the person's message with this dedupe key as done (and read). Returns how many changed. */
     @Transactional
     public int markDone(Long userId, String dedupeKey) {
         return notifications.markDone(userId, dedupeKey, now());
     }
 
-    /** Ticks off "document is ready to review" actions whose document was confirmed or deleted since. */
     private void closeFinishedActions(Long userId) {
         notifications.closeFinishedDocumentActions(userId, now());
     }

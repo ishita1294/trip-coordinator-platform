@@ -38,7 +38,6 @@ public class NotificationController {
         return Map.of("count", notifications.unreadCount(current.require().getId()));
     }
 
-    /** Marks one message as read. */
     @PostMapping("/{id}/read")
     public ResponseEntity<Void> markRead(@PathVariable Long id) {
         if (!notifications.markRead(current.require().getId(), id))
