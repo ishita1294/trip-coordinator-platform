@@ -4,45 +4,65 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /** The messages in people's Updates inbox. Ordinary messages created during quiet hours are held until 07:00. */
 @Service
 public class NotificationService {
     static final int PAGE_SIZE = 30;
+    private static final Set<String> PUSH_WORTHY_TYPES = Set.of("BOOKING_COMING_UP", "FLIGHT_TOMORROW", "FLIGHT_TODAY", "HOTEL_CHECK_IN",
+            "HOTEL_CHECK_OUT", "TRIP_STARTS_TOMORROW", "DOCUMENT_READY", "DOCUMENT_READING_FAILED");
     private static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
 
     private final NotificationRepository notifications;
     private final TripTimeZone tripTimeZone;
     private final Clock clock;
+    private final WebPushSender push;
 
-    /** The clock is optional: the real app uses the system clock, and tests may supply one that tells a chosen time. */
-    @Autowired
-    public NotificationService(NotificationRepository notifications, TripTimeZone tripTimeZone, ObjectProvider<Clock> clock) {
+    public NotificationService(NotificationRepository notifications, TripTimeZone tripTimeZone, ObjectProvider<Clock> clock,
+                               WebPushSender push) {
         this.notifications = notifications;
         this.tripTimeZone = tripTimeZone;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
+        this.push = push;
     }
 
-    /**
-     * Adds the message unless this user already has one with the same dedupe key.
-     * Safe to call twice, or from two copies of the app at once. Returns true only when a new message was added.
-     */
+    // Returns true only if the message was added; a new push-worthy one that is visible now is pushed after the commit.
     @Transactional
     public boolean createIfNotThere(NewNotification message) {
         Instant created = now();
+        String body = message.body() == null ? "" : message.body();
         var zone = message.urgent() ? null : tripTimeZone.at(message.tripId(), created).orElse(null);
         Instant showFrom = QuietHours.showFrom(created, zone, message.urgent());
         int added = notifications.insertIfNotThere(message.userId(), message.tripId(), message.kind().name(), message.type(),
-                message.title(), message.body() == null ? "" : message.body(), message.link(), created,
+                message.title(), body, message.link(), created,
                 showFrom.truncatedTo(ChronoUnit.MICROS), message.dedupeKey());
+        if (added == 1 && PUSH_WORTHY_TYPES.contains(message.type()) && !showFrom.isAfter(created))
+            sendPushAfterSave(message, body);
         return added == 1;
+    }
+
+    private void sendPushAfterSave(NewNotification message, String body) {
+        Runnable send = () -> push.send(message.userId(), new WebPushSender.Message(message.title(), body,
+                message.link(), message.dedupeKey(), message.urgent()));
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
     }
 
     /** {@code before} is the cursor returned with the previous page. */
