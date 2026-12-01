@@ -130,6 +130,7 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}/explore/rest-plan",
                                 "/trips/{id:[0-9]+}/explore/scenarios",
                                 "/trips/{id:[0-9]+}/explore/window-preview",
+                                "/trips/{id:[0-9]+}/explore/assistant-plan-context",
                                 "/trips/{id:[0-9]+}/explore/plan/preview",
                                 "/trips/{id:[0-9]+}/explore/plan/apply"
                         ).authenticated()
