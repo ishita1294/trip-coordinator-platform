@@ -10,6 +10,7 @@ import ExploreTab from './components/ExploreTab.jsx';
 import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
 import TravelAssistant from './components/TravelAssistant.jsx';
 import NotificationBell from './components/NotificationBell.jsx';
+import PushToggle from './components/PushToggle.jsx';
 import { logout } from './auth/session.js';
 
 
@@ -69,7 +70,7 @@ function App({ currentUser }) {
   }
 
   const accountBar = <div className="account-bar"><span>{currentUser.name}</span>
-    <NotificationBell onOpen={openFromNotification} />
+    <NotificationBell onOpen={openFromNotification} /><PushToggle />
     <button type="button" onClick={logout}>Sign out / switch account</button></div>;
   const selectedTrip = membershipActor===currentUserId && trips.find((trip) => trip.id === selectedTripId);
   const assistantPanel=activeTab==='assistant' && <section className="app-shell" key={`assistant:${currentUserId}`}>
