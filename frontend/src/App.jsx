@@ -9,6 +9,8 @@ import ItineraryDetailModal from './components/ItineraryDetailModal.jsx';
 import ExploreTab from './components/ExploreTab.jsx';
 import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
 import TravelAssistant from './components/TravelAssistant.jsx';
+import NotificationBell from './components/NotificationBell.jsx';
+import { logout } from './auth/session.js';
 
 
 
@@ -61,16 +63,28 @@ function App({ currentUser }) {
     if(!tripsLoading && membershipActor===currentUserId && trips.some(trip=>trip.id===selectedTripId))writeUiSession(selectionKey,{tripId:selectedTripId});
   },[tripsLoading,membershipActor,currentUserId,selectedTripId,trips,selectionKey]);
 
+  function openFromNotification(notification) {
+    if (trips.some(trip => trip.id === notification.tripId)) setSelectedTripId(notification.tripId);
+    setActiveTab(notification.type.startsWith('DOCUMENT_') ? 'documents' : 'itinerary');
+  }
+
+  const accountBar = <div className="account-bar"><span>{currentUser.name}</span>
+    <NotificationBell onOpen={openFromNotification} />
+    <button type="button" onClick={logout}>Sign out / switch account</button></div>;
   const selectedTrip = membershipActor===currentUserId && trips.find((trip) => trip.id === selectedTripId);
   const assistantPanel=activeTab==='assistant' && <section className="app-shell" key={`assistant:${currentUserId}`}>
     <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null} />
   </section>;
   if (!selectedTrip) {
-    return <><main className="app-shell"><button type="button" onClick={()=>setActiveTab('assistant')}>Ask AI</button><p className={`status-message${tripError ? ' error' : ''}`}>
+    return <>{accountBar}
+      <main className="app-shell">
+      <button type="button" onClick={()=>setActiveTab('assistant')}>Ask AI</button>
+      <p className={`status-message${tripError ? ' error' : ''}`}>
       {tripsLoading ? 'Loading trips...' : tripError || (trips.length?'Choose a trip to continue.':'No trips found for this user.')}
     </p>{!tripsLoading && membershipActor===currentUserId && trips.length>0 && <label>Your trip<select value="" onChange={event=>setSelectedTripId(Number(event.target.value))}><option value="">Choose a trip</option>{trips.map(trip=><option key={trip.id} value={trip.id}>{trip.name}</option>)}</select></label>}{!tripsLoading && <CreateTrip onCreated={() => setReload(value=>value+1)} />}</main>{assistantPanel}</>;
   }
-  return <><CreateTrip onCreated={() => setReload(value=>value+1)} />
+  return <>{accountBar}
+    <CreateTrip onCreated={() => setReload(value=>value+1)} />
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips}
                         onTripChange={setSelectedTripId} onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />{assistantPanel}</>;
 }

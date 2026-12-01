@@ -642,6 +642,14 @@ h3 {
 .explore-local-time legend { font-weight: 600; padding: 0 4px; }
 
 .account-bar {display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:8px 24px;font-size:14px;}
+.notification-bell {position:relative;}
+.notification-panel {
+  position:absolute;right:0;top:100%;z-index:10;width:320px;max-height:420px;overflow:auto;
+  padding:8px;background:white;border:1px solid #dce2e8;border-radius:8px;text-align:left;
+}
+.notification-panel ul {list-style:none;margin:0;padding:0;}
+.notification-panel li button {display:grid;gap:2px;width:100%;text-align:left;}
+.notification-unread {font-weight:600;}
 .auth-panel {max-width:520px;margin:48px auto;padding:24px;border:1px solid #dce2e8;border-radius:12px;background:white;}
 
 .create-trip {margin:8px 24px;font-size:14px;} .create-trip form {display:flex;flex-wrap:wrap;gap:12px;padding:12px 0;align-items:end;} .create-trip label {display:grid;gap:4px;}
