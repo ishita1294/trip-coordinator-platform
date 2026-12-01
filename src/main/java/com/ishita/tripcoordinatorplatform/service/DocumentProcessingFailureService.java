@@ -1,11 +1,14 @@
 package com.ishita.tripcoordinatorplatform.service;
 
+import com.ishita.tripcoordinatorplatform.model.TravelDocument;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentProcessingStatus;
+import com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -13,10 +16,10 @@ import java.util.UUID;
 public class DocumentProcessingFailureService {
 
     private final TravelDocumentRepository documents;
-    private final com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository outbox;
+    private final DocumentProcessingOutboxRepository outbox;
 
     public DocumentProcessingFailureService(TravelDocumentRepository documents,
-            com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository outbox) {
+            DocumentProcessingOutboxRepository outbox) {
         this.outbox = outbox;
         this.documents = documents;
     }
@@ -24,7 +27,7 @@ public class DocumentProcessingFailureService {
     public enum FailureResult { OWNERSHIP_LOST, RETRY, FAILED }
     public static final String EXTRACTION_TIMEOUT = "EXTRACTION_TIMEOUT";
 
-    // Row lock serializes the decision with claims/finalization. Only the current attempt may write.
+    // The row lock orders this with claims and finalization; only the current attempt writes.
     @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
     public FailureResult recordFailure(Long documentId, UUID attemptId, String code,
                                        boolean terminal, int invalidOutputLimit, int maxAttempts) {
@@ -42,13 +45,18 @@ public class DocumentProcessingFailureService {
                 || document.getProcessingFailureCount() >= maxAttempts || document.getProcessingInvalidOutputCount() >= invalidOutputLimit
                 // This durable per-job count survives restarts and intervening non-timeout failures.
                 || (EXTRACTION_TIMEOUT.equals(code) && document.getProcessingExtractionTimeoutCount() >= 2);
-        document.setProcessingStatus(failed ? TravelDocumentProcessingStatus.FAILED : TravelDocumentProcessingStatus.QUEUED);
         document.setProcessingLastErrorCode(code);
-        document.setProcessingFailedAt(failed ? java.time.Instant.now() : null);
         document.setProcessingAttemptId(null);
         document.setProcessingStartedAt(null);
-        if (failed) markJobFailed(document);
-        return failed ? FailureResult.FAILED : FailureResult.RETRY;
+        if (!failed) {
+            document.setProcessingStatus(TravelDocumentProcessingStatus.QUEUED);
+            document.setProcessingFailedAt(null);
+            return FailureResult.RETRY;
+        }
+        document.setProcessingStatus(TravelDocumentProcessingStatus.FAILED);
+        document.setProcessingFailedAt(Instant.now());
+        markJobFailed(document);
+        return FailureResult.FAILED;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
@@ -69,9 +77,9 @@ public class DocumentProcessingFailureService {
         return true;
     }
 
-    private void markJobFailed(com.ishita.tripcoordinatorplatform.model.TravelDocument document) {
+    private void markJobFailed(TravelDocument document) {
         if (document.getProcessingJobId() == null) {
-            // Legacy bodies lack a job reference; no new queue request can occur while the document lock is held.
+            // Older queue messages carry no job ID; the document lock stops a new request being queued meanwhile.
             outbox.markLatestLegacyJobFailed(document.getId(),document.getProcessingFailedAt());
         } else if (outbox.markGenerationFailed(document.getId(),document.getProcessingJobId(),document.getProcessingFailedAt()) != 1) {
             throw new IllegalStateException("Processing job provenance is unavailable; failure transaction rolled back");

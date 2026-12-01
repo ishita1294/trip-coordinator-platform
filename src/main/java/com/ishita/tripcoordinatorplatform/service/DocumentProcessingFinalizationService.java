@@ -7,6 +7,7 @@ import com.ishita.tripcoordinatorplatform.model.TravelDocumentExtraction;
 import com.ishita.tripcoordinatorplatform.notification.DocumentReadyNotices;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentType;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentExtractionRepository;
+import com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
 import com.ishita.tripcoordinatorplatform.response.TravelDocumentProcessingResponse;
 import org.springframework.stereotype.Service;
@@ -21,15 +22,17 @@ public class DocumentProcessingFinalizationService {
 
     private final TravelDocumentRepository documents;
     private final TravelDocumentExtractionRepository extractions;
-    @org.springframework.beans.factory.annotation.Autowired private com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository jobs;
+    private final DocumentProcessingOutboxRepository jobs;
     /** Tells the uploader "this document is ready to review" once the reading is saved (absent when built by hand in a test). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DocumentReadyNotices readyNotices;
 
     public DocumentProcessingFinalizationService(TravelDocumentRepository documents,
-                                               TravelDocumentExtractionRepository extractions) {
+            TravelDocumentExtractionRepository extractions,
+            DocumentProcessingOutboxRepository jobs) {
         this.documents = documents;
         this.extractions = extractions;
+        this.jobs = jobs;
     }
 
     @Transactional(timeout = 10)
