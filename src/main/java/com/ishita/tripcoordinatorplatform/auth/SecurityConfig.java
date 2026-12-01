@@ -172,6 +172,8 @@ public class SecurityConfig {
                         ).authenticated()
                         .requestMatchers(HttpMethod.PUT,"/me").authenticated()
                         // The signed-in user's own Updates inbox; the service only ever touches that user's rows.
+                        .requestMatchers(HttpMethod.GET, "/me/push/public-key").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/me/push-subscriptions", "/me/push-subscriptions/remove").authenticated()
                         .requestMatchers(HttpMethod.GET, "/me/notifications", "/me/notifications/unread-count").authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/me/notifications/{id:[0-9]+}/read", "/me/notifications/read-all").authenticated()
