@@ -62,6 +62,8 @@ function SuggestedResolutions({ conflict, item, otherTitle, suggestions, applyin
 }
 
 function ItineraryDetailModal({ item,
+                                placeName,
+                                attribution,
                                 conflicts,
                                 resolutionSuggestions,
                                 visibleSuggestionConflictId,
@@ -99,7 +101,8 @@ function ItineraryDetailModal({ item,
           </button>
         </div>
 
-        <h2 id="detail-title">{cleanTitle(item.title)}</h2>
+        <h2 id="detail-title">{placeName || cleanTitle(item.title)}</h2>
+        {placeName && attribution && <p className="explore-attribution">{attribution}</p>}
         <dl className="detail-list">
           <Fact label="When" value={whenText(item)} />
           {facts?.arrivalTime && <Fact label={facts.arrivalLabel} value={facts.arrivalTime} />}

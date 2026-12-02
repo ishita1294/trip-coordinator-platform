@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
-import { createItem, deleteItem, explainItemError, loadFreeTime, loadSuggestedZone, updateItem } from '../api/itineraryApi.js';
+import {
+  createItem, deleteItem, explainItemError, loadFreeTime, loadPlaceNames, loadSuggestedZone, updateItem,
+} from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
 import ConflictTable from './ConflictTable.jsx';
@@ -51,6 +53,15 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  // Google names are looked up live and kept only here, never in browser storage.
+  const [placeNames, setPlaceNames] = useState({ names: {}, attribution: '' });
+  const latestNames = useRef(0);
+
+  async function refreshNames() {
+    const request = ++latestNames.current;
+    const found = await loadPlaceNames(trip.id);
+    if (request === latestNames.current) setPlaceNames(found);
+  }
 
   async function reload() {
     try {
@@ -67,7 +78,8 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   }
   const resolution = useConflictResolution({ tripId: trip.id, memberId: trip.memberId, reloadItinerary: reload,
     updateSelectedItem: updated => setSelectedItem(current => (current?.id === updated.id ? updated : current)) });
-  useEffect(() => { reload(); }, [reloadKey]);
+  useEffect(() => { reload().then(loaded => { if (loaded) refreshNames(); }); }, [reloadKey]);
+  const shownNames = Object.keys(placeNames.names).length > 0;
 
   const openConflicts = useMemo(() => data.conflicts.filter(conflict => conflict.status === 'OPEN'), [data.conflicts]);
   const days = useMemo(() => {
@@ -104,6 +116,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
       const saved = form.item ? await updateItem(trip.id, form.item.id, values)
         : await createItem(trip.id, { ...values, forMembers }, trip.memberId);
       const loaded = await reload();
+      if (!form.item) refreshNames();
       const saidSaved = `Saved “${cleanTitle(saved.title)}” on ${formatDay(saved.startDateTime)}.`;
       setNotice(clashNotice(saved, loaded?.conflicts || []) || saidSaved);
       setForm(null);
@@ -121,6 +134,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
       await deleteItem(trip.id, item.id);
       setSelectedItem(null);
       await reload();
+      refreshNames();
       setNotice(`Removed “${cleanTitle(item.title)}”.`);
     } catch (failure) {
       setNotice(explainItemError(failure, { trip }));
@@ -147,10 +161,12 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
               </div>
             )}
             <div className="timeline">
-              <ItineraryTimeline days={days} conflictedItemIds={conflictedItemIds} highlightedItemIds={highlightedItemIds}
-                selectedItemId={selectedItem?.id} onSelectItem={openItem} onFindThingsToDo={onOpenExplore}
+              <ItineraryTimeline days={days} placeNames={placeNames.names} conflictedItemIds={conflictedItemIds}
+                highlightedItemIds={highlightedItemIds} selectedItemId={selectedItem?.id} onSelectItem={openItem}
+                onFindThingsToDo={onOpenExplore}
                 onAddToDay={(date, window) => openForm({ item: null, preset: presetFor(date, window) })} />
             </div>
+            {shownNames && placeNames.attribution && <p className="explore-attribution">{placeNames.attribution}</p>}
           </section>
 
           {openConflicts.length > 0 && (
@@ -161,7 +177,8 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
           )}
 
           {selectedItem && (
-            <ItineraryDetailModal item={selectedItem} conflicts={selectedItemConflicts} {...resolution}
+            <ItineraryDetailModal item={selectedItem} placeName={placeNames.names[selectedItem.id]}
+              attribution={placeNames.attribution} conflicts={selectedItemConflicts} {...resolution}
               onSuggestResolutions={resolution.suggestResolutions} onApplyResolution={resolution.applyConflictResolution}
               onAskAboutBooking={onAskAbout} onViewOriginalDocument={onViewDocument}
               onEdit={item => openForm({ item, preset: null })} onRemove={removeItem}

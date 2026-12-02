@@ -60,6 +60,19 @@ export async function loadFreeTime(tripId, userId) {
   return { windows: Array.isArray(schedule?.opportunities) ? schedule.opportunities : [], hours: schedule?.hours || null };
 }
 
+/** The current Google names of the Explore stops (item ID to name); a failed lookup just means no names are shown. */
+export async function loadPlaceNames(tripId) {
+  const none = { names: {}, attribution: '' };
+  try {
+    const response = await apiFetch(`/api/trips/${tripId}/itinerary/place-names`);
+    if (!response.ok) return none;
+    const found = await response.json();
+    return { names: found?.names || {}, attribution: found?.attribution || '' };
+  } catch {
+    return none;
+  }
+}
+
 export async function saveItemZone(tripId, itemId, timeZone) {
   const items = await readResponse(await apiFetch(`/api/trips/${tripId}/itinerary/items`), 'Unable to read the itinerary.');
   const item = (Array.isArray(items) ? items : []).find(candidate => candidate.id === itemId);
