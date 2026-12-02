@@ -170,7 +170,7 @@ public class ItineraryItemService {
             throw new CodedStatusException(HttpStatus.BAD_REQUEST, "END_BEFORE_START", REASON_END_BEFORE_START);
         }
 
-        if (exactDuplicateExists(trip, request)) {
+        if (exactDuplicateExists(trip, request, item.getActivity())) {
             throw new CodedStatusException(HttpStatus.CONFLICT, "ALREADY_EXISTS", REASON_ALREADY_EXISTS);
         }
 
@@ -370,7 +370,19 @@ public class ItineraryItemService {
         itineraryItemRepository.delete(existingItem);
     }
 
-    private String normalizeTitle(String title) {
+    /**
+     * Two Explore places are the same when their place IDs match (their stored title is only a label); otherwise the
+     * title and the activity or booking behind them must match.
+     */
+    static boolean sameItem(ItineraryItem existing, Activity existingActivity, Activity requestedActivity,
+            CreateItineraryItemRequest request, boolean sameSource) {
+        String existingPlace = existingActivity == null ? null : existingActivity.getGooglePlaceId();
+        String requestedPlace = requestedActivity == null ? null : requestedActivity.getGooglePlaceId();
+        if (existingPlace != null && requestedPlace != null) return existingPlace.equals(requestedPlace);
+        return sameSource && normalizeTitle(existing.getTitle()).equals(normalizeTitle(request.getTitle()));
+    }
+
+    private static String normalizeTitle(String title) {
         return title
                 .trim()
                 .replaceAll("\\s+", " ")
@@ -379,7 +391,8 @@ public class ItineraryItemService {
 
     private boolean exactDuplicateExists(
             Trip trip,
-            CreateItineraryItemRequest request
+            CreateItineraryItemRequest request,
+            Activity requestedActivity
     ) {
         List<ItineraryItem> candidates =
                 itineraryItemRepository
@@ -411,14 +424,7 @@ public class ItineraryItemService {
 
         for (ItineraryItem existingItem : candidates) {
 
-            boolean sameTitle =
-                    normalizeTitle(existingItem.getTitle())
-                            .equals(normalizeTitle(request.getTitle()));
-
-            Long existingActivityId =
-                    existingItem.getActivity() != null
-                            ? existingItem.getActivity().getId()
-                            : null;
+            Activity existingActivity = existingItem.getActivity();
 
             Long existingReservationId =
                     existingItem.getReservation() != null
@@ -427,13 +433,15 @@ public class ItineraryItemService {
 
             boolean sameSource =
                     Objects.equals(
-                            existingActivityId,
+                            existingActivity != null ? existingActivity.getId() : null,
                             request.getActivityId()
                     )
                             && Objects.equals(
                             existingReservationId,
                             request.getReservationId()
                     );
+
+            boolean sameThing = sameItem(existingItem, existingActivity, requestedActivity, request, sameSource);
 
             Set<Long> existingParticipantIds =
                     participantRepository
@@ -444,8 +452,7 @@ public class ItineraryItemService {
                             )
                             .collect(Collectors.toSet());
 
-            if (sameTitle
-                    && sameSource
+            if (sameThing
                     && existingParticipantIds.equals(requestedParticipantIds)) {
                 return true;
             }

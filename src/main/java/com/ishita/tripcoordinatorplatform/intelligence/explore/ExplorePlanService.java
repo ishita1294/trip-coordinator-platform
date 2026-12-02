@@ -466,28 +466,39 @@ public class ExplorePlanService {
                 var destination = destination(trip, visit.destinationId());
                 if (!Objects.equals(destinationRevision(destination), visit.destinationRevision()))
                     throw stale("Destination dates or timezone changed. Preview again.");
-                var activity = new Activity();
-                activity.setName(visit.name());
-                activity.setEstimatedDurationMinutes(visit.visitMinutes());
-                activity.setGooglePlaceId(visit.placeId());
-                activity.setDescription(withSavedNote(activity.getDescription(), visit.warnings()));
-                var saved = activities.createActivity(trip, destination.getId(), activity);
+                var saved = activities.createActivity(trip, destination.getId(), newActivity(visit));
                 saved.setStatus(ActivityStatus.PLANNED);
-                var item = new CreateItineraryItemRequest();
-                item.setTitle(visit.name());
-                item.setActivityId(saved.getId());
-                item.setStartDateTime(LocalDateTime.ofInstant(visit.startsAt(), ZoneId.of(visit.timeZone())));
-                item.setEndDateTime(LocalDateTime.ofInstant(visit.endsAt(), ZoneId.of(visit.timeZone())));
-                item.setTimeZone(visit.timeZone());
-                // A place from a recommendation is a plan, not a booking, so it can still move.
-                item.setFlexibility(ItineraryItemFlexibility.FLEXIBLE);
-                item.setParticipantIds(List.of(member.getId()));
-                ids.add(items.createItineraryItem(trip, item).getId());
+                ids.add(items.createItineraryItem(trip, newItem(visit, saved.getId(), member.getId())).getId());
             }
             // Items and receipt commit together.
             receipts.save(trip, actor, command.requestId(), digest, ids);
             return new Added(command.requestId(), List.copyOf(ids));
         });
+    }
+
+    /** Shown instead of Google's place name, which is not stored; the place ID is kept. */
+    static final String STOP_LABEL = "Explore stop";
+
+    static Activity newActivity(Visit visit) {
+        var activity = new Activity();
+        activity.setName(STOP_LABEL);
+        activity.setEstimatedDurationMinutes(visit.visitMinutes());
+        activity.setGooglePlaceId(visit.placeId());
+        activity.setDescription(withSavedNote(null, visit.warnings()));
+        return activity;
+    }
+
+    static CreateItineraryItemRequest newItem(Visit visit, Long activityId, Long memberId) {
+        var item = new CreateItineraryItemRequest();
+        item.setTitle(STOP_LABEL);
+        item.setActivityId(activityId);
+        item.setStartDateTime(LocalDateTime.ofInstant(visit.startsAt(), ZoneId.of(visit.timeZone())));
+        item.setEndDateTime(LocalDateTime.ofInstant(visit.endsAt(), ZoneId.of(visit.timeZone())));
+        item.setTimeZone(visit.timeZone());
+        // A place from a recommendation is a plan, not a booking, so it can still move.
+        item.setFlexibility(ItineraryItemFlexibility.FLEXIBLE);
+        item.setParticipantIds(List.of(memberId));
+        return item;
     }
 
     private static IllegalArgumentException invalid(String message) { return new IllegalArgumentException(message); }
