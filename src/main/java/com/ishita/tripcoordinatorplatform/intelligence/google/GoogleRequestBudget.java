@@ -39,8 +39,8 @@ public class GoogleRequestBudget {
     private Instant windowStarted;
     private int hourlyCalls;
 
-    @Value("${app.explore.parallel-evaluations:3}")
-    private int parallelism = 3;
+    @Value("${app.explore.parallel-evaluations:8}")
+    private int parallelism = 8;
 
     private static final class Scope {
         final String kind;
@@ -244,16 +244,12 @@ public class GoogleRequestBudget {
         }
     }
 
-    public int parallelism() {
-        return Math.max(1, Math.min(3, parallelism));
-    }
-
     public <T, R> List<R> parallel(List<T> values, Function<T, R> work) {
         if (values.size() <= 1) {
             return values.stream().map(work).toList();
         }
         var scope = scopes.get();
-        try (var executor = Executors.newFixedThreadPool(Math.min(parallelism(), values.size()))) {
+        try (var executor = Executors.newFixedThreadPool(Math.max(1, Math.min(parallelism, values.size())))) {
             var tasks = values.stream().map(value -> executor.submit(() -> {
                 scopes.set(scope);
                 try {
