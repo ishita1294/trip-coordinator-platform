@@ -140,6 +140,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/trips/{id:[0-9]+}/itinerary",
                                 "/trips/{id:[0-9]+}/itinerary/items",
+                                "/trips/{id:[0-9]+}/itinerary/place-names",
                                 "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}/participants",
                                 "/trips/{id:[0-9]+}/members/{member:[0-9]+}/itinerary/conflicts",
                                 "/trips/{id:[0-9]+}/reservations",
