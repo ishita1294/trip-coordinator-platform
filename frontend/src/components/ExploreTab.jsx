@@ -38,6 +38,8 @@ import {
   currentContextStatus, statusLine, meetingPointState, shouldResolveMeetingPoint,
 } from '../utils/meetingPointState.js';
 import { meetingSearchText } from '../utils/meetingSearchText.js';
+import { usePlaceNames } from '../hooks/usePlaceNames.js';
+import { NEXT, PREVIOUS, stopPlace, stopTitle } from '../utils/stopNames.js';
 import { tripHoursZone } from '../utils/openEndedStart.js';
 import { searchStoppedByLimit } from '../utils/plainLimitMessage.js';
 import { NO_TRANSIT_TIMETABLE, minutesPhrase, routeMinutes, transitTimetablesMissing } from '../utils/planPreview.js';
@@ -393,6 +395,7 @@ export function addedMessage(nextWindow) {
 }
 
 export default function ExploreTab({ tripId, initialMembers, membersObservedAt, actorId, onItineraryChanged }) {
+  const { names } = usePlaceNames();
   const [endEstimates, setEndEstimates] = useState({});
   const [startTimeSupported, setStartTimeSupported] = useState(false);
   const [endingLocation, setEndingLocation] = useState(null);
@@ -408,6 +411,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const [scheduleContext, setScheduleContext] = useState(null);
   const [availabilityFailed, setAvailabilityFailed] = useState(false);
   const [opportunity, setOpportunity] = useState(null);
+  const shownPlace = name => stopPlace(name, opportunity?.before?.itineraryItemId, names);
   const selectedWindow = useRef(null);
   const [selectedDay, setSelectedDay] = useState('');
   const dayExplicit = useRef(false),
@@ -708,7 +712,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       });
       setOriginSelection(place.id);
       originLookupKind.current = 'MANUAL';
-      setOriginStatus(`Starting from ${place.name}.`);
+      setOriginStatus(`Starting from ${shownPlace(place.name)}.`);
       setRememberedStartProblem('');
     } catch (failure) {
       console.warn('Remembered starting place could not be loaded.', failure);
@@ -2290,7 +2294,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   };
   const pickerView = {
     query: originQuery,
-    choices: originChoices,
+    choices: originChoices.map(choice => ({ ...choice, name: shownPlace(choice.name) })),
     selection: originSelection,
     loading: originLoading,
     status: originStatus,
@@ -2427,7 +2431,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           )}
           <>
             <StartPoint
-              startPoint={startPoint}
+              startPoint={{ ...startPoint, originName: shownPlace(originName) }}
               shown={displayObservation}
               placeSelected={Boolean(selectedOriginPlaceId)}
               selected={originSelected}
@@ -2481,8 +2485,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             {startPlan?.status === 'READY' && startPlan.repositioning && (
               <div className="explore-muted" aria-label="Travel to your exploration starting point">
                 <p>
-                  {endingName || endpointEvidence?.name || endpointEvidence?.address || 'Activity ending location'} →{' '}
-                  {originName || 'Your exploration starting point'}
+                  {shownPlace(endingName || endpointEvidence?.name) || endpointEvidence?.address || 'Activity ending location'} →{' '}
+                  {shownPlace(originName) || 'Your exploration starting point'}
                 </p>
                 {Number.isFinite(Date.parse(startPlan.repositioning.arrivalAt) - Date.parse(startPlan.repositioning.departureAt)) &&
                 Date.parse(startPlan.repositioning.arrivalAt) >= Date.parse(startPlan.repositioning.departureAt) ? (
@@ -2535,7 +2539,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             )}
             {!validRequestedStart && <p role="status">{requestedStartError}</p>}
             {!endpointEvidence?.reservationId && opportunity?.before && !endingLocation && observation && (
-              <p role="status">Confirm where {opportunity.before.title} ends before choosing a different starting point.</p>
+              <p role="status">
+                Confirm where {stopTitle(opportunity.before, names, PREVIOUS)} ends before choosing a different starting point.
+              </p>
             )}
             {earliestStart && (
               <p className="explore-muted">
@@ -2552,7 +2558,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           )}
           {!openEnded && !opportunity && dayCommitment && (
             <div role="status">
-              <p className="explore-commitment-name">Next commitment: {dayCommitment.title}</p>
+              <p className="explore-commitment-name">Next commitment: {stopTitle(dayCommitment, names, NEXT)}</p>
               <p>Starts: {calendarTime(dayCommitment.startsAt, dayCommitment.scheduledLocalStart, dayCommitment.timeZone)}</p>
               {dayCommitment.requiredArrivalAt && <p>Required arrival: {time(dayCommitment.requiredArrivalAt, dayCommitment.timeZone)}</p>}
               <p className="explore-muted">
@@ -2567,7 +2573,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 modeOverride('Travel to next booking', onwardMode, value => changeJourneyMode(setOnwardMode, value))}
               <p className="explore-commitment-name">
                 {opportunity ? 'Next: ' : 'Next commitment: '}
-                {commitment.title}
+                {stopTitle(commitment, names, NEXT)}
               </p>
               {!commitment.startsAt && (
                 <p className="explore-muted">
@@ -2704,7 +2710,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               {!commitment.timeZone && (
                 <div className="explore-notice">
                   <label className="explore-field">
-                    Confirm timezone for {commitment.title}
+                    Confirm timezone for {stopTitle(commitment, names, NEXT)}
                     <input
                       value={zone}
                       list="explore-timezones"
@@ -2763,7 +2769,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           )}
           {!openEnded && opportunity?.after && !windowCommitment(opportunity) && (
             <p className="explore-muted">
-              Next scheduled activity outside this window: {opportunity.after.title} ·{' '}
+              Next scheduled activity outside this window: {stopTitle(opportunity.after, names, NEXT)} ·{' '}
               {calendarTime(opportunity.after.start, opportunity.after.localStart, opportunity.after.timeZone, {
                 month: 'short',
                 day: 'numeric',
@@ -3225,8 +3231,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               )}
               {BLOCKING_CONTEXT_STATUSES.has(result.contextStatus) && (
                 <p>
-                  Search is blocked for {commitment?.title || 'the selected traveler'}. Resolve the issue shown in the commitment section,
-                  then retry. Other search inputs and per-item timezone confirmations are retained.
+                  Search is blocked for {stopTitle(commitment, names, NEXT) || 'the selected traveler'}. Resolve the issue shown in
+                  the commitment section, then retry. Other search inputs and per-item timezone confirmations are retained.
                 </p>
               )}
               <p>Ranking: {result.rankingStatus.replaceAll('_', ' ').toLowerCase()}.</p>

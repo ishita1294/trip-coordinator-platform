@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
 import {
-  createItem, deleteItem, explainItemError, loadFreeTime, loadPlaceNames, loadSuggestedZone, updateItem,
+  createItem, deleteItem, explainItemError, loadFreeTime, loadSuggestedZone, updateItem,
 } from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
@@ -10,6 +10,7 @@ import ItineraryDetailModal from './ItineraryDetailModal.jsx';
 import ItineraryItemForm from './ItineraryItemForm.jsx';
 import ItineraryTimeline from './ItineraryTimeline.jsx';
 import useConflictResolution from './useConflictResolution.js';
+import { usePlaceNames } from '../hooks/usePlaceNames.js';
 
 const travellerId = trip => trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id;
 
@@ -53,19 +54,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
-  // Google names are looked up live and kept only here, never in browser storage.
-  const [placeNames, setPlaceNames] = useState({ names: {}, attribution: '' });
-  const [namesLoading, setNamesLoading] = useState(true);
-  const latestNames = useRef(0);
-
-  async function refreshNames() {
-    const requestNumber = ++latestNames.current;
-    setNamesLoading(true);
-    const found = await loadPlaceNames(trip.id);
-    if (requestNumber !== latestNames.current) return;
-    setPlaceNames(found);
-    setNamesLoading(false);
-  }
+  const placeNames = usePlaceNames();
 
   async function reload() {
     try {
@@ -82,7 +71,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   }
   const resolution = useConflictResolution({ tripId: trip.id, memberId: trip.memberId, reloadItinerary: reload,
     updateSelectedItem: updated => setSelectedItem(current => (current?.id === updated.id ? updated : current)) });
-  useEffect(() => { reload(); refreshNames(); }, [reloadKey]);
+  useEffect(() => { reload(); }, [reloadKey]);
   const shownNames = Object.keys(placeNames.names).length > 0;
 
   const openConflicts = useMemo(() => data.conflicts.filter(conflict => conflict.status === 'OPEN'), [data.conflicts]);
@@ -120,7 +109,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
       const saved = form.item ? await updateItem(trip.id, form.item.id, values)
         : await createItem(trip.id, { ...values, forMembers }, trip.memberId);
       const loaded = await reload();
-      if (!form.item) refreshNames();
+      if (!form.item) placeNames.refresh();
       const saidSaved = `Saved “${cleanTitle(saved.title)}” on ${formatDay(saved.startDateTime)}.`;
       setNotice(clashNotice(saved, loaded?.conflicts || []) || saidSaved);
       setForm(null);
@@ -138,7 +127,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
       await deleteItem(trip.id, item.id);
       setSelectedItem(null);
       await reload();
-      refreshNames();
+      placeNames.refresh();
       setNotice(`Removed “${cleanTitle(item.title)}”.`);
     } catch (failure) {
       setNotice(explainItemError(failure, { trip }));
@@ -165,7 +154,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
               </div>
             )}
             <div className="timeline">
-              <ItineraryTimeline days={days} placeNames={placeNames.names} namesLoading={namesLoading}
+              <ItineraryTimeline days={days} placeNames={placeNames.names} namesLoading={placeNames.loading}
                 conflictedItemIds={conflictedItemIds}
                 highlightedItemIds={highlightedItemIds} selectedItemId={selectedItem?.id} onSelectItem={openItem}
                 onFindThingsToDo={onOpenExplore}
@@ -183,7 +172,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
 
           {selectedItem && (
             <ItineraryDetailModal item={selectedItem} placeName={placeNames.names[selectedItem.id]}
-              namesLoading={namesLoading}
+              namesLoading={placeNames.loading}
               attribution={placeNames.attribution} conflicts={selectedItemConflicts} {...resolution}
               onSuggestResolutions={resolution.suggestResolutions} onApplyResolution={resolution.applyConflictResolution}
               onAskAboutBooking={onAskAbout} onViewOriginalDocument={onViewDocument}

@@ -10,6 +10,7 @@ import ExploreTab from './components/ExploreTab.jsx';
 import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
 import TravelAssistant from './components/TravelAssistant.jsx';
 import TripNotes from './components/TripNotes.jsx';
+import { PlaceNamesContext, usePlaceNamesStore } from './hooks/usePlaceNames.js';
 
 function App({ currentUser }) {
   const currentUserId = currentUser.id;
@@ -131,6 +132,7 @@ function TripWorkspace({ trip, trips, actorId, onTripChange, onTripChanged, onTr
   const [itineraryReload, setItineraryReload] = useState(0);
   const [creating, setCreating] = useState(false);
   const reloadItinerary = () => setItineraryReload(value => value + 1);
+  const placeNames = usePlaceNamesStore(tripId, itineraryReload);
 
   function openExplore(date) {
     if (date) rememberExploreDay(trip, actorId, date);
@@ -162,56 +164,58 @@ function TripWorkspace({ trip, trips, actorId, onTripChange, onTripChanged, onTr
   }
 
   return (
-    <main className="app-shell">
-      <header className="application-header">
-        <div className="application-brand">Travel Intelligence</div>
-        <div className="trip-selector">
-          <label htmlFor="active-trip">Your trip</label>
-          <select id="active-trip" value={tripId} onChange={(event) => onTripChange(Number(event.target.value))}>
-            {trips.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-          </select>
+    <PlaceNamesContext.Provider value={placeNames}>
+      <main className="app-shell">
+        <header className="application-header">
+          <div className="application-brand">Travel Intelligence</div>
+          <div className="trip-selector">
+            <label htmlFor="active-trip">Your trip</label>
+            <select id="active-trip" value={tripId} onChange={(event) => onTripChange(Number(event.target.value))}>
+              {trips.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select>
+          </div>
+          <CreateTrip onCreated={onTripCreated} onOpenChange={setCreating} />
+        </header>
+
+        <div hidden={creating}>
+        <nav className="trip-tabs" aria-label="Trip sections">
+          <button type="button" aria-pressed={activeTab === 'itinerary'}
+                  onClick={() => setActiveTab('itinerary')}>Itinerary</button>
+          <button type="button" aria-pressed={activeTab === 'documents'}
+                  onClick={() => setActiveTab('documents')}>Travel Documents</button>
+          <button type="button" aria-pressed={activeTab === 'explore'} onClick={() => setActiveTab('explore')}>Explore</button>
+          <button type="button" aria-pressed={activeTab === 'assistant'} onClick={() => setActiveTab('assistant')}>Ask AI</button>
+        </nav>
+
+        <section className="page-header">
+          <div>
+            <h1>{activeTab === 'itinerary' ? 'Itinerary' : activeTab === 'documents' ? 'Travel Documents' : activeTab === 'assistant'
+              ? 'Ask AI' : 'Explore'}</h1>
+            <p className="trip-date-range">{formatScheduleDate(trip.startDate)} – {formatScheduleDate(trip.endDate)}</p>
+          </div>
+          <div className="summary" hidden={activeTab !== 'itinerary'}>
+            <span>{summary.items} {summary.items === 1 ? 'item' : 'items'}</span>
+            {summary.clashes > 0 && <span>{summary.clashes} {summary.clashes === 1 ? 'clash to fix' : 'clashes to fix'}</span>}
+          </div>
+        </section>
+
+        {activeTab === 'itinerary' && <TripNotes key={`${trip.id}:${trip.tripNotes ?? ''}`} trip={trip} onSaved={onTripChanged} />}
+
+        {activeTab === 'documents' &&
+          <TravelDocumentsTab tripId={tripId} memberId={memberId} onCommitmentSaved={reloadItinerary}
+            onTripChanged={onTripChanged} />}
+
+        {activeTab === 'explore' &&
+          <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
+            tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt}
+            onItineraryChanged={reloadItinerary} />}
+
+        <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={itineraryReload} onSummary={setSummary}
+          onOpenExplore={openExplore} onAskAbout={askAbout} onViewDocument={viewOriginalDocument}
+          onOpenDocuments={() => setActiveTab('documents')} />
         </div>
-        <CreateTrip onCreated={onTripCreated} onOpenChange={setCreating} />
-      </header>
-
-      <div hidden={creating}>
-      <nav className="trip-tabs" aria-label="Trip sections">
-        <button type="button" aria-pressed={activeTab === 'itinerary'}
-                onClick={() => setActiveTab('itinerary')}>Itinerary</button>
-        <button type="button" aria-pressed={activeTab === 'documents'}
-                onClick={() => setActiveTab('documents')}>Travel Documents</button>
-        <button type="button" aria-pressed={activeTab === 'explore'} onClick={() => setActiveTab('explore')}>Explore</button>
-        <button type="button" aria-pressed={activeTab === 'assistant'} onClick={() => setActiveTab('assistant')}>Ask AI</button>
-      </nav>
-
-      <section className="page-header">
-        <div>
-          <h1>{activeTab === 'itinerary' ? 'Itinerary' : activeTab === 'documents' ? 'Travel Documents' : activeTab === 'assistant'
-            ? 'Ask AI' : 'Explore'}</h1>
-          <p className="trip-date-range">{formatScheduleDate(trip.startDate)} – {formatScheduleDate(trip.endDate)}</p>
-        </div>
-        <div className="summary" hidden={activeTab !== 'itinerary'}>
-          <span>{summary.items} {summary.items === 1 ? 'item' : 'items'}</span>
-          {summary.clashes > 0 && <span>{summary.clashes} {summary.clashes === 1 ? 'clash to fix' : 'clashes to fix'}</span>}
-        </div>
-      </section>
-
-      {activeTab === 'itinerary' && <TripNotes key={`${trip.id}:${trip.tripNotes ?? ''}`} trip={trip} onSaved={onTripChanged} />}
-
-      {activeTab === 'documents' &&
-        <TravelDocumentsTab tripId={tripId} memberId={memberId} onCommitmentSaved={reloadItinerary}
-          onTripChanged={onTripChanged} />}
-
-      {activeTab === 'explore' &&
-        <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
-          tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt}
-          onItineraryChanged={reloadItinerary} />}
-
-      <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={itineraryReload} onSummary={setSummary}
-        onOpenExplore={openExplore} onAskAbout={askAbout} onViewDocument={viewOriginalDocument}
-        onOpenDocuments={() => setActiveTab('documents')} />
-      </div>
-    </main>
+      </main>
+    </PlaceNamesContext.Provider>
   );
 }
 

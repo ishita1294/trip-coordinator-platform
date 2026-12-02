@@ -1,16 +1,19 @@
+import { usePlaceNames } from '../hooks/usePlaceNames.js';
+import { PREVIOUS, stopPlace, stopTitle } from '../utils/stopNames.js';
+
 const CHOICES = [
   ['UNKNOWN', () => 'I do not know yet'],
   ['SAME_AS_MEETING_POINT', endpoint => endpoint.sameAsMeetingLabel],
   ['LOCATION', () => 'Somewhere else'],
 ];
 
-function endsAtText(endpoint) {
+function endsAtText(endpoint, shown) {
   if (!endpoint.confirmed) return 'Not confirmed';
   const { evidence, endingName, sameMeeting } = endpoint;
   const name = sameMeeting
     ? evidence.name || evidence.address || endingName
     : endingName || evidence.name || evidence.address;
-  return name || 'Confirmed endpoint';
+  return shown(name) || 'Confirmed endpoint';
 }
 
 function resolveLabel(endpoint) {
@@ -60,16 +63,17 @@ function DraftButtons({ endpoint, busy, loading, canConfirm, actions }) {
 }
 
 export default function PreviousActivity({ window, endsAt, endpoint, busy, loading, canConfirm, picker, actions }) {
+  const { names } = usePlaceNames();
   const { draft, feedback, choiceStatus, ready, confirmed, sameMeeting, sameMeetingPicker, identityKnown, notReady } = endpoint;
   const showResolve = !draft && !sameMeetingPicker && confirmed && !ready;
   return (
     <section className="explore-card" aria-label="Previous activity">
       <h3>Previous activity</h3>
       <p>
-        <strong>{window.before.title}</strong> · Ends {endsAt}
+        <strong>{stopTitle(window.before, names, PREVIOUS)}</strong> · Ends {endsAt}
       </p>
       <p className="explore-muted">Where this activity finishes. The original booking stays in Travel Documents.</p>
-      <p>Activity ends at: {endsAtText(endpoint)}</p>
+      <p>Activity ends at: {endsAtText(endpoint, name => stopPlace(name, window.before.itineraryItemId, names))}</p>
       <ChoiceOptions endpoint={endpoint} busy={busy} actions={actions} />
       {showResolve && (
         <button

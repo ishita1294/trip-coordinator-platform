@@ -4,6 +4,8 @@ import { windowCommitment, effectiveModes, sameModes } from '../utils/journeyMod
 import { problemMessage } from '../utils/problemMessage.js';
 import { suggestedVisitMinutes } from './ExploreActivityPlan';
 import { restSentence } from '../utils/restSentence';
+import { usePlaceNames } from '../hooks/usePlaceNames.js';
+import { NEXT, stopTitle } from '../utils/stopNames.js';
 
 /**
  * When the traveller stops exploring for the rest check: the start of the visit plus how long they say they will stay, never later
@@ -26,6 +28,7 @@ const RestPlanner = forwardRef(function RestPlanner(
   },
   ref
 ) {
+  const { names } = usePlaceNames();
   const {
     originRequest, originPurpose, setOriginQuery, setOriginChoices, setOriginStatus, setOriginLoading, originQuery, originLoading,
     findOrigins, originStatus, originChoices, setChangingOrigin, setManualOrigin, endpointDraft, cancelEndpointEdit,
@@ -276,7 +279,8 @@ const RestPlanner = forwardRef(function RestPlanner(
       {restError && <p role="status">{restError}</p>}
       {restResult && (
         <p role="status">
-          {restSentence(restResult, (windowCommitment(opportunity) || opportunity?.after)?.title, restLocation?.name, restDetails())}
+          {restSentence(restResult, stopTitle(windowCommitment(opportunity) || opportunity?.after, names, NEXT), restLocation?.name,
+            restDetails())}
         </p>
       )}
     </details>

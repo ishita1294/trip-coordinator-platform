@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { formatDayTime, formatTime } from '../utils/dateFormat.js';
 import { durationText } from '../utils/planPreview.js';
 import { comparisonSentence, whatIfSentence, wholeMinutes } from '../utils/comparisonWords.js';
+import { usePlaceNames } from '../hooks/usePlaceNames.js';
+import { NEXT, stopTitle } from '../utils/stopNames.js';
 
 const modes = { WALK: 'Walking', DRIVE: 'Driving', TRANSIT: 'Transit' };
 const NOT_LISTED = 'Not listed - check before going';
@@ -19,12 +21,12 @@ const sourceLinks = values => values.map((item, index) => /^https?:\/\//i.test(i
   ? <a key={index} href={item.uri} target="_blank" rel="noreferrer">{item.name} </a>
   : <span key={index}>{item.name} </span>);
 
-function settingsLine(alternative, openEnded) {
+function settingsLine(alternative, openEnded, names) {
   const zone = alternative.commitment?.timeZone;
   const leaving = `${modes[alternative.inputs.mode]}, leaving ${clock(alternative.inputs.departureAt, zone)}`;
   const back = alternative.commitment?.requiredArrivalAt;
   if (openEnded || !back) return `${leaving}.`;
-  const stop = alternative.commitment?.title;
+  const stop = stopTitle(alternative.commitment, names, NEXT);
   return `${leaving}, back by ${formatTime(back, { zone })}${stop ? ` for ${stop}` : ''}.`;
 }
 
@@ -50,6 +52,7 @@ export function travelMinutesChange(first, second) {
 
 export default function ExploreComparisons({ response, selectedPlaceIds, selectedPlaces, preference, intent, children }) {
   const [scenarioIndex, setScenarioIndex] = useState(0);
+  const { names } = usePlaceNames();
   const baseline = response.alternatives[0];
   const openEnded = baseline.contextStatus === 'OPEN_ENDED';
   const activeIndex = Math.min(scenarioIndex, response.alternatives.length - 1);
@@ -79,7 +82,7 @@ export default function ExploreComparisons({ response, selectedPlaceIds, selecte
     {response.alternatives.length > 1 && <label className="explore-field">Compare destinations under<select value={activeIndex}
       onChange={event => setScenarioIndex(Number(event.target.value))}>{response.alternatives.map((alternative,index) =>
       <option key={index} value={index}>{alternative.inputs.name}</option>)}</select></label>}
-    <p className="explore-muted">{settingsLine(selected, openEnded)}</p>
+    <p className="explore-muted">{settingsLine(selected, openEnded, names)}</p>
     {!['OPEN_ENDED', 'READY'].includes(selected.contextStatus)
       && <p className="explore-notice">This scenario could not be assessed: {selected.contextStatus.replaceAll('_',
       ' ').toLowerCase()}. {selected.warnings.join(' ')}</p>}

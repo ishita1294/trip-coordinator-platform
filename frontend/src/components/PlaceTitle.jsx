@@ -1,6 +1,5 @@
 import { cleanTitle } from '../utils/itineraryDays.js';
-
-const STOP_LABEL = 'Explore stop';
+import { STOP_LABEL } from '../utils/stopNames.js';
 
 // An Explore stop is saved with a plain label; its real name is looked up live and may be missing.
 export default function PlaceTitle({ item, placeName, loading }) {

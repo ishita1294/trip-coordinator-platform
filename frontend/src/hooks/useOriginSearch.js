@@ -11,6 +11,8 @@ import {
 import { bookingEndpointChoice, freshObservation } from '../utils/locationObservation.js';
 import { problemMessage } from '../utils/problemMessage.js';
 import { venueSearchText } from '../utils/meetingSearchText.js';
+import { PREVIOUS, stopTitle } from '../utils/stopNames.js';
+import { usePlaceNames } from './usePlaceNames.js';
 
 function startingPointChoice(before, point) {
   return {
@@ -22,12 +24,12 @@ function startingPointChoice(before, point) {
   };
 }
 
-function seedStatus(before, point) {
+function seedStatus(before, point, names) {
   if (point && before?.originRequiresConfirmation) {
     return 'Confirm that this venue is where the activity ends, or change the starting point.';
   }
-  if (point && before) return `Using the location of ${before.title}.`;
-  if (before) return `Choose where you will start after ${before.title}; its location is missing.`;
+  if (point && before) return `Using the location of ${stopTitle(before, names, PREVIOUS)}.`;
+  if (before) return `Choose where you will start after ${stopTitle(before, names, PREVIOUS)}; its location is missing.`;
   return '';
 }
 
@@ -36,6 +38,7 @@ export function useOriginSearch(trip, opportunity, startPoint, guards, on) {
   const { tripId, userId, workflow, busy, endingLocation, nextItemId, endEstimates, timeZoneClarifications, requestedStart } = trip;
   const { savedEndpointChoice } = trip;
   const { explicitOrigin, observation, latitude, longitude, originName } = startPoint;
+  const { names } = usePlaceNames();
   const { selectedWindow, requestVersion, previewRequest, membersTrip } = guards;
   const [endpointChoice, setEndpointChoice] = useState(null);
   const [endpointChoiceStatus, setEndpointChoiceStatus] = useState('IDLE');
@@ -100,7 +103,7 @@ export function useOriginSearch(trip, opportunity, startPoint, guards, on) {
     setManualOrigin(false);
     setOriginSelection(point ? 'current-starting-point' : '');
     setOriginChoices(point ? [startingPointChoice(before, point)] : []);
-    setOriginStatus(seedStatus(before, point));
+    setOriginStatus(seedStatus(before, point, names));
     setOriginLoading(false);
   }
 
@@ -215,7 +218,7 @@ export function useOriginSearch(trip, opportunity, startPoint, guards, on) {
     const resolvingEndpoint = lookupPurpose === 'ENDPOINT';
     if (resolvingEndpoint) setEndpointResolution('RESOLVING');
     setOriginLoading(true);
-    setOriginStatus(`Finding the venue of ${item.before.title}…`);
+    setOriginStatus(`Finding the venue of ${stopTitle(item.before, names, PREVIOUS)}…`);
     try {
       const sameMeeting = resolvingEndpoint && endpointPickerChoice.current === 'SAME_AS_MEETING_POINT';
       const saved = savedEndpointChoice.current;
@@ -266,7 +269,7 @@ export function useOriginSearch(trip, opportunity, startPoint, guards, on) {
             ? 'Select the matching meeting location.'
             : 'Select the matching place to verify the saved activity endpoint.'
           : choices.length
-            ? `Confirm where ${item.before.title} ends. Its meeting venue may differ from its ending point.`
+            ? `Confirm where ${stopTitle(item.before, names, PREVIOUS)} ends. Its meeting venue may differ from its ending point.`
             : resolvingEndpoint
               ? 'No matching activity ending places found. Search for its name or address.'
               : 'The ending location could not be verified. Choose your planned starting place by name.'

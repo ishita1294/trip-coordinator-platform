@@ -6,6 +6,8 @@ import { windowTooShort } from '../utils/windowLength';
 import { formatDay } from '../utils/dateFormat.js';
 import { calendarTime } from '../utils/calendarTime.js';
 import { localInstant } from '../utils/exploreTime.js';
+import { usePlaceNames } from '../hooks/usePlaceNames.js';
+import { NEXT, PREVIOUS, stopTitle } from '../utils/stopNames.js';
 
 const shortActivity = name => (name?.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
 
@@ -61,6 +63,10 @@ export default function AvailableWindows({
   onSetHoursZone, children,
 }) {
   const [expectedEndInputs, setExpectedEndInputs] = useState({});
+  const { names } = usePlaceNames();
+  const previousTitle = edge => stopTitle(edge, names, PREVIOUS);
+  const nextTitle = edge => stopTitle(edge, names, NEXT);
+  const withTitle = (edge, title) => edge && { ...edge, title };
   async function applyExpectedEnds() {
     onEdited();
     try {
@@ -105,7 +111,7 @@ export default function AvailableWindows({
               <option
                 key={item.id}
                 value={item.id}
-                title={[item.before?.title, windowCommitment(item)?.title].filter(Boolean).join(' → ')}
+                title={[previousTitle(item.before), nextTitle(windowCommitment(item))].filter(Boolean).join(' → ')}
                 disabled={!inspectable(item)}
               >
                 {calendarTime(item.earliestStart, item.localEarliestStart, item.timeZone, {
@@ -122,7 +128,8 @@ export default function AvailableWindows({
                 {windowCalendarDate(item) !== item.localDate
                   ? ` · Continuation from ${formatDay(item.localDate)} exploration hours`
                   : ''}
-                {windowNote(item, windowCommitment(item), shortActivity, selectable(item))}
+                {windowNote({ ...item, before: withTitle(item.before, previousTitle(item.before)) },
+                  withTitle(windowCommitment(item), nextTitle(windowCommitment(item))), shortActivity, selectable(item))}
               </option>
             ))}
         </select>
@@ -170,7 +177,7 @@ export default function AvailableWindows({
         ((!opportunity.before.localEnd && !opportunity.before.end) || endEstimates[opportunity.before.itineraryItemId]) && (
           <>
             <LocalDateTimeInput
-              label={`Expected end of ${opportunity.before.title}`}
+              label={`Expected end of ${previousTitle(opportunity.before)}`}
               value={expectedEndInputs[opportunity.before.itineraryItemId] || ''}
               onChange={value => {
                 onEdited();
@@ -193,7 +200,7 @@ export default function AvailableWindows({
         ).values(),
       ].map(item => (
         <p key={item.itineraryItemId} className="explore-muted">
-          {item.title}: its scheduled timezone still needs item-specific clarification below. Setting exploration hours will not
+          {item === opportunity.before ? previousTitle(item) : nextTitle(item)}: its scheduled timezone still needs item-specific clarification below. Setting exploration hours will not
           change this booking.
         </p>
       ))}
