@@ -48,7 +48,8 @@ export default function ItineraryTimeline({
           <div className="itinerary-day-items">
             {day.entries.map(entry => entry.kind === 'free'
               ? <FreeTime key={`free-${entry.window.id || entry.at}`} window={entry.window} onFindThingsToDo={onFindThingsToDo} />
-              : <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]} namesLoading={namesLoading}
+              : <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]}
+                  namesLoading={namesLoading} dayCity={day.city}
                   hasOpenConflict={conflictedItemIds.has(entry.item.id)}
                   isSelected={selectedItemId === entry.item.id} isHighlighted={highlightedItemIds.has(entry.item.id)}
                   warning={overlapWarning(entry.item, dayItems)}

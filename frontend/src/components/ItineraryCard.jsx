@@ -2,12 +2,13 @@ import { formatScheduleDate, formatScheduleTime, schedulingFlexibility } from '.
 import { arrivalLine } from '../utils/itineraryDays.js';
 import PlaceTitle from './PlaceTitle.jsx';
 
-function ItineraryCard({ item, placeName, namesLoading, hasOpenConflict, warning, isSelected, isHighlighted, onClick }) {
+function ItineraryCard({ item, placeName, namesLoading, dayCity, hasOpenConflict, warning, isSelected, isHighlighted, onClick }) {
   const timing = schedulingFlexibility[item.flexibility];
   const spansDates = item.endDateTime && item.startDateTime?.split('T')[0] !== item.endDateTime.split('T')[0];
   const arrival = arrivalLine(item);
+  const destination = item.activity?.destination?.name;
   const location = arrival || item.reservation?.structuredLocation?.name || item.reservation?.location
-    || item.activity?.destination?.name;
+    || (destination !== dayCity ? destination : '');
 
   return (
     <button
