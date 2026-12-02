@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { formatDay, formatTime, formatDayTime } from '../utils/dateFormat.js';
 import { conflictTypeLabel, formatScheduleDateTime as formatDateTime } from '../utils/itineraryFormatting.js';
-import { bookingFacts, cleanTitle, isManualItem } from '../utils/itineraryDays.js';
+import PlaceTitle from './PlaceTitle.jsx';
+import { bookingFacts, isManualItem } from '../utils/itineraryDays.js';
 
 function Fact({ label, value }) {
   if (!value) return null;
@@ -63,6 +64,7 @@ function SuggestedResolutions({ conflict, item, otherTitle, suggestions, applyin
 
 function ItineraryDetailModal({ item,
                                 placeName,
+                                namesLoading,
                                 attribution,
                                 conflicts,
                                 resolutionSuggestions,
@@ -101,7 +103,7 @@ function ItineraryDetailModal({ item,
           </button>
         </div>
 
-        <h2 id="detail-title">{placeName || cleanTitle(item.title)}</h2>
+        <h2 id="detail-title"><PlaceTitle item={item} placeName={placeName} loading={namesLoading} /></h2>
         {placeName && attribution && <p className="explore-attribution">{attribution}</p>}
         <dl className="detail-list">
           <Fact label="When" value={whenText(item)} />

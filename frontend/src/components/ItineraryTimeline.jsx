@@ -21,7 +21,7 @@ function FreeTime({ window, onFindThingsToDo }) {
 }
 
 export default function ItineraryTimeline({
-  days, placeNames = {}, conflictedItemIds, highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay,
+  days, placeNames = {}, namesLoading, conflictedItemIds, highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay,
 }) {
   return days.map(day => {
     const itemCount = day.entries.filter(entry => entry.kind === 'item').length;
@@ -48,7 +48,7 @@ export default function ItineraryTimeline({
           <div className="itinerary-day-items">
             {day.entries.map(entry => entry.kind === 'free'
               ? <FreeTime key={`free-${entry.window.id || entry.at}`} window={entry.window} onFindThingsToDo={onFindThingsToDo} />
-              : <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]}
+              : <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]} namesLoading={namesLoading}
                   hasOpenConflict={conflictedItemIds.has(entry.item.id)}
                   isSelected={selectedItemId === entry.item.id} isHighlighted={highlightedItemIds.has(entry.item.id)}
                   warning={overlapWarning(entry.item, dayItems)}

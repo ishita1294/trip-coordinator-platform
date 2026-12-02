@@ -1,7 +1,8 @@
 import { formatScheduleDate, formatScheduleTime, schedulingFlexibility } from '../utils/itineraryFormatting.js';
-import { arrivalLine, cleanTitle } from '../utils/itineraryDays.js';
+import { arrivalLine } from '../utils/itineraryDays.js';
+import PlaceTitle from './PlaceTitle.jsx';
 
-function ItineraryCard({ item, placeName, hasOpenConflict, warning, isSelected, isHighlighted, onClick }) {
+function ItineraryCard({ item, placeName, namesLoading, hasOpenConflict, warning, isSelected, isHighlighted, onClick }) {
   const timing = schedulingFlexibility[item.flexibility];
   const spansDates = item.endDateTime && item.startDateTime?.split('T')[0] !== item.endDateTime.split('T')[0];
   const arrival = arrivalLine(item);
@@ -26,7 +27,7 @@ function ItineraryCard({ item, placeName, hasOpenConflict, warning, isSelected, 
           : 'End not planned'}</span>
       </span>
       <span className="item-details">
-        <span className="item-title">{placeName || cleanTitle(item.title)}</span>
+        <span className="item-title"><PlaceTitle item={item} placeName={placeName} loading={namesLoading} /></span>
         {location && <span className={arrival ? 'item-location item-arrival' : 'item-location'}>{location}</span>}
         {warning && <span className="item-location item-warning" role="status">{warning}</span>}
       </span>

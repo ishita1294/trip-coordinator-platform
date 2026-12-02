@@ -889,3 +889,5 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .trip-notes-actions { display: flex; gap: 8px; }
 
 .explore-sort { margin: 0 0 0.5rem; }
+.name-bar { display: inline-block; width: 9em; height: 0.9em; border-radius: 4px; background: #dfe5ec; vertical-align: middle; }
+.muted-name { color: #687789; font-weight: 400; }
