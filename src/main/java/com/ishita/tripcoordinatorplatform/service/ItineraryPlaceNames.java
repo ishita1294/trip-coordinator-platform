@@ -1,6 +1,7 @@
 package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanService;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.intelligence.google.GoogleRequestBudget;
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlacesProvider;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
@@ -48,15 +49,15 @@ public class ItineraryPlaceNames {
 
     private static String stopPlaceId(ItineraryItem item) {
         var activity = item.getActivity();
-        if (activity == null || activity.getGooglePlaceId() == null || activity.getGooglePlaceId().isBlank()) return null;
-        return ExplorePlanService.STOP_LABEL.equals(item.getTitle()) ? activity.getGooglePlaceId() : null;
+        if (activity == null || !ExplorePlanService.STOP_LABEL.equals(item.getTitle())) return null;
+        return activity.getGooglePlaceId();
     }
 
     private String lookUp(String placeId) {
         try {
             String name = places.placeName(placeId);
             return name == null || name.isBlank() ? null : name;
-        } catch (RuntimeException unavailable) {
+        } catch (ProviderUnavailableException unavailable) {
             return null;
         }
     }

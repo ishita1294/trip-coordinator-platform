@@ -370,10 +370,7 @@ public class ItineraryItemService {
         itineraryItemRepository.delete(existingItem);
     }
 
-    /**
-     * Two Explore places are the same when their place IDs match (their stored title is only a label); otherwise the
-     * title and the activity or booking behind them must match.
-     */
+    /** Same place ID, or else same title and source, at the same time for the same people. */
     static boolean sameItem(ItineraryItem existing, Activity existingActivity, Activity requestedActivity,
             CreateItineraryItemRequest request, boolean sameSource) {
         String existingPlace = existingActivity == null ? null : existingActivity.getGooglePlaceId();
@@ -441,7 +438,7 @@ public class ItineraryItemService {
                             request.getReservationId()
                     );
 
-            boolean sameThing = sameItem(existingItem, existingActivity, requestedActivity, request, sameSource);
+            boolean duplicate = sameItem(existingItem, existingActivity, requestedActivity, request, sameSource);
 
             Set<Long> existingParticipantIds =
                     participantRepository
@@ -452,7 +449,7 @@ public class ItineraryItemService {
                             )
                             .collect(Collectors.toSet());
 
-            if (sameThing
+            if (duplicate
                     && existingParticipantIds.equals(requestedParticipantIds)) {
                 return true;
             }
