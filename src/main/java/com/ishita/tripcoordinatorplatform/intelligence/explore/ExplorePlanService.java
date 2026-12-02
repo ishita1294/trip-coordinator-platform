@@ -476,7 +476,7 @@ public class ExplorePlanService {
         });
     }
 
-    /** Shown instead of Google's place name, which is not stored; the place ID is kept. */
+    /** Stored instead of Google's place name; the place ID is kept. */
     public static final String STOP_LABEL = "Explore stop";
 
     static Activity newActivity(Visit visit) {
