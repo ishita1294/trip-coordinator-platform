@@ -86,10 +86,6 @@ export default function ExploreActivityPlan({ tripId, context, candidates, timeZ
       return true;
     } catch (e) { setDestinationError(e.message); return false; } finally { setSavingDestination(false); }
   }
-  useEffect(() => {
-    if (!startCity && !startCountry) return;
-    setNewDestination(v => ({ name: startCity || v.name, country: startCountry || v.country }));
-  }, [startCity, startCountry]);
   const adding = destinations.find(d => String(d.id) === startsOn);
   useEffect(() => {
     generation.current++; request.current?.abort(); setPreview(null); setError(''); setSubmission(null); setAttempted(false);
@@ -232,11 +228,12 @@ export default function ExploreActivityPlan({ tripId, context, candidates, timeZ
       aria-label="Add the trip's destination" onSubmit={saveDestination}>
       <p>{changingDestination ? 'Save another destination for these activities.'
         : 'This trip has no destination yet. Activities are added to a destination, so confirm one and save it.'}
-        {startCity && startCountry ? ' It is filled in from your starting point\'s address; check it.' : ''} It uses the trip's dates
+        {startCity && startCountry ? ' Grey suggestions come from your starting point.' : ''}
+        {' '}It uses the trip's dates
         and the time zone of this free window ({timeZone || 'not known yet'}).</p>
-      <label className="explore-field">Destination name<input required value={newDestination.name}
+      <label className="explore-field">Destination name<input required value={newDestination.name} placeholder={startCity}
         onChange={e => setNewDestination(v => ({ ...v, name: e.target.value }))}/></label>
-      <label className="explore-field">Country<input required value={newDestination.country}
+      <label className="explore-field">Country<input required value={newDestination.country} placeholder={startCountry}
         onChange={e => setNewDestination(v => ({ ...v, country: e.target.value }))}/></label>
       <button type="submit" disabled={savingDestination || !timeZone || !tripFacts?.startDate || !newDestination.name.trim()
         || !newDestination.country.trim()}>

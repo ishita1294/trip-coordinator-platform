@@ -58,9 +58,9 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const latestNames = useRef(0);
 
   async function refreshNames() {
-    const request = ++latestNames.current;
+    const requestNumber = ++latestNames.current;
     const found = await loadPlaceNames(trip.id);
-    if (request === latestNames.current) setPlaceNames(found);
+    if (requestNumber === latestNames.current) setPlaceNames(found);
   }
 
   async function reload() {
@@ -185,6 +185,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
               onClose={() => { setSelectedItem(null); resolution.reset(); }} />
           )}
           {form && <ItineraryItemForm trip={trip} item={form.item} preset={form.preset} suggestedZone={suggestedZone}
+            placeName={form.item ? placeNames.names[form.item.id] : ''}
             busy={saving} error={formError}
             onSave={saveItem} onCancel={() => setForm(null)} />}
         </>

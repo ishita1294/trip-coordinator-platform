@@ -13,7 +13,9 @@ const dayOf = value => (value ? value.slice(0, 10) : '');
 
 const joinLocal = (date, clock) => (date && clock ? `${date}T${clock}:00` : null);
 
-export default function ItineraryItemForm({ trip, item, preset, suggestedZone = '', busy, error, onSave, onCancel }) {
+export default function ItineraryItemForm({
+  trip, item, preset, placeName = '', suggestedZone = '', busy, error, onSave, onCancel,
+}) {
   const editing = Boolean(item);
   const [title, setTitle] = useState(item?.title || '');
   const [date, setDate] = useState(dayOf(item?.startDateTime) || preset?.date || trip.startDate || '');
@@ -44,6 +46,9 @@ export default function ItineraryItemForm({ trip, item, preset, suggestedZone = 
         <h2 id="item-form-title">{editing ? 'Edit item' : 'Add to itinerary'}</h2>
         <form className="item-form" onSubmit={submit} noValidate>
           <label>What <input value={title} maxLength={255} autoComplete="off" onChange={event => setTitle(event.target.value)} /></label>
+          {editing && placeName && (
+            <p className="explore-muted">{`Shown as ${placeName} (Google Maps). Type a name to rename it.`}</p>
+          )}
           <label>Day
             <input type="date" value={date} min={trip.startDate} max={trip.endDate} onChange={event => setDate(event.target.value)} />
           </label>
