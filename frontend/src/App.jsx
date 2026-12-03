@@ -84,6 +84,7 @@ function App({ currentUser }) {
   }, [tripsLoading, membershipActor, currentUserId, selectedTripId, trips, selectionKey]);
 
   const [bellRefresh, setBellRefresh] = useState(0);
+  const [planAdded, setPlanAdded] = useState(0);
   const [reviewRequest, setReviewRequest] = useState(null);
 
   function openFromNotification(notification) {
@@ -108,7 +109,8 @@ function App({ currentUser }) {
   const assistantPanel = activeTab === 'assistant' && (
     <section className="app-shell" key={`assistant:${currentUserId}:${askRequest?.key ?? ''}`}>
       <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null}
-        initialBookingId={askRequest?.reservationId ?? null} initialQuestion={askRequest?.question ?? null} />
+        initialBookingId={askRequest?.reservationId ?? null} initialQuestion={askRequest?.question ?? null}
+        onPlanAdded={() => setPlanAdded(value => value + 1)} />
     </section>
   );
   if (!selectedTrip) {
@@ -133,7 +135,7 @@ function App({ currentUser }) {
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
       accountBar={accountBar} reviewDocumentId={reviewRequest?.tripId === selectedTrip.id ? reviewRequest.documentId : null}
       onReviewStarted={() => setReviewRequest(null)} onDocumentSettled={() => setBellRefresh(value => value + 1)}
-      onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
+      planAdded={planAdded} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />
     {assistantPanel}
   </>;
@@ -152,7 +154,7 @@ function rememberExploreDay(trip, actorId, date) {
 }
 
 function TripWorkspace({
-  trip, trips, actorId, accountBar, reviewDocumentId, onReviewStarted, onDocumentSettled,
+  trip, trips, actorId, accountBar, reviewDocumentId, onReviewStarted, onDocumentSettled, planAdded,
   onTripChange, onTripChanged, onTripCreated, onAskAbout, activeTab, setActiveTab,
 }) {
   const tripId = trip.id;
@@ -161,7 +163,9 @@ function TripWorkspace({
   const [itineraryReload, setItineraryReload] = useState(0);
   const [creating, setCreating] = useState(false);
   const reloadItinerary = () => setItineraryReload(value => value + 1);
-  const placeNames = usePlaceNamesStore(tripId, itineraryReload);
+  // A place added from the Ask AI chat reloads the itinerary like an Explore add does.
+  const reloadKey = itineraryReload + planAdded;
+  const placeNames = usePlaceNamesStore(tripId, reloadKey);
 
   function openExplore(date) {
     if (date) rememberExploreDay(trip, actorId, date);
@@ -241,7 +245,7 @@ function TripWorkspace({
             tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt}
             onItineraryChanged={reloadItinerary} />}
 
-        <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={itineraryReload} onSummary={setSummary}
+        <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={reloadKey} onSummary={setSummary}
           onOpenExplore={openExplore} onAskAbout={askAbout} onViewDocument={viewOriginalDocument}
           onOpenDocuments={() => setActiveTab('documents')} />
         </div>

@@ -6,7 +6,7 @@ import { roundUpToFive } from '../utils/visitTimes.js';
 
 const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
 
-export default function PlacePlan({ tripId, windowId, timeZone, place }) {
+export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }) {
   const [destinations, setDestinations] = useState([]);
   const [destinationId, setDestinationId] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -70,6 +70,7 @@ export default function PlacePlan({ tripId, windowId, timeZone, place }) {
         throw new Error('The save response was incomplete.');
       setPreview(null);
       setAdded(true);
+      onAdded?.();
       // Best effort: a failed feedback note must not undo the add.
       sendFeedback(tripId, { placeId: place.placeId, action: 'added' }).catch(() => {});
     } catch (error) {

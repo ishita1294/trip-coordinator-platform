@@ -91,7 +91,7 @@ function zoneLabel(value, zone) {
   }
 }
 
-function PlaceCards({ shown, tripId }) {
+function PlaceCards({ shown, tripId, onPlanAdded }) {
   const { timeZone, windowId } = shown;
   const cards = shown.cards.filter(card => card?.place?.placeId && typeof card.name === 'string');
   if (!cards.length) return null;
@@ -108,7 +108,7 @@ function PlaceCards({ shown, tripId }) {
         ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
         : 'Opening hours not listed'}</span>}
       {tripId != null && windowId && zoneText
-        && <PlacePlan tripId={tripId} windowId={windowId} timeZone={timeZone} place={place} />}
+        && <PlacePlan tripId={tripId} windowId={windowId} timeZone={timeZone} place={place} onAdded={onPlanAdded} />}
     </li>)}</ul>
     <Credits attributions={cards.flatMap(card => card.attributions || [])} />
   </section>;
@@ -143,7 +143,7 @@ function SavedPlaces({ placeIds, labels, details, onShowDetails }) {
   </section>;
 }
 
-function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, onShowDetails = null }) {
+function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, onShowDetails = null, onPlanAdded = null }) {
   let content = message.content;
   let sources = [];
   if (message.role === 'ASSISTANT') {
@@ -162,15 +162,15 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
-    {message.role === 'ASSISTANT' && shown.cards.length > 0 && <PlaceCards shown={shown} tripId={tripId} />}
+    {message.role === 'ASSISTANT' && shown.cards.length > 0 && <PlaceCards shown={shown} tripId={tripId} onPlanAdded={onPlanAdded} />}
     {savedIds.length > 0 && onShowDetails
       && <SavedPlaces placeIds={savedIds} labels={labels} details={details} onShowDetails={onShowDetails} />}</>;
 }
 
-export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null }) {
+export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null }) {
   if (actorId == null) return <p>Sign in to use Ask AI.</p>;
   return <AssistantWorkspace key={`${actorId}:${conversationId ?? ''}`}
-    {...{ tripId, actorId, initialBookingId, conversationId }} />;
+    {...{ tripId, actorId, initialBookingId, conversationId, onPlanAdded }} />;
 }
 
 function readActive(key) {
@@ -180,7 +180,7 @@ function saveActive(key, id) {
   try { localStorage.setItem(key, JSON.stringify({ conversationId: id })); } catch { /* Chat still works without storage. */ }
 }
 
-function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId }) {
+function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId, onPlanAdded }) {
   const selectionKey = uiKey(actorId, 'assistant-active');
   const [selected, setSelected] = useState(() => {
     const saved = readActive(selectionKey);
@@ -197,7 +197,7 @@ function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId 
   }
   return <section className="travel-assistant" aria-label="AI travel assistant">
     {notice && <p className="assistant-notice" role="status">{notice}</p>}
-    <Conversation key={generation} {...{ tripId, actorId }} initialId={selected}
+    <Conversation key={generation} {...{ tripId, actorId, onPlanAdded }} initialId={selected}
       initialBookingId={generation === 0 ? startingBooking : null}
       onSelected={id => { saveActive(selectionKey, id); setSelected(id); }}
       onNewChat={() => newChat()}
@@ -206,6 +206,11 @@ function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId 
 }
 
 const STAGE_POLL_MS = 500;
+
+const FAILURE_MESSAGES = {
+  MODEL_RATE_LIMITED: 'Ask AI is getting too many requests right now. Please try again in a minute.',
+  MODEL_OUT_OF_CREDIT: 'Ask AI is unavailable right now because its AI service has run out of credit. Please try again later.',
+};
 
 function useAnswerStage(conversationRef, requestId, waiting) {
   const [stage, setStage] = useState('');
@@ -242,7 +247,7 @@ export function forgetSavedChat({ actorId, tripId, conversationId }) {
   }
 }
 
-function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable }) {
+function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable, onPlanAdded }) {
   const activeId = useRef(initialId);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -292,7 +297,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
       if (result.status !== 'COMPLETED') {
         setFailedText(result.userMessage?.content || pendingRef.current?.content || '');
         setError(result.status === 'INTERRUPTED' ? 'That reply was interrupted. You can send a new message when ready.'
-          : 'Ask AI couldn’t finish that reply. You can send a new message when ready.');
+          : FAILURE_MESSAGES[result.errorCode] || 'Ask AI couldn’t finish that reply. You can send a new message when ready.');
       } else { setError(''); setFailedText(''); }
       rememberPending(null);
     }
@@ -417,7 +422,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
         <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} details={placeDetails}
-          onShowDetails={tripId == null ? null : showPlaceDetails} /></article>)}
+          onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}
       {loading && <p role="status">Loading messages…</p>}
