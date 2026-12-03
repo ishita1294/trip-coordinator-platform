@@ -25,12 +25,19 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 public final class AssistantExplore {
     public static final int MAX_PLACES = 10;
     private static final int MAX_WARNINGS = 10;
     private static final int MAX_WARNING_LENGTH = 300;
+    // The Explore tab's usual visit lengths (USUAL_VISIT_MINUTES in frontend/src/components/ExploreActivityPlan.jsx).
+    private static final Map<String, Integer> USUAL_VISIT_MINUTES = Map.ofEntries(Map.entry("restaurant", 60), Map.entry("cafe", 45),
+            Map.entry("coffee_shop", 30), Map.entry("bakery", 20), Map.entry("museum", 90), Map.entry("art_gallery", 60),
+            Map.entry("park", 60), Map.entry("hindu_temple", 45), Map.entry("shopping_mall", 90), Map.entry("market", 60),
+            Map.entry("tourist_attraction", 75));
+    private static final int DEFAULT_VISIT_MINUTES = 60;
 
     private AssistantExplore() {}
 
@@ -91,7 +98,7 @@ public final class AssistantExplore {
             if (!PlaceIds.isValid(place.id()))
                 continue;
             // The card shows the times Plan this will check, and a place that check would refuse is not suggested.
-            var times = ExplorePlanService.planTimes(place, visit.visitStartsAt(), visit.visitEndsAt());
+            var times = usualLength(place, ExplorePlanService.planTimes(place, visit.visitStartsAt(), visit.visitEndsAt()));
             if (times.isEmpty())
                 continue;
             var opening = openingAt(place, times.get().startsAt());
@@ -113,6 +120,18 @@ public final class AssistantExplore {
         if (places.isEmpty())
             status = ExploreStatus.NOTHING_FITS;
         return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards);
+    }
+
+    // A long window is not filled: the visit is cut to the usual length when the place is still open for all of it.
+    private static Optional<ExplorePlanService.PlanTimes> usualLength(PlaceCandidate place, Optional<ExplorePlanService.PlanTimes> fits) {
+        if (fits.isEmpty())
+            return fits;
+        var start = fits.get().startsAt();
+        int usual = USUAL_VISIT_MINUTES.getOrDefault(place.primaryType(), DEFAULT_VISIT_MINUTES);
+        var end = start.plusSeconds(usual * 60L);
+        if (!end.isBefore(fits.get().endsAt()))
+            return fits;
+        return ExplorePlanService.planTimes(place, start, end).or(() -> fits);
     }
 
     // Explore's sentences may name places, so the fit text uses only the matched interests and the kind of place.
