@@ -106,8 +106,11 @@ function App({ currentUser }) {
   );
   const selectedTrip = membershipActor === currentUserId && trips.find((trip) => trip.id === selectedTripId);
   const [askRequest, setAskRequest] = useState(null);
-  const assistantPanel = activeTab === 'assistant' && (
-    <section className="app-shell" key={`assistant:${currentUserId}:${askRequest?.key ?? ''}`}>
+  // Once opened, Ask AI stays mounted (hidden) so its place names and chat survive a tab switch.
+  const [assistantOpened, setAssistantOpened] = useState(false);
+  if (activeTab === 'assistant' && !assistantOpened) setAssistantOpened(true);
+  const assistantPanel = assistantOpened && (
+    <section className="app-shell" hidden={activeTab !== 'assistant'} key={`assistant:${currentUserId}:${askRequest?.key ?? ''}`}>
       <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null}
         initialBookingId={askRequest?.reservationId ?? null} initialQuestion={askRequest?.question ?? null}
         onPlanAdded={() => setPlanAdded(value => value + 1)} />
