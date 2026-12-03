@@ -83,15 +83,22 @@ function App({ currentUser }) {
     }
   }, [tripsLoading, membershipActor, currentUserId, selectedTripId, trips, selectionKey]);
 
+  const [bellRefresh, setBellRefresh] = useState(0);
+  const [reviewRequest, setReviewRequest] = useState(null);
+
   function openFromNotification(notification) {
     if (trips.some(trip => trip.id === notification.tripId)) setSelectedTripId(notification.tripId);
     setActiveTab(notification.type.startsWith('DOCUMENT_') ? 'documents' : 'itinerary');
+    const documentId = notification.link?.match(/\/documents\/(\d+)$/)?.[1];
+    if (notification.type === 'DOCUMENT_READY' && documentId) {
+      setReviewRequest({ tripId: notification.tripId, documentId: Number(documentId) });
+    }
   }
 
   const accountBar = (
     <div className="account-bar">
       <span>{currentUser.name}</span>
-      <NotificationBell onOpen={openFromNotification} />
+      <NotificationBell onOpen={openFromNotification} refreshKey={bellRefresh} />
       <PushToggle />
       <button type="button" onClick={logout}>Sign out / switch account</button>
     </div>
@@ -124,7 +131,9 @@ function App({ currentUser }) {
   }
   return <>
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
-      accountBar={accountBar} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
+      accountBar={accountBar} reviewDocumentId={reviewRequest?.tripId === selectedTrip.id ? reviewRequest.documentId : null}
+      onReviewStarted={() => setReviewRequest(null)} onDocumentSettled={() => setBellRefresh(value => value + 1)}
+      onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />
     {assistantPanel}
   </>;
@@ -143,7 +152,8 @@ function rememberExploreDay(trip, actorId, date) {
 }
 
 function TripWorkspace({
-  trip, trips, actorId, accountBar, onTripChange, onTripChanged, onTripCreated, onAskAbout, activeTab, setActiveTab,
+  trip, trips, actorId, accountBar, reviewDocumentId, onReviewStarted, onDocumentSettled,
+  onTripChange, onTripChanged, onTripCreated, onAskAbout, activeTab, setActiveTab,
 }) {
   const tripId = trip.id;
   const memberId = trip.memberId;
@@ -223,7 +233,8 @@ function TripWorkspace({
 
         {activeTab === 'documents' &&
           <TravelDocumentsTab tripId={tripId} memberId={memberId} onCommitmentSaved={reloadItinerary}
-            onTripChanged={onTripChanged} />}
+            onTripChanged={onTripChanged} reviewDocumentId={reviewDocumentId} onReviewStarted={onReviewStarted}
+            onDocumentSettled={onDocumentSettled} />}
 
         {activeTab === 'explore' &&
           <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}

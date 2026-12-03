@@ -94,7 +94,7 @@ public class DocumentNotices {
     }
 
     private static String documentsLink(TravelDocument document) {
-        return "/trips/" + tripId(document) + "/documents";
+        return "/trips/" + tripId(document) + "/documents/" + document.getId();
     }
 
     private boolean canReview(NewNotification message) {

@@ -11,26 +11,26 @@ function timeAgo(isoTime, now = Date.now()) {
   return `${Math.floor(minutes / (60 * 24))} d ago`;
 }
 
-export default function NotificationBell({ onOpen }) {
+export default function NotificationBell({ onOpen, refreshKey = 0 }) {
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   const bell = useRef(null);
 
+  const refreshCount = () => readUnreadCount().then(setCount).catch(() => {});
+
   useEffect(() => {
-    const refresh = () => readUnreadCount().then(setCount).catch(() => {});
-    refresh();
-    const timer = setInterval(refresh, REFRESH_MS);
-    window.addEventListener('focus', refresh);
+    refreshCount();
+    const timer = setInterval(refreshCount, REFRESH_MS);
+    window.addEventListener('focus', refreshCount);
     return () => {
       clearInterval(timer);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', refreshCount);
     };
   }, []);
 
-  async function openPanel() {
-    setOpen(true);
+  async function loadItems() {
     setError('');
     try {
       setItems(await readNotifications());
@@ -38,6 +38,18 @@ export default function NotificationBell({ onOpen }) {
       setError(problem.message);
     }
   }
+
+  async function openPanel() {
+    setOpen(true);
+    await loadItems();
+  }
+
+  // The app bumps refreshKey when something that may have added a notification has just happened.
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    refreshCount();
+    if (open) loadItems();
+  }, [refreshKey]);
 
   useEffect(() => {
     if (window.location.hash !== '#notifications') return;

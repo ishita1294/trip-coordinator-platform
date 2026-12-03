@@ -50,7 +50,9 @@ export function EndpointClarification({ index,meeting,value,onChange,disabled,ha
   </fieldset>;
 }
 
-function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged }) {
+function TravelDocumentsTab({
+  tripId, memberId, onCommitmentSaved, onTripChanged, reviewDocumentId, onReviewStarted, onDocumentSettled,
+}) {
   const baseUrl = `/api/trips/${tripId}/documents`;
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -159,6 +161,22 @@ function TravelDocumentsTab({ tripId, memberId, onCommitmentSaved, onTripChanged
   }, [baseUrl]);
 
   const hasActiveDocuments = documents.some(document => ['QUEUED', 'PROCESSING'].includes(document.processingStatus));
+
+  // Tells the app when the status poll sees a document finish, so the notification bell can update at once.
+  const lastStatuses = useRef({});
+  useEffect(() => {
+    const finished = documents.some(item => ['QUEUED', 'PROCESSING'].includes(lastStatuses.current[item.id])
+      && ['REVIEW_REQUIRED', 'FAILED'].includes(item.processingStatus));
+    lastStatuses.current = Object.fromEntries(documents.map(item => [item.id, item.processingStatus]));
+    if (finished) onDocumentSettled?.();
+  }, [documents]);
+
+  // A document notification opens that document's review once the list has loaded.
+  useEffect(() => {
+    if (reviewDocumentId == null || loading) return;
+    if (documents.some(item => item.id === reviewDocumentId)) loadCurrentExtraction(reviewDocumentId);
+    onReviewStarted?.();
+  }, [reviewDocumentId, loading, documents]);
 
   useEffect(() => {
     const status = documents.find(item => item.id === readingDocumentId)?.processingStatus;
