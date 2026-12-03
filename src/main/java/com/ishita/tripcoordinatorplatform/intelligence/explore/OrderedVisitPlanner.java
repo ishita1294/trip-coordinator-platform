@@ -205,6 +205,8 @@ final class OrderedVisitPlanner {
         }
 
         private String hoursProblem(ExplorePlanService.VisitCheck check, Instant begins, PlaceCandidate place) {
+            if (check.blockerKind() == ExplorePlanService.BlockerKind.CLOSES_EARLY)
+                return "Closes at " + clock(check.closesAt(), place.timeZone()) + ", before the visit ends.";
             if (check.blockerKind() != ExplorePlanService.BlockerKind.CLOSED)
                 return "Needs longer than the visit you chose.";
             String closed = "Closed at " + clock(begins, place.timeZone());

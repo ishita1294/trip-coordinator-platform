@@ -304,40 +304,77 @@ public class ExplorePlanService {
                 && r.warnings().isEmpty();
     }
 
-    record VisitCheck(String blocker, BlockerKind blockerKind, Instant opensAt, List<String> warnings, boolean usualHours) {
+    record VisitCheck(String blocker, BlockerKind blockerKind, Instant opensAt, Instant closesAt, List<String> warnings,
+            boolean usualHours) {
     }
 
-    enum BlockerKind { CLOSED, TOO_SHORT }
+    enum BlockerKind { CLOSED, CLOSES_EARLY, TOO_SHORT }
 
     static VisitCheck checkVisit(PlaceCandidate place, Instant start, Instant end, int minutes) {
         var warnings = new ArrayList<String>();
         // A walkable area has no ticket or hours, so there is nothing to confirm.
         if (AreaTypes.hasNoHoursOrTicket(place) && place.hours() == null)
-            return new VisitCheck(null, null, null, warnings, false);
+            return new VisitCheck(null, null, null, null, warnings, false);
         if (place.admissionRequiresVerification())
             warnings.add("Entry is not confirmed: check tickets or seating before you go.");
         if (place.verifiedDuration() != null && place.durationSource() != null
                 && place.verifiedDuration().compareTo(Duration.ofMinutes(minutes)) > 0)
-            return new VisitCheck("needs longer than the visit you chose.", BlockerKind.TOO_SHORT, null, warnings, false);
+            return new VisitCheck("needs longer than the visit you chose.", BlockerKind.TOO_SHORT, null, null, warnings, false);
         var hours = place.hours();
         boolean covered = hours != null && hours.coverageStart() != null && hours.coverageEnd() != null && hours.intervals() != null
                 && !start.isBefore(hours.coverageStart()) && !end.isAfter(hours.coverageEnd());
         if (!covered) {
             warnings.add("Opening hours are not confirmed for this time: check them before you go.");
-            return new VisitCheck(null, null, null, warnings, false);
+            return new VisitCheck(null, null, null, null, warnings, false);
         }
         if (hours.intervals().stream().anyMatch(i -> !start.isBefore(i.opensAt()) && !end.isAfter(i.closesAt()))) {
             boolean usual = hours.kindFor(end) == PlaceCandidate.HoursKind.USUAL;
             if (usual) warnings.add(USUAL_HOURS_NOTE);
-            return new VisitCheck(null, null, null, warnings, usual);
+            return new VisitCheck(null, null, null, null, warnings, usual);
         }
         var next = hours.intervals().stream().filter(i -> i.opensAt().isAfter(start)
                 && Duration.between(i.opensAt(), i.closesAt()).compareTo(Duration.ofMinutes(minutes)) >= 0)
                 .map(PlaceCandidate.OpeningInterval::opensAt).min(Comparator.naturalOrder());
         String zone = place.timeZone() == null ? "UTC" : place.timeZone();
+        var openNow = intervalAt(hours, start);
+        if (openNow.isPresent()) {
+            Instant closes = openNow.get().closesAt();
+            return new VisitCheck("closes at " + VisitWording.clock(closes, zone) + ", before the visit ends.",
+                    BlockerKind.CLOSES_EARLY, next.orElse(null), closes, warnings, false);
+        }
         String blocker = next.map(opens -> "is closed then. It opens at " + opensText(opens, zone) + ".")
                 .orElse("is closed at that time.");
-        return new VisitCheck(blocker, BlockerKind.CLOSED, next.orElse(null), warnings, false);
+        return new VisitCheck(blocker, BlockerKind.CLOSED, next.orElse(null), null, warnings, false);
+    }
+
+    // The smallest visit a plan can hold: one 5-minute step.
+    private static final int SHORTEST_VISIT_MINUTES = 5;
+
+    public record PlanTimes(Instant startsAt, Instant endsAt) {}
+
+    /** The visit as the plan will check it (start up, end down to 5-minute marks, not past closing); empty when too short or shut. */
+    public static Optional<PlanTimes> planTimes(PlaceCandidate place, Instant start, Instant end) {
+        Instant begins = VisitTimes.roundUpToFiveMinutes(start);
+        Instant ends = VisitTimes.roundDownToFiveMinutes(end);
+        var hours = place.hours();
+        boolean listed = hours != null && hours.intervals() != null;
+        var open = listed ? intervalAt(hours, begins) : Optional.<PlaceCandidate.OpeningInterval>empty();
+        if (open.isPresent() && open.get().closesAt().isBefore(ends))
+            ends = VisitTimes.roundDownToFiveMinutes(open.get().closesAt());
+        long minutes = Duration.between(begins, ends).toMinutes();
+        if (minutes < SHORTEST_VISIT_MINUTES || !isOpenFor(place, begins, (int) minutes))
+            return Optional.empty();
+        return Optional.of(new PlanTimes(begins, ends));
+    }
+
+    private static Optional<PlaceCandidate.OpeningInterval> intervalAt(PlaceCandidate.OpeningHours hours, Instant at) {
+        return hours.intervals().stream().filter(i -> !at.isBefore(i.opensAt()) && at.isBefore(i.closesAt())).findFirst();
+    }
+
+    /** True when a visit of this length from this start passes the hours check the plan runs, with the plan's end rounding. */
+    public static boolean isOpenFor(PlaceCandidate place, Instant start, int minutes) {
+        Instant ends = VisitTimes.roundUpToFiveMinutes(start.plusSeconds(minutes * 60L));
+        return checkVisit(place, start, ends, minutes).blocker() == null;
     }
 
     static final String USUAL_HOURS_NOTE = "Based on usual opening hours - check closer to the date.";

@@ -23,6 +23,12 @@ final class VisitTimes {
         return extra == 0 ? wholeSecond : wholeSecond.plusSeconds(FIVE_MINUTES - extra);
     }
 
+    /** Rounded down so a rounded end is never later than the real end. */
+    static Instant roundDownToFiveMinutes(Instant moment) {
+        long whole = moment.getEpochSecond();
+        return Instant.ofEpochSecond(whole - whole % FIVE_MINUTES);
+    }
+
     /** Rounded down so leaving then never arrives later than the real calculation. */
     static Instant roundDownToMinute(Instant moment) {
         return moment.truncatedTo(ChronoUnit.MINUTES);

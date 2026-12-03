@@ -6,6 +6,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Explor
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExplorePlace;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreStatus;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreWindow;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreRequest;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreResponse;
 import com.ishita.tripcoordinatorplatform.intelligence.location.Coordinates;
@@ -89,18 +90,22 @@ public final class AssistantExplore {
             var place = visit.place();
             if (!PlaceIds.isValid(place.id()))
                 continue;
-            var opening = openingAt(place, visit.visitStartsAt());
+            // The card shows the times Plan this will check, and a place that check would refuse is not suggested.
+            var times = ExplorePlanService.planTimes(place, visit.visitStartsAt(), visit.visitEndsAt());
+            if (times.isEmpty())
+                continue;
+            var opening = openingAt(place, times.get().startsAt());
             boolean usual = false;
             Instant opensAt = null;
             Instant closesAt = null;
             if (opening != null) {
                 opensAt = opening.opensAt();
                 closesAt = opening.closesAt();
-                usual = visit.visitEndsAt() != null && place.hours().kindFor(visit.visitEndsAt()) == PlaceCandidate.HoursKind.USUAL;
+                usual = place.hours().kindFor(times.get().endsAt()) == PlaceCandidate.HoursKind.USUAL;
             }
             Long travel = minutes(visit.outbound());
             var shown = new ExplorePlace(place.id(), whyItFits(place, response.recommendation()), visit.status(), travel,
-                    visit.visitStartsAt(), visit.visitEndsAt(), opensAt, closesAt, usual);
+                    times.get().startsAt(), times.get().endsAt(), opensAt, closesAt, usual);
             places.add(shown);
             cards.add(new ExploreCard(shown, place.name(), place.address(), place.mapsUri(), attributions(place, visit.outbound())));
         }
