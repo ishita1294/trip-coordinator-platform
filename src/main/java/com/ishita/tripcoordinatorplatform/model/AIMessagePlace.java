@@ -32,12 +32,16 @@ public class AIMessagePlace {
     @Column(nullable = false, updatable = false)
     private String placeId;
 
+    @Column(updatable = false)
+    private Integer visitMinutes;
+
     protected AIMessagePlace() {}
 
-    public AIMessagePlace(AIMessage message, int position, String placeId) {
+    public AIMessagePlace(AIMessage message, int position, String placeId, Integer visitMinutes) {
         this.message = message;
         this.position = position;
         this.placeId = placeId;
+        this.visitMinutes = visitMinutes;
     }
 
     public Long getMessageId() {
@@ -46,5 +50,9 @@ public class AIMessagePlace {
 
     public String getPlaceId() {
         return placeId;
+    }
+
+    public Integer getVisitMinutes() {
+        return visitMinutes;
     }
 }

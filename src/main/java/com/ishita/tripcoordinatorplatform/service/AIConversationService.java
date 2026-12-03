@@ -78,8 +78,8 @@ public class AIConversationService {
         if(afterSequence<0)throw invalid("Message cursor cannot be negative.");
         var rows=messages.findByConversation_IdAndSequenceGreaterThanOrderBySequenceAsc(id,afterSequence,PageRequest.of(0,pageSize+1));
         var shown = rows.stream().limit(pageSize).toList();
-        var placeIds = placeIds(shown.stream().map(AIMessage::getId).toList());
-        var visible = shown.stream().map(m -> message(m, placeIds.getOrDefault(m.getId(), List.of()))).toList();
+        var places = savedPlaces(shown.stream().map(AIMessage::getId).toList());
+        var visible = shown.stream().map(m -> message(m, places.getOrDefault(m.getId(), List.of()))).toList();
         return new Detail(summary(conversation),visible,afterSequence,pageSize,
                 visible.isEmpty()?afterSequence:visible.getLast().sequence(),rows.size()>pageSize);
     }
@@ -89,7 +89,7 @@ public class AIConversationService {
     public List<String> messagePlaceIds(Long tripId,UUID id,Long actorId,long sequence){
         owned(tripId,id,actorId,false);
         var message=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow(AIConversationService::missing);
-        return placeIds(List.of(message.getId())).getOrDefault(message.getId(),List.of());
+        return savedPlaces(List.of(message.getId())).getOrDefault(message.getId(),List.of()).stream().map(AIMessagePlace::getPlaceId).toList();
     }
 
     /** Used by server code to save user messages. Clients cannot choose a message role through the API. */
@@ -112,26 +112,29 @@ public class AIConversationService {
     private Message append(Long tripId,UUID id,Long actorId,AIMessage.Role role,String text){
         var conversation=owned(tripId,id,actorId,true);
         requireIdle(conversation);
-        return appendOwned(conversation, role, text, List.of());
+        return appendOwned(conversation, role, text, List.of(), null, Map.of());
     }
-    Message appendOwned(AIConversation conversation, AIMessage.Role role, String text, List<String> placeIds) {
+    Message appendOwned(AIConversation conversation, AIMessage.Role role, String text, List<String> placeIds, String windowId,
+            Map<String, Integer> visitMinutes) {
         validateMessage(text);
         if (placeIds.size() > AssistantExplore.MAX_PLACES || (role != AIMessage.Role.ASSISTANT && !placeIds.isEmpty()))
             throw invalid("Place IDs are not valid for this message.");
-        var message = new AIMessage(conversation, conversation.allocateSequence(), role, text);
+        var window = placeIds.isEmpty() ? null : windowId;
+        var message = new AIMessage(conversation, conversation.allocateSequence(), role, text, window);
         messages.saveAndFlush(message);
         conversations.saveAndFlush(conversation);
+        var saved = new ArrayList<AIMessagePlace>();
         for (int i = 0; i < placeIds.size(); i++)
-            messagePlaces.saveAndFlush(new AIMessagePlace(message, i, placeIds.get(i)));
-        return message(message, placeIds);
+            saved.add(messagePlaces.saveAndFlush(new AIMessagePlace(message, i, placeIds.get(i), visitMinutes.get(placeIds.get(i)))));
+        return message(message, saved);
     }
 
-    Map<Long, List<String>> placeIds(Collection<Long> messageIds) {
-        var byMessage = new HashMap<Long, List<String>>();
+    Map<Long, List<AIMessagePlace>> savedPlaces(Collection<Long> messageIds) {
+        var byMessage = new HashMap<Long, List<AIMessagePlace>>();
         if (messageIds.isEmpty())
             return byMessage;
         for (var place : messagePlaces.findByMessage_IdInOrderByMessage_IdAscPositionAsc(messageIds))
-            byMessage.computeIfAbsent(place.getMessageId(), id -> new ArrayList<>()).add(place.getPlaceId());
+            byMessage.computeIfAbsent(place.getMessageId(), id -> new ArrayList<>()).add(place);
         return byMessage;
     }
     static void validateMessage(String text){
@@ -260,8 +263,13 @@ public class AIConversationService {
         var refs=new LinkedHashSet<>(context.discussed());if(context.focus()!=null)refs.add(context.focus());
         if(context.workingSet()!=null)refs.addAll(context.workingSet().group());return refs;
     }
-    private static Message message(AIMessage m, List<String> placeIds) {
-        return new Message(m.getId(), m.getSequence(), m.getRole(), m.getContent(), m.getCreatedAt(), List.copyOf(placeIds));
+    static Message message(AIMessage m, List<AIMessagePlace> places) {
+        var minutes = new LinkedHashMap<String, Integer>();
+        for (var place : places)
+            if (place.getVisitMinutes() != null)
+                minutes.put(place.getPlaceId(), place.getVisitMinutes());
+        return new Message(m.getId(), m.getSequence(), m.getRole(), m.getContent(), m.getCreatedAt(),
+                places.stream().map(AIMessagePlace::getPlaceId).toList(), m.getPlacesWindowId(), minutes);
     }
     private static void pageSize(int size){if(size<1 || size>100)throw invalid("Page size must be between 1 and 100.");}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,

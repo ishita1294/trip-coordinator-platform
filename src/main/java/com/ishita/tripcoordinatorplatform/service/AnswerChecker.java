@@ -10,9 +10,12 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Explor
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.response.AIConversationTurnResponse;
 import com.ishita.tripcoordinatorplatform.response.BookingInformation;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,7 +90,7 @@ final class AnswerChecker {
             long persistenceStarted = System.nanoTime();
             try {
                 var result = turns.finish(history.tripId, history.id, history.actor, history.claim.turn().requestId(), answer, context,
-                        shownPlaces.stream().map(card -> card.place().placeId()).toList());
+                        shownPlaces.stream().map(card -> card.place().placeId()).toList(), history.offeredWindowId, visitMinutes(shownPlaces));
                 saved = true;
                 return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredTimeZone);
             } finally {
@@ -98,6 +101,20 @@ final class AnswerChecker {
             log.info("Ask AI stage=finalization requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
                     elapsed(started), saved ? "saved" : "failed");
         }
+    }
+
+    // The visit length each card was planned with, kept so a reopened "Plan this" fits the same free time.
+    private static Map<String, Integer> visitMinutes(List<ExploreCard> cards) {
+        var minutes = new HashMap<String, Integer>();
+        for (var card : cards) {
+            var place = card.place();
+            if (place.visitStartsAt() == null || place.visitEndsAt() == null)
+                continue;
+            long length = Duration.between(place.visitStartsAt(), place.visitEndsAt()).toMinutes();
+            if (length >= 1 && length <= 1440)
+                minutes.put(place.placeId(), (int) length);
+        }
+        return minutes;
     }
 
     private List<ExploreCard> referencedPlaces(Reply reply, String answer) {

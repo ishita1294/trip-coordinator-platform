@@ -3,8 +3,10 @@ import * as api from '../api/assistantApi.js';
 import { sendFeedback } from '../api/recommendationsApi.js';
 import PlanPreview from './PlanPreview.jsx';
 import { roundUpToFive } from '../utils/visitTimes.js';
+import { suggestedVisitMinutes } from './ExploreActivityPlan.jsx';
 
 const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
+const WINDOW_GONE = 'Your free time has changed. Ask again to get places for the new time.';
 
 export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }) {
   const [destinations, setDestinations] = useState([]);
@@ -15,7 +17,8 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
   const [added, setAdded] = useState(false);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
-  const visitMinutes = Math.round((Date.parse(place.visitEndsAt) - Date.parse(place.visitStartsAt)) / 60000);
+  // A card from a reopened chat has no saved times: its start comes from the live plan and its length from the saved answer.
+  const savedMinutes = place.visitStartsAt && Math.round((Date.parse(place.visitEndsAt) - Date.parse(place.visitStartsAt)) / 60000);
 
   async function check(destination, startsAt, notice = '') {
     setBusy('preview');
@@ -23,9 +26,13 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
     setPreview(null);
     setSubmission(null);
     try {
-      const context = await api.readPlanContext(tripId, windowId);
-      const visitAt = new Date(roundUpToFive(Date.parse(startsAt))).toISOString();
-      const plan = { context, stops: [{ placeId: place.placeId, destinationId: Number(destination), visitMinutes, visitAt }] };
+      const context = await api.readPlanContext(tripId, windowId).catch(error => {
+        throw error.status === 400 ? new Error(WINDOW_GONE) : error;
+      });
+      const stop = { placeId: place.placeId, destinationId: Number(destination),
+        visitMinutes: savedMinutes || place.visitMinutes || suggestedVisitMinutes(null, context.minimumVisitMinutes) };
+      if (startsAt) stop.visitAt = new Date(roundUpToFive(Date.parse(startsAt))).toISOString();
+      const plan = { context, stops: [stop] };
       const result = await api.previewPlan(tripId, plan);
       if (!['READY', 'REVIEW_REQUIRED'].includes(result.status) || result.visits?.length !== 1)
         throw new Error(result.reasons?.join(' ') || 'This place could not be planned.');
@@ -96,7 +103,7 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
         Check plan</button>
     </p>}
     {message && <p role="status">{message}</p>}
-    {preview && <PlanPreview preview={preview} timeZone={timeZone} busy={busy} stale=""
+    {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy} stale=""
       onUse={(placeId, at) => check(destinationId, at)} onAdd={add} />}
   </div>;
 }

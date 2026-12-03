@@ -135,7 +135,7 @@ function Credits({ attributions }) {
       ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>;
 }
 
-function SavedPlaces({ placeIds, labels, details, loading, onShowDetails }) {
+function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, minutes, onPlanAdded }) {
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places</p>
     <ul>{placeIds.map(placeId => {
@@ -149,6 +149,9 @@ function SavedPlaces({ placeIds, labels, details, loading, onShowDetails }) {
           && <a href={place.mapsUri} target="_blank" rel="noreferrer">Open in Google Maps</a>}
         {place && <Credits attributions={place.attributions || []} />}
         {found?.status === 'failed' && <span role="alert">Details could not be loaded.</span>}
+        {tripId != null && windowId && <PlacePlan tripId={tripId} windowId={windowId} timeZone={null}
+          place={{ placeId, visitMinutes: minutes?.[placeId] }}
+          onAdded={onPlanAdded} />}
         {!place && !loading && onShowDetails
           && <button type="button" disabled={found?.status === 'loading'} onClick={() => onShowDetails(placeId)}>
           {found?.status === 'loading' ? 'Loading…' : 'Show details'}</button>}
@@ -179,7 +182,8 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
     {message.role === 'ASSISTANT' && shown.cards.length > 0 && <PlaceCards shown={shown} tripId={tripId} onPlanAdded={onPlanAdded} />}
     {savedIds.length > 0 && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
-      && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails }} />}</>;
+      && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, onPlanAdded,
+        windowId: message.placesWindowId, minutes: message.visitMinutes }} />}</>;
 }
 
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null }) {
