@@ -8,6 +8,7 @@ import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 import com.ishita.tripcoordinatorplatform.response.AIConversationTurnResponse;
+import com.openai.errors.OpenAIServiceException;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -75,7 +76,7 @@ public class AITravelAssistantService {
             String code = failure instanceof AnswerError f ? f.code
                     : failure instanceof ResponseStatusException r && r.getStatusCode().value() == 404
                             ? "ACCESS_CHANGED"
-                            : "MODEL_OR_TURN_FAILED";
+                            : providerLimit(failure);
             long failureStarted = System.nanoTime();
             try {
                 turns.fail(tripId, conversationId, actor, requestId, code);
@@ -87,6 +88,15 @@ public class AITravelAssistantService {
         } finally {
             progress.finish(requestId);
         }
+    }
+
+    // Only the provider's status and error code are read, never its message, so no provider text is logged or stored.
+    private static String providerLimit(RuntimeException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof OpenAIServiceException provider && provider.statusCode() == 429)
+                return provider.code().filter("insufficient_quota"::equals).isPresent() ? "MODEL_OUT_OF_CREDIT" : "MODEL_RATE_LIMITED";
+        }
+        return "MODEL_OR_TURN_FAILED";
     }
 
     // Empty when the question is unknown, finished, expired or someone else's, so a caller cannot tell those cases apart.

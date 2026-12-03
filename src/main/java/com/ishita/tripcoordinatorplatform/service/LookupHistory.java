@@ -1,5 +1,6 @@
 package com.ishita.tripcoordinatorplatform.service;
 
+import com.ishita.tripcoordinatorplatform.assistant.AssistantProgress;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.BookingSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.PendingSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.PendingTripSearch;
@@ -51,6 +52,8 @@ final class LookupHistory {
     String offeredWindowId;
     String offeredTimeZone;
     boolean exploreSearched;
+    // The step shown while the model works on after the last lookup.
+    AssistantProgress.Stage afterLookup = AssistantProgress.Stage.CHECKING;
     PendingSearch pending;
     PendingTripSearch pendingTrips;
     int calls, modelCalls, preloadCharacters;

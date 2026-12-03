@@ -114,7 +114,7 @@ final class QuestionHandler {
                 history.modelCalls++;
                 try {
                     var adapter = model.getObject();
-                    report(history.calls == 0 ? AssistantProgress.Stage.THINKING : AssistantProgress.Stage.CHECKING);
+                    report(history.calls == 0 ? AssistantProgress.Stage.THINKING : history.afterLookup);
                     try (var _ = AssistantProgress.onModelRetry(() -> report(AssistantProgress.Stage.RETRYING))) {
                         response = adapter.respond(List.copyOf(history.input), history.calls < MAX_TOOL_CALLS);
                     } catch (RuntimeException failure) {
@@ -159,7 +159,9 @@ final class QuestionHandler {
                     ReadOnlyAssistantTool.Call call = null;
                     try {
                         call = requestReader.arguments(function, history.asOf, deviceTimeZone);
-                        report(AssistantProgress.Stage.CHECKING);
+                        history.afterLookup = call instanceof ExploreSearch ? AssistantProgress.Stage.SEARCHING
+                                : AssistantProgress.Stage.CHECKING;
+                        report(history.afterLookup);
                         if (call instanceof ExploreSearch && history.exploreSearched)
                             result = new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED,
                                     "Only one place search is allowed per turn.");
