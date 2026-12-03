@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
 import { formatTime } from '../utils/dateFormat.js';
 import PlacePlan from './PlacePlan.jsx';
@@ -33,21 +33,34 @@ function mergeMessages(previous, incoming) {
 const NO_PLACES = { cards: [], timeZone: null, windowId: null };
 const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
 
-function placeLabels(content, places, savedIds) {
+// A null label means the name is still loading.
+function placeLabels(content, places, savedIds, details = {}, loading = false) {
   const names = new Map(places.map(card => [card.place.placeId, card.name]));
+  for (const [placeId, found] of Object.entries(details)) {
+    if (found.status === 'ready' && !names.has(placeId)) names.set(placeId, found.place.name);
+  }
   const labels = new Map();
   let unnamed = 0;
   const ids = [...[...content.matchAll(PLACE_TOKEN)].map(match => match[1]), ...savedIds];
   for (const placeId of ids) {
-    if (!labels.has(placeId)) labels.set(placeId, names.get(placeId) || `Suggested place ${++unnamed}`);
+    if (!labels.has(placeId)) labels.set(placeId, names.get(placeId) || (loading ? null : `Suggested place ${++unnamed}`));
   }
   return labels;
 }
 
+function NameBar() {
+  return <span className="name-bar" role="status" aria-label="Loading place name" />;
+}
+
 function inlineMessageText(text, labels) {
-  const named = value => value.replace(PLACE_TOKEN, (token, placeId) => labels.get(placeId) ?? token);
+  const named = value => value.split(/(\{place:[^{}]*\})/g).map((piece, index) => {
+    const placeId = piece.match(/^\{place:([^{}]*)\}$/)?.[1];
+    if (placeId === undefined) return piece;
+    const label = labels.get(placeId);
+    return label === null ? <NameBar key={index} /> : label ?? piece;
+  });
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g).map((part, index) => {
-    if (index % 2 === 0) return named(part);
+    if (index % 2 === 0) return <Fragment key={index}>{named(part)}</Fragment>;
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={index}>{named(part.slice(1, -1))}</code>;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={index}>{named(part.slice(2, -2))}</strong>;
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) return <em key={index}>{named(part.slice(1, -1))}</em>;
@@ -122,28 +135,30 @@ function Credits({ attributions }) {
       ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>;
 }
 
-function SavedPlaces({ placeIds, labels, details, onShowDetails }) {
+function SavedPlaces({ placeIds, labels, details, loading, onShowDetails }) {
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places</p>
     <ul>{placeIds.map(placeId => {
       const found = details[placeId];
       const place = found?.status === 'ready' ? found.place : null;
       return <li key={placeId} className="assistant-place">
-        <span>{labels.get(placeId)}</span>
-        {place && <strong>{place.name}</strong>}
+        {place ? <strong>{place.name}</strong>
+          : loading ? <NameBar /> : <span>{labels.get(placeId)}</span>}
         {place?.address && <span>{place.address}</span>}
         {place && /^https:\/\//i.test(place.mapsUri || '')
           && <a href={place.mapsUri} target="_blank" rel="noreferrer">Open in Google Maps</a>}
         {place && <Credits attributions={place.attributions || []} />}
         {found?.status === 'failed' && <span role="alert">Details could not be loaded.</span>}
-        {!place && <button type="button" disabled={found?.status === 'loading'} onClick={() => onShowDetails(placeId)}>
+        {!place && !loading && onShowDetails
+          && <button type="button" disabled={found?.status === 'loading'} onClick={() => onShowDetails(placeId)}>
           {found?.status === 'loading' ? 'Loading…' : 'Show details'}</button>}
       </li>;
     })}</ul>
   </section>;
 }
 
-function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, onShowDetails = null, onPlanAdded = null }) {
+function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, loading = false, onShowDetails = null,
+  onPlanAdded = null }) {
   let content = message.content;
   let sources = [];
   if (message.role === 'ASSISTANT') {
@@ -158,13 +173,13 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
     }
   }
   const savedIds = message.role === 'ASSISTANT' && shown.cards.length === 0 ? message.placeIds || [] : [];
-  const labels = message.role === 'ASSISTANT' ? placeLabels(content, shown.cards, savedIds) : null;
+  const labels = message.role === 'ASSISTANT' ? placeLabels(content, shown.cards, savedIds, details, loading) : null;
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
     {message.role === 'ASSISTANT' && shown.cards.length > 0 && <PlaceCards shown={shown} tripId={tripId} onPlanAdded={onPlanAdded} />}
-    {savedIds.length > 0 && onShowDetails
-      && <SavedPlaces placeIds={savedIds} labels={labels} details={details} onShowDetails={onShowDetails} />}</>;
+    {savedIds.length > 0 && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
+      && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails }} />}</>;
 }
 
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null }) {
@@ -263,6 +278,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   const [placeCards, setPlaceCards] = useState({});
   const [placeDetails, setPlaceDetails] = useState({});
   const requests = useRef(new Set());
+  const namesAsked = useRef(new Set());
+  const [namesDone, setNamesDone] = useState({});
   const timer = useRef(null);
   const inFlight = useRef(false);
   const pendingRef = useRef(null);
@@ -350,6 +367,15 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     if (activeId.current) loadMessages();
     return () => { clearTimeout(timer.current); for (const controller of requests.current) controller.abort(); };
   }, []);
+  // A reopened chat has place IDs but no live cards, so each such message asks the server for names once.
+  const namesPending = message => message.role === 'ASSISTANT' && !!message.placeIds?.length
+    && !placeCards[message.sequence] && !namesDone[message.sequence];
+  useEffect(() => {
+    for (const message of messages) {
+      if (!namesPending(message) || namesAsked.current.has(message.sequence)) continue;
+      namesAsked.current.add(message.sequence); loadPlaceNames(message.sequence);
+    }
+  }, [messages, placeCards]);
   useEffect(() => {
     if (thread.current && following.current && !hasMore) thread.current.scrollTop = thread.current.scrollHeight;
   }, [messages, optimisticText, hasMore]);
@@ -394,6 +420,20 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     } finally { requests.current.delete(controller); inFlight.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
 
+  async function loadPlaceNames(sequence) {
+    const controller = new AbortController(); requests.current.add(controller);
+    try {
+      const found = await api.readMessagePlaces(activeId.current, sequence, controller.signal);
+      if (controller.signal.aborted || !Array.isArray(found)) return;
+      const ready = found.map(place => [place.placeId, { status: 'ready', place }]);
+      setPlaceDetails(previous => ({ ...previous, ...Object.fromEntries(ready) }));
+    } catch { /* The "Suggested place" labels stay. */ }
+    finally {
+      requests.current.delete(controller);
+      if (!controller.signal.aborted) setNamesDone(previous => ({ ...previous, [sequence]: true }));
+    }
+  }
+
   async function showPlaceDetails(placeId) {
     setPlaceDetails(previous => ({ ...previous, [placeId]: { status: 'loading' } }));
     try {
@@ -422,6 +462,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
         <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} details={placeDetails}
+          loading={namesPending(message)}
           onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}

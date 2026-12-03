@@ -12,6 +12,9 @@ public final class AIConversationResponse {
     public record Summary(UUID id,Long tripId,Instant createdAt,Instant updatedAt,long version,
             ConversationContext context,List<ReferenceState> references,UUID activeTurnId) {}
     public record Message(Long id, long sequence, AIMessage.Role role, String content, Instant createdAt, List<String> placeIds) {}
+    /** One place looked up from Google for this request only; nothing here is saved. */
+    public record PlaceName(String placeId,String name,String address,String mapsUri,
+            List<com.ishita.tripcoordinatorplatform.intelligence.places.PlaceCandidate.Attribution> attributions) {}
     public record Detail(Summary conversation,List<Message> messages,long afterSequence,int pageSize,
             long nextAfterSequence,boolean hasMore) {}
     public record ConversationPage(List<Summary> conversations,int page,int pageSize,long totalMatches,boolean hasMore) {}

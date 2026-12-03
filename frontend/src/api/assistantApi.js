@@ -31,6 +31,8 @@ export const submitMessage =
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, content,
     ...(selectedTripId == null ? {} : { selectedTripId }), ...(timeZone == null ? {} : { timeZone }) }),
 });
+export const readMessagePlaces = (id, sequence, signal) => request(
+  `${conversation(id)}/messages/${encodeURIComponent(sequence)}/places`, signal);
 export const readTurn = (id, requestId, signal) => request(
   `${conversation(id)}/turns/${encodeURIComponent(requestId)}`, signal);
 

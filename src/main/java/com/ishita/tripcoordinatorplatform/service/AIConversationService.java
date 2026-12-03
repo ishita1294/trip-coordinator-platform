@@ -84,6 +84,14 @@ public class AIConversationService {
                 visible.isEmpty()?afterSequence:visible.getLast().sequence(),rows.size()>pageSize);
     }
 
+    /** The Google place IDs saved with one message of a conversation the actor owns. */
+    @Transactional(readOnly=true)
+    public List<String> messagePlaceIds(Long tripId,UUID id,Long actorId,long sequence){
+        owned(tripId,id,actorId,false);
+        var message=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow(AIConversationService::missing);
+        return placeIds(List.of(message.getId())).getOrDefault(message.getId(),List.of());
+    }
+
     /** Used by server code to save user messages. Clients cannot choose a message role through the API. */
     @Transactional public Message appendUserMessage(Long tripId,UUID id,Long actorId,
             String text){return append(tripId,id,actorId,AIMessage.Role.USER,text);}

@@ -105,13 +105,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/ai/conversations", "/ai/conversations/{conversationId}",
                                 "/ai/conversations/{conversationId}/turns/{requestId}",
                                 // The "which step is my answer on?" route; routes not listed here are refused for everyone.
-                                "/ai/conversations/{conversationId}/turns/{requestId}/stage").authenticated()
+                                "/ai/conversations/{conversationId}/turns/{requestId}/stage",
+                                "/ai/conversations/{conversationId}/messages/{sequence}/places").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/ai/conversations").authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}",
-                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}/stage").authenticated()
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}/stage",
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages/{sequence}/places").authenticated()
                         .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/ai/conversations",
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/reservations/discovery").authenticated()
