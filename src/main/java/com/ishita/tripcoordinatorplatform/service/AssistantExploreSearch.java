@@ -33,6 +33,10 @@ import org.springframework.stereotype.Service;
 public class AssistantExploreSearch {
     // The plan preview needs a start that is still in the future when it runs.
     private static final Duration PLAN_START_DELAY = Duration.ofMinutes(5);
+    // Same shortest window as the Explore tab (SHORTEST_WINDOW_MINUTES in frontend/src/utils/windowLength.js).
+    private static final Duration SHORTEST_WINDOW = Duration.ofMinutes(15);
+    private static final String WINDOWS_CHANGED =
+            "The free-time windows have changed since the last search, for example because something was added to the itinerary.";
     private final TripAccessService access;
     private final FreeTimeOpportunities opportunities;
     private final TravellerPreferencesService preferences;
@@ -65,11 +69,10 @@ public class AssistantExploreSearch {
         if (usable.isEmpty())
             return new Failure(Error.NO_FREE_TIME, "There is no free-time window to search. Ask the traveller to check their itinerary.");
         if (call.windowId() == null && usable.size() > 1)
-            return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, null,
-                    usable.stream().map(AssistantExplore::window).toList(), List.of(), List.of(), List.of());
+            return chooseWindow(usable, List.of());
         var chosen = choose(usable, call.windowId());
         if (chosen == null)
-            return new Failure(Error.INVALID_ARGUMENT, "That free-time window is not available. Ask for the windows again.");
+            return chooseWindow(usable, List.of(WINDOWS_CHANGED));
         var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, null);
         if (request.isEmpty())
             return new Failure(Error.NO_START_POINT, "No starting point could be found for this window.");
@@ -83,6 +86,11 @@ public class AssistantExploreSearch {
         } catch (ProviderUnavailableException unavailable) {
             return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
         }
+    }
+
+    private static ExploreOutcome chooseWindow(List<FreeTimeOpportunities.Opportunity> usable, List<String> notes) {
+        return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, null, usable.stream().map(AssistantExplore::window).toList(),
+                List.of(), notes, List.of());
     }
 
     public ExploreRequest planContext(Long tripId, Long actorId, String windowId) {
@@ -113,7 +121,8 @@ public class AssistantExploreSearch {
     // A window that Explore would refuse to search is not offered.
     private static boolean usable(FreeTimeOpportunities.Opportunity window, Instant now) {
         return !"CLARIFICATION_REQUIRED".equals(window.status()) && !"CALENDAR_NEEDS_TIMEZONE".equals(window.status())
-                && window.earliestStart() != null && window.latestEnd() != null && window.latestEnd().isAfter(now);
+                && window.earliestStart() != null && window.latestEnd() != null && window.latestEnd().isAfter(now)
+                && Duration.between(window.earliestStart(), window.latestEnd()).compareTo(SHORTEST_WINDOW) >= 0;
     }
 
     private static FreeTimeOpportunities.Opportunity choose(List<FreeTimeOpportunities.Opportunity> usable, String windowId) {
