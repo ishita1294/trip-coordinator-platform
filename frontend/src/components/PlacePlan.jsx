@@ -3,34 +3,27 @@ import * as api from '../api/assistantApi.js';
 import { sendFeedback } from '../api/recommendationsApi.js';
 import PlanPreview from './PlanPreview.jsx';
 import { roundUpToFive } from '../utils/visitTimes.js';
-import { suggestedVisitMinutes } from './ExploreActivityPlan.jsx';
+import { DestinationChoice, readContext, useDestination, visitMinutesFor } from './PlanSetup.jsx';
 
 const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
-const WINDOW_GONE = 'Your free time has changed. Ask again to get places for the new time.';
 
 export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }) {
-  const [destinations, setDestinations] = useState([]);
-  const [destinationId, setDestinationId] = useState('');
-  const [choosing, setChoosing] = useState(false);
+  const destination = useDestination(tripId);
   const [preview, setPreview] = useState(null);
   const [submission, setSubmission] = useState(null);
   const [added, setAdded] = useState(false);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
-  // A card from a reopened chat has no saved times: its start comes from the live plan and its length from the saved answer.
-  const savedMinutes = place.visitStartsAt && Math.round((Date.parse(place.visitEndsAt) - Date.parse(place.visitStartsAt)) / 60000);
 
-  async function check(destination, startsAt, notice = '') {
+  async function check(destinationId, startsAt, notice = '') {
     setBusy('preview');
     setMessage(notice);
     setPreview(null);
     setSubmission(null);
     try {
-      const context = await api.readPlanContext(tripId, windowId).catch(error => {
-        throw error.status === 400 ? new Error(WINDOW_GONE) : error;
-      });
-      const stop = { placeId: place.placeId, destinationId: Number(destination),
-        visitMinutes: savedMinutes || place.visitMinutes || suggestedVisitMinutes(null, context.minimumVisitMinutes) };
+      const context = await readContext(tripId, windowId);
+      // A card from a reopened chat has no saved times: its start comes from the live plan.
+      const stop = { placeId: place.placeId, destinationId: Number(destinationId), visitMinutes: visitMinutesFor(place, context) };
       if (startsAt) stop.visitAt = new Date(roundUpToFive(Date.parse(startsAt))).toISOString();
       const plan = { context, stops: [stop] };
       const result = await api.previewPlan(tripId, plan);
@@ -49,18 +42,8 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
     setBusy('loading');
     setMessage('');
     try {
-      const found = await api.readDestinations(tripId);
-      if (found.length === 0) {
-        setMessage('Add a destination to this trip first.');
-        return;
-      }
-      setDestinations(found);
-      if (found.length > 1) {
-        setChoosing(true);
-        return;
-      }
-      setDestinationId(String(found[0].id));
-      await check(found[0].id, place.visitStartsAt);
+      const id = await destination.pick();
+      if (id != null) await check(id, place.visitStartsAt);
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -82,7 +65,7 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
       sendFeedback(tripId, { placeId: place.placeId, action: 'added' }).catch(() => {});
     } catch (error) {
       if (error.code === 'PREVIEW_STALE') {
-        await check(destinationId, place.visitStartsAt, STALE_NOTICE);
+        await check(destination.destinationId, place.visitStartsAt, STALE_NOTICE);
         return;
       }
       setMessage(error.message);
@@ -93,17 +76,11 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
 
   if (added) return <p role="status">Added to your plan</p>;
   return <div className="assistant-plan">
-    {!preview && !choosing && <button type="button" disabled={!!busy} onClick={start}>{busy ? 'Checking…' : 'Plan this'}</button>}
-    {choosing && !preview && <p>
-      <label>Destination <select value={destinationId} onChange={event => setDestinationId(event.target.value)}>
-        <option value="">Choose…</option>
-        {destinations.map(destination => <option key={destination.id} value={destination.id}>{destination.name}</option>)}
-      </select></label>
-      <button type="button" disabled={!destinationId || !!busy} onClick={() => check(destinationId, place.visitStartsAt)}>
-        Check plan</button>
-    </p>}
+    {!preview && !destination.choosing && <button type="button" disabled={!!busy} onClick={start}>{busy ? 'Checking…' : 'Plan this'}</button>}
+    {destination.choosing && !preview
+      && <DestinationChoice destination={destination} busy={busy} onCheck={id => check(id, place.visitStartsAt)} />}
     {message && <p role="status">{message}</p>}
     {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy} stale=""
-      onUse={(placeId, at) => check(destinationId, at)} onAdd={add} />}
+      onUse={(placeId, at) => check(destination.destinationId, at)} onAdd={add} />}
   </div>;
 }

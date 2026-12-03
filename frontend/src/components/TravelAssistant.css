@@ -25,6 +25,7 @@
   font-size: .9rem; }
 .assistant-place span { color: #435a77; }
 .assistant-place button { justify-self: start; margin-top: 4px; }
+.assistant-pick { display: inline-flex; align-items: center; gap: 6px; justify-self: start; font-weight: 600; }
 .assistant-places-sources { margin: 8px 0 0; font-size: .78rem; color: #5b677a; }
 .assistant-composer { border-top: 1px solid #e8edf4; padding: 16px 24px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 12px; align-items: end; }

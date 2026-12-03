@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
 import { formatTime } from '../utils/dateFormat.js';
 import PlacePlan from './PlacePlan.jsx';
+import PlanThese, { PickBox, usePicks } from './PlanThese.jsx';
 import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
 import './TravelAssistant.css';
 
@@ -104,7 +105,7 @@ function zoneLabel(value, zone) {
   }
 }
 
-function PlaceCards({ shown, tripId, onPlanAdded }) {
+function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
   const { timeZone, windowId } = shown;
   const cards = shown.cards.filter(card => card?.place?.placeId && typeof card.name === 'string');
   if (!cards.length) return null;
@@ -113,6 +114,7 @@ function PlaceCards({ shown, tripId, onPlanAdded }) {
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places{zoneText && ` · times in ${zoneText}`}</p>
     <ul>{cards.map(({ place, name }) => <li key={place.placeId} className="assistant-place">
+      {tripId != null && windowId && zoneText && <PickBox placeId={place.placeId} name={name} picks={picks} />}
       <strong>{name}</strong>
       {place.travelMinutes != null && <span>{place.travelMinutes} min travel</span>}
       {zoneText ? <span>Visit {clock(place.visitStartsAt)} – {clock(place.visitEndsAt)}</span>
@@ -135,13 +137,15 @@ function Credits({ attributions }) {
       ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>;
 }
 
-function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, minutes, onPlanAdded }) {
+function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, minutes, picks, onPlanAdded }) {
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places</p>
     <ul>{placeIds.map(placeId => {
       const found = details[placeId];
       const place = found?.status === 'ready' ? found.place : null;
       return <li key={placeId} className="assistant-place">
+        {tripId != null && windowId
+          && <PickBox placeId={placeId} name={place?.name || labels.get(placeId) || 'this place'} picks={picks} />}
         {place ? <strong>{place.name}</strong>
           : loading ? <NameBar /> : <span>{labels.get(placeId)}</span>}
         {place?.address && <span>{place.address}</span>}
@@ -160,8 +164,14 @@ function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId
   </section>;
 }
 
+// A live card has its visit times; a reopened one has the visit length saved with the answer.
+function pickedPlace(placeId, shown, message) {
+  return shown.cards.find(card => card.place?.placeId === placeId)?.place ?? { placeId, visitMinutes: message.visitMinutes?.[placeId] };
+}
+
 function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, loading = false, onShowDetails = null,
   onPlanAdded = null }) {
+  const picks = usePicks();
   let content = message.content;
   let sources = [];
   if (message.role === 'ASSISTANT') {
@@ -180,10 +190,14 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
-    {message.role === 'ASSISTANT' && shown.cards.length > 0 && <PlaceCards shown={shown} tripId={tripId} onPlanAdded={onPlanAdded} />}
+    {message.role === 'ASSISTANT' && shown.cards.length > 0
+      && <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />}
     {savedIds.length > 0 && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
-      && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, onPlanAdded,
-        windowId: message.placesWindowId, minutes: message.visitMinutes }} />}</>;
+      && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, picks, onPlanAdded,
+        windowId: message.placesWindowId, minutes: message.visitMinutes }} />}
+    {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone}
+      windowId={shown.cards.length > 0 ? shown.windowId : message.placesWindowId}
+      places={picks.picked.map(id => pickedPlace(id, shown, message))} />}</>;
 }
 
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null }) {
