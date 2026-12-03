@@ -36,12 +36,22 @@ public final class AssistantExplore {
     public static Optional<ExploreRequest> request(Long actorId, FreeTimeOpportunities.Opportunity window, String scheduleRevision,
             TravellerPreferences preferences, Instant now, ExploreRequest.StartContext startContext) {
         Coordinates start = startPoint(window);
-        if (start == null)
+        String placeId = start == null ? addedPlaceId(window) : null;
+        if (start == null && placeId == null)
             return Optional.empty();
-        var location = new LocationObservation(start, LocationObservation.Source.SELECTED, now, null);
+        var location = start == null ? null : new LocationObservation(start, LocationObservation.Source.SELECTED, now, null);
         var selection = new FreeTimeOpportunities.Selection(window.id(), scheduleRevision, null, null);
         return Optional.of(new ExploreRequest(actorId, location, travelMode(preferences), null, null, null, null, null, null, null,
-                selection, null, ExploreRequest.Workflow.AUTO, null, startContext, null, null, null));
+                selection, null, ExploreRequest.Workflow.AUTO, null, startContext, null, null, placeId));
+    }
+
+    // A place added from Explore keeps only its ID, so Explore looks the start up from it, as the Explore tab does.
+    private static String addedPlaceId(FreeTimeOpportunities.Opportunity window) {
+        var before = window.before();
+        if (before == null || before.flight() || before.endingEvidence() == null)
+            return null;
+        var end = before.endingEvidence();
+        return end.confirmed() && PlaceIds.isValid(end.placeId()) ? end.placeId() : null;
     }
 
     private static Coordinates startPoint(FreeTimeOpportunities.Opportunity window) {

@@ -72,7 +72,7 @@ public class AssistantExploreSearch {
             return new Failure(Error.INVALID_ARGUMENT, "That free-time window is not available. Ask for the windows again.");
         var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, null);
         if (request.isEmpty())
-            return new Failure(Error.NO_START_POINT, "This window has no start point. Ask the traveller to set one in Explore.");
+            return new Failure(Error.NO_START_POINT, "No starting point could be found for this window.");
         if (!allowSearch(conversationId, now))
             return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
         try {

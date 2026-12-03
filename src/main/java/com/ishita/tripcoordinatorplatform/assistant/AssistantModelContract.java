@@ -37,7 +37,8 @@ public final class AssistantModelContract {
             search are the connected capabilities. Explain unavailable itinerary, routing or group operations honestly.
             To suggest places, first call explorePlaces with no windowId. One free-time window is searched at once. When several
             are listed, ask which one the traveller wants and then pass its id. Search once per turn. When a code reports no free
-            time, no start point or a limit, say so plainly; for a missing start point, ask the traveller to set one in Explore.
+            time, no start point or a limit, say so plainly; for a missing start point, say in the reply that you could not find a
+            starting point for that free time.
             Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
             (empty when there are none). Leave out place names, addresses and links.
             You cannot change, cancel or confirm bookings or perform other actions. Never suggest that you did.
