@@ -107,7 +107,7 @@ function App({ currentUser }) {
   if (!selectedTrip) {
     const noTripsText = trips.length ? 'Choose a trip to continue.' : 'No trips found for this user.';
     return <>
-      {accountBar}
+      <div className="account-bar-top">{accountBar}</div>
       <main className="app-shell">
         <button type="button" onClick={() => setActiveTab('assistant')}>Ask AI</button>
         <p className={`status-message${tripError ? ' error' : ''}`}>
@@ -123,9 +123,8 @@ function App({ currentUser }) {
     </>;
   }
   return <>
-    {accountBar}
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
-      onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
+      accountBar={accountBar} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />
     {assistantPanel}
   </>;
@@ -143,7 +142,9 @@ function rememberExploreDay(trip, actorId, date) {
     windowId: null, windowContext: null, openEnded: false });
 }
 
-function TripWorkspace({ trip, trips, actorId, onTripChange, onTripChanged, onTripCreated, onAskAbout, activeTab, setActiveTab }) {
+function TripWorkspace({
+  trip, trips, actorId, accountBar, onTripChange, onTripChanged, onTripCreated, onAskAbout, activeTab, setActiveTab,
+}) {
   const tripId = trip.id;
   const memberId = trip.memberId;
   const [summary, setSummary] = useState({ items: 0, clashes: 0 });
@@ -193,6 +194,7 @@ function TripWorkspace({ trip, trips, actorId, onTripChange, onTripChanged, onTr
             </select>
           </div>
           <CreateTrip onCreated={onTripCreated} onOpenChange={setCreating} />
+          {accountBar}
         </header>
 
         <div hidden={creating}>

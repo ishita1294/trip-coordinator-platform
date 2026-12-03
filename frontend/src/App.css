@@ -663,11 +663,18 @@ h3 {
   min-width: 0; }
 .explore-local-time legend { font-weight: 600; padding: 0 4px; }
 
-.account-bar {display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:8px 24px;font-size:14px;}
+.account-bar {display:flex;align-items:center;gap:12px;margin-left:auto;font-size:14px;}
+.account-bar-top {display:flex;justify-content:flex-end;padding:8px 24px;}
 .notification-bell {position:relative;}
+.notification-button {position:relative;display:inline-flex;align-items:center;padding:6px 8px;}
+.notification-count {
+  position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;
+  border-radius:8px;background:#c0392b;color:#fff;font-size:11px;font-weight:600;line-height:16px;text-align:center;
+}
 .notification-panel {
-  position:absolute;right:0;top:100%;z-index:10;width:320px;max-height:420px;overflow:auto;
-  padding:8px;background:white;border:1px solid #dce2e8;border-radius:8px;text-align:left;
+  position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:min(320px,90vw);max-height:420px;overflow:auto;
+  padding:8px;background:#fff;border:1px solid #dce2e8;border-radius:8px;text-align:left;
+  box-shadow:0 4px 14px rgba(20,30,45,0.14);
 }
 .notification-panel ul {list-style:none;margin:0;padding:0;}
 .notification-panel li button {display:grid;gap:2px;width:100%;text-align:left;}

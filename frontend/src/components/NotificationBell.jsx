@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { markRead, readNotifications, readUnreadCount } from '../api/notificationsApi.js';
 
 const REFRESH_MS = 2 * 60 * 1000;
@@ -16,6 +16,7 @@ export default function NotificationBell({ onOpen }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
+  const bell = useRef(null);
 
   useEffect(() => {
     const refresh = () => readUnreadCount().then(setCount).catch(() => {});
@@ -44,6 +45,22 @@ export default function NotificationBell({ onOpen }) {
     openPanel();
   }, []);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOutside = event => {
+      if (!bell.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
   function toggle() {
     if (open) setOpen(false);
     else openPanel();
@@ -63,9 +80,15 @@ export default function NotificationBell({ onOpen }) {
     }
   }
 
-  return <span className="notification-bell">
-    <button type="button" aria-label={`Notifications, ${count} unread`} aria-expanded={open} onClick={toggle}>
-      Notifications{count > 0 && <strong className="notification-count"> {count}</strong>}
+  return <span className="notification-bell" ref={bell}>
+    <button type="button" className="notification-button" title="Notifications" aria-label={`Notifications, ${count} unread`}
+      aria-expanded={open} onClick={toggle}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+        strokeLinejoin="round" aria-hidden="true">
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+      </svg>
+      {count > 0 && <span className="notification-count" aria-hidden="true">{count}</span>}
     </button>
     {open && <div className="notification-panel">
       {error && <p role="alert">{error}</p>}
