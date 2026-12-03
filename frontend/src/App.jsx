@@ -11,6 +11,9 @@ import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
 import TravelAssistant from './components/TravelAssistant.jsx';
 import TripNotes from './components/TripNotes.jsx';
 import { PlaceNamesContext, usePlaceNamesStore } from './hooks/usePlaceNames.js';
+import NotificationBell from './components/NotificationBell.jsx';
+import PushToggle from './components/PushToggle.jsx';
+import { logout } from './auth/session.js';
 
 function App({ currentUser }) {
   const currentUserId = currentUser.id;
@@ -80,6 +83,19 @@ function App({ currentUser }) {
     }
   }, [tripsLoading, membershipActor, currentUserId, selectedTripId, trips, selectionKey]);
 
+  function openFromNotification(notification) {
+    if (trips.some(trip => trip.id === notification.tripId)) setSelectedTripId(notification.tripId);
+    setActiveTab(notification.type.startsWith('DOCUMENT_') ? 'documents' : 'itinerary');
+  }
+
+  const accountBar = (
+    <div className="account-bar">
+      <span>{currentUser.name}</span>
+      <NotificationBell onOpen={openFromNotification} />
+      <PushToggle />
+      <button type="button" onClick={logout}>Sign out / switch account</button>
+    </div>
+  );
   const selectedTrip = membershipActor === currentUserId && trips.find((trip) => trip.id === selectedTripId);
   const [askRequest, setAskRequest] = useState(null);
   const assistantPanel = activeTab === 'assistant' && (
@@ -91,6 +107,7 @@ function App({ currentUser }) {
   if (!selectedTrip) {
     const noTripsText = trips.length ? 'Choose a trip to continue.' : 'No trips found for this user.';
     return <>
+      {accountBar}
       <main className="app-shell">
         <button type="button" onClick={() => setActiveTab('assistant')}>Ask AI</button>
         <p className={`status-message${tripError ? ' error' : ''}`}>
@@ -106,6 +123,7 @@ function App({ currentUser }) {
     </>;
   }
   return <>
+    {accountBar}
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
       onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />

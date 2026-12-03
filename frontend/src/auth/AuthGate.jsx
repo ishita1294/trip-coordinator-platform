@@ -47,7 +47,6 @@ export default function AuthGate({ children }) {
     manager?.events.removeSilentRenewError(expired); };
   }, []);
   if (actor && session) return <div key={`${session.profile.sub}:${actor.id}`}>
-    <div className="account-bar"><span>{actor.name}</span><button type="button" onClick={logout}>Sign out / switch account</button></div>
     {children(actor)}
   </div>;
   return <main className="app-shell"><section className="auth-panel">

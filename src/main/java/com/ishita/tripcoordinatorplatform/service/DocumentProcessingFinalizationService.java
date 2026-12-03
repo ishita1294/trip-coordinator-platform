@@ -4,8 +4,10 @@ import com.ishita.tripcoordinatorplatform.ai.document.InvalidDocumentExtractionE
 import com.ishita.tripcoordinatorplatform.ai.document.TourReadingValidator;
 import com.ishita.tripcoordinatorplatform.ai.document.TourReading;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentExtraction;
+import com.ishita.tripcoordinatorplatform.notification.DocumentNotices;
 import com.ishita.tripcoordinatorplatform.model.TravelDocumentType;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentExtractionRepository;
+import com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository;
 import com.ishita.tripcoordinatorplatform.repository.TravelDocumentRepository;
 import com.ishita.tripcoordinatorplatform.response.TravelDocumentProcessingResponse;
 import org.springframework.stereotype.Service;
@@ -20,13 +22,17 @@ public class DocumentProcessingFinalizationService {
 
     private final TravelDocumentRepository documents;
     private final TravelDocumentExtractionRepository extractions;
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.ishita.tripcoordinatorplatform.repository.DocumentProcessingOutboxRepository jobs;
+    private final DocumentProcessingOutboxRepository jobs;
+    private final DocumentNotices notices;
 
     public DocumentProcessingFinalizationService(TravelDocumentRepository documents,
-                                               TravelDocumentExtractionRepository extractions) {
+            TravelDocumentExtractionRepository extractions,
+            DocumentProcessingOutboxRepository jobs,
+            DocumentNotices notices) {
         this.documents = documents;
         this.extractions = extractions;
+        this.jobs = jobs;
+        this.notices = notices;
     }
 
     @Transactional(timeout = 10)
@@ -110,6 +116,7 @@ public class DocumentProcessingFinalizationService {
         extraction.setExtractedData(extractedData);
         extraction.setCreatedAt(Instant.now());
         Long extractionId = extractions.save(extraction).getId();
+        notices.documentIsReady(document);
 
         return new TravelDocumentProcessingResponse(documentId, document.getProcessingStatus(),
                 document.getDocumentType(), extractionId);
