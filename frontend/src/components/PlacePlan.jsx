@@ -1,11 +1,8 @@
 import { useState } from 'react';
 import * as api from '../api/assistantApi.js';
-import { sendFeedback } from '../api/recommendationsApi.js';
 import PlanPreview from './PlanPreview.jsx';
 import { roundUpToFive } from '../utils/visitTimes.js';
-import { DestinationChoice, readContext, useDestination, visitMinutesFor } from './PlanSetup.jsx';
-
-const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
+import { addPlan, DestinationChoice, readContext, STALE_NOTICE, useDestination, visitMinutesFor } from './PlanSetup.jsx';
 
 export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }) {
   const destination = useDestination(tripId);
@@ -55,19 +52,13 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
     setBusy('add');
     setMessage('');
     try {
-      const saved = await api.applyPlan(tripId, submission);
-      if (saved.requestId !== submission.requestId || saved.itineraryItemIds?.length !== 1)
-        throw new Error('The save response was incomplete.');
-      setPreview(null);
-      setAdded(true);
-      onAdded?.();
-      // Best effort: a failed feedback note must not undo the add.
-      sendFeedback(tripId, { placeId: place.placeId, action: 'added' }).catch(() => {});
-    } catch (error) {
-      if (error.code === 'PREVIEW_STALE') {
+      if (await addPlan(tripId, submission, [place.placeId], onAdded)) {
+        setPreview(null);
+        setAdded(true);
+      } else {
         await check(destination.destinationId, place.visitStartsAt, STALE_NOTICE);
-        return;
       }
+    } catch (error) {
       setMessage(error.message);
     } finally {
       setBusy('');

@@ -1,13 +1,32 @@
 import { useState } from 'react';
 import * as api from '../api/assistantApi.js';
+import { sendFeedback } from '../api/recommendationsApi.js';
 import { suggestedVisitMinutes } from './ExploreActivityPlan.jsx';
 
 export const WINDOW_GONE = 'Your free time has changed. Ask again to get places for the new time.';
+
+export const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
 
 export function readContext(tripId, windowId) {
   return api.readPlanContext(tripId, windowId).catch(error => {
     throw error.status === 400 ? new Error(WINDOW_GONE) : error;
   });
+}
+
+// Saves the previewed plan in one go. Gives false when the preview was stale, so the caller checks the plan again.
+export async function addPlan(tripId, submission, placeIds, onAdded) {
+  try {
+    const saved = await api.applyPlan(tripId, submission);
+    if (saved.requestId !== submission.requestId || saved.itineraryItemIds?.length !== placeIds.length)
+      throw new Error('The save response was incomplete.');
+  } catch (error) {
+    if (error.code === 'PREVIEW_STALE') return false;
+    throw error;
+  }
+  onAdded?.();
+  // Best effort: a failed feedback note must not undo the add.
+  placeIds.forEach(placeId => sendFeedback(tripId, { placeId, action: 'added' }).catch(() => {}));
+  return true;
 }
 
 // A live card has its visit times; a reopened one has the length saved with the answer; otherwise the usual length.

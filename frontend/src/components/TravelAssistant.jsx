@@ -197,7 +197,7 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
         windowId: message.placesWindowId, minutes: message.visitMinutes }} />}
     {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone}
       windowId={shown.cards.length > 0 ? shown.windowId : message.placesWindowId}
-      places={picks.picked.map(id => pickedPlace(id, shown, message))} />}</>;
+      places={picks.picked.map(id => pickedPlace(id, shown, message))} onAdded={onPlanAdded} />}</>;
 }
 
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null }) {
