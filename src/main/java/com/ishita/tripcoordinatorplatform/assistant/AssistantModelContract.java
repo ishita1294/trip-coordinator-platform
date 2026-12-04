@@ -42,6 +42,7 @@ public final class AssistantModelContract {
             starting point for that free time.
             Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
             (empty when there are none). Leave out place names, addresses and links.
+            Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back.
             You cannot change, cancel or confirm bookings or perform other actions. Never suggest that you did.
             Interpret the user's meaning and references using the conversation and context. Initial booking focus
             is only a starting hint: support switching bookings, comparing bookings and clarifying ambiguity.
@@ -264,7 +265,8 @@ public final class AssistantModelContract {
                         "Suggest places that fit one of the signed-in traveller's free-time windows in this conversation's trip. "
                         + "The server supplies the traveller, trip, saved preferences, hidden places and planned places. Leave windowId "
                         + "null to get the windows: a single window is searched at once, several are listed for the traveller to "
-                        + "choose, and the chosen window's id is then passed here. One search per turn. Results carry place ids only.",
+                        + "choose, and the chosen window's id is then passed here. One search per turn. Results carry place ids only. "
+                        + "Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back.",
                         object(exploreCriteria)));
     }
     public static Map<String,Object> replySchema(){

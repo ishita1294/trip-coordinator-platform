@@ -86,21 +86,28 @@ public final class AssistantExplore {
                 window.localLatestEnd(), window.calendarMinutes());
     }
 
-    public static ExploreOutcome result(ExploreResponse response, String windowId, String timeZone) {
+    // `dropped` gets a count for each reason a returned visit was left out, for the search's log line.
+    public static ExploreOutcome result(ExploreResponse response, String windowId, String timeZone, Map<String, Integer> dropped) {
         var visits = new ArrayList<>(response.feasible());
         visits.addAll(response.conditional());
         var places = new ArrayList<ExplorePlace>();
         var cards = new ArrayList<ExploreCard>();
         for (var visit : visits) {
-            if (places.size() == MAX_PLACES)
-                break;
             var place = visit.place();
-            if (!PlaceIds.isValid(place.id()))
+            if (places.size() == MAX_PLACES) {
+                dropped.merge("over_cap", 1, Integer::sum);
                 continue;
+            }
+            if (!PlaceIds.isValid(place.id())) {
+                dropped.merge("bad_id", 1, Integer::sum);
+                continue;
+            }
             // The card shows the times Plan this will check, and a place that check would refuse is not suggested.
             var times = usualLength(place, ExplorePlanService.planTimes(place, visit.visitStartsAt(), visit.visitEndsAt()));
-            if (times.isEmpty())
+            if (times.isEmpty()) {
+                dropped.merge("no_valid_visit", 1, Integer::sum);
                 continue;
+            }
             var opening = openingAt(place, times.get().startsAt());
             boolean usual = false;
             Instant opensAt = null;

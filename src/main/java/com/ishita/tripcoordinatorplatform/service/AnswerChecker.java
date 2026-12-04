@@ -86,6 +86,9 @@ final class AnswerChecker {
             if (!citations.isEmpty())
                 answer += "\n\nSources: " + String.join("; ", citations) + ".";
             var shownPlaces = referencedPlaces(reply, answer);
+            if (!history.offeredPlaces.isEmpty())
+                log.info("Ask AI explore cited requestId={} offered={} cited={}", history.claim.turn().requestId(),
+                        history.offeredPlaces.size(), shownPlaces.size());
             history.checkAccess();
             long persistenceStarted = System.nanoTime();
             try {

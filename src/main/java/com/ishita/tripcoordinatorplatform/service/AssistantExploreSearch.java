@@ -9,6 +9,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failur
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreRequest;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreResponse;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
@@ -22,7 +23,11 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -35,6 +40,8 @@ public class AssistantExploreSearch {
     private static final Duration PLAN_START_DELAY = Duration.ofMinutes(5);
     // Same shortest window as the Explore tab (SHORTEST_WINDOW_MINUTES in frontend/src/utils/windowLength.js).
     private static final Duration SHORTEST_WINDOW = Duration.ofMinutes(15);
+    private static final Set<String> USABLE_STAGES = Set.of("SUITABLE", "VERIFY_DETAILS", "FEASIBLE", "CONDITIONAL");
+    private static final Logger log = LoggerFactory.getLogger(AssistantExploreSearch.class);
     private static final String WINDOWS_CHANGED =
             "The free-time windows have changed since the last search, for example because something was added to the itinerary.";
     private final TripAccessService access;
@@ -79,13 +86,35 @@ public class AssistantExploreSearch {
         if (!allowSearch(conversationId, now))
             return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
         try {
-            return AssistantExplore.result(explore.explore(tripId, request.get(), actorId, true), chosen.id(),
-                    chosen.timeZone());
+            var response = explore.explore(tripId, request.get(), actorId, true);
+            var dropped = new TreeMap<String, Integer>();
+            var outcome = AssistantExplore.result(response, chosen.id(), chosen.timeZone(), dropped);
+            logCounts(response, dropped, outcome.places().size());
+            return outcome;
         } catch (IllegalArgumentException | DateTimeException invalid) {
             return new Failure(Error.INVALID_ARGUMENT, "This search was not accepted.");
         } catch (ProviderUnavailableException unavailable) {
             return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
         }
+    }
+
+    // Counts only, so a short result can be traced to the search or to the result step without place names or IDs.
+    private static void logCounts(ExploreResponse response, Map<String, Integer> dropped, int returned) {
+        var found = response.discovery();
+        var stages = new TreeMap<String, Integer>();
+        var reasons = new TreeMap<String, Integer>();
+        if (found != null) {
+            for (var decision : found.decisions()) {
+                stages.merge(decision.stage(), 1, Integer::sum);
+                if (USABLE_STAGES.contains(decision.stage()))
+                    continue;
+                decision.reasons().stream().filter(reason -> !reason.startsWith("PROVIDER_ACTIVITY_EVIDENCE"))
+                        .forEach(reason -> reasons.merge(reason, 1, Integer::sum));
+            }
+        }
+        log.info("Ask AI explore search discovered={} evaluated={} remaining={} stages={} reasons={} dropped={} returned={}",
+                found == null ? 0 : found.discovered(), found == null ? 0 : found.evaluatedPlaceIds().size(),
+                found == null ? 0 : found.remaining(), stages, reasons, dropped, returned);
     }
 
     private static ExploreOutcome chooseWindow(List<FreeTimeOpportunities.Opportunity> usable, List<String> notes) {
