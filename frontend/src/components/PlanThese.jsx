@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import * as api from '../api/assistantApi.js';
 import PlanPreview from './PlanPreview.jsx';
-import { addPlan, DestinationChoice, readContext, STALE_NOTICE, useDestination, visitMinutesFor } from './PlanSetup.jsx';
+import {
+  addPlan, DestinationChoice, previewChecked, previewEdit, readContext, STALE_NOTICE, submissionFor, useDestination, visitMinutesFor,
+} from './PlanSetup.jsx';
 
 const MOST_PICKS = 5;
 
@@ -46,11 +47,9 @@ export default function PlanThese({ tripId, windowId, timeZone, places, onAdded 
       const stops = places.map(place => ({ placeId: place.placeId, destinationId: Number(destinationId),
         visitMinutes: visitMinutesFor(place, context) }));
       const plan = { context, stops };
-      const result = await api.previewPlan(tripId, plan);
-      if (!['READY', 'REVIEW_REQUIRED'].includes(result.status) || result.visits?.length !== stops.length)
-        throw new Error(result.reasons?.join(' ') || 'These places could not be planned.');
+      const result = await previewChecked(tripId, plan, 'These places could not be planned.');
       setPreview(result);
-      setSubmission({ requestId: crypto.randomUUID(), explicitlyApproved: true, previewToken: result.token, plan });
+      setSubmission(submissionFor(result, plan));
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -64,6 +63,20 @@ export default function PlanThese({ tripId, windowId, timeZone, places, onAdded 
     try {
       const id = await destination.pick();
       if (id != null) await check(id);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function edit(placeId, change) {
+    setBusy('preview');
+    setMessage('');
+    try {
+      const next = await previewEdit(tripId, submission.plan, preview, placeId, change, timeZone ?? preview.visits[0].timeZone);
+      setPreview(next.result);
+      setSubmission(submissionFor(next.result, next.plan));
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -95,6 +108,6 @@ export default function PlanThese({ tripId, windowId, timeZone, places, onAdded 
     {destination.choosing && !preview && <DestinationChoice destination={destination} busy={busy} onCheck={check} />}
     {message && <p role="status">{message}</p>}
     {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy} stale=""
-      onUse={() => {}} onAdd={add} />}
+      onUse={() => {}} onEdit={edit} onAdd={add} />}
   </div>;
 }

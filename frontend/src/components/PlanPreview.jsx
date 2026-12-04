@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import {
   USUAL_HOURS_NOTE, clock, durationText, fiveMinuteClock, minutesPhrase, planAction, routeMinutes, suggestionText,
 } from '../utils/planPreview.js';
-import { localTimeText, zoneLabel } from '../utils/visitTimes.js';
+import { localTimeText, roundUpToFive, zoneLabel } from '../utils/visitTimes.js';
 
 function clashChoices(clash, timeZone, minimumMinutes, visits) {
   const first = visits.find(v => v.placeId === clash.firstPlaceId);
@@ -30,13 +31,22 @@ function clashChoices(clash, timeZone, minimumMinutes, visits) {
   return { main, others };
 }
 
-function ClashBox({ clashes, visits, timeZone, minimumMinutes, onApply }) {
+// For consecutive stops: the later one starts before you can get there from the earlier one.
+function arriveSentence(clash, visits) {
+  const i = visits.findIndex(v => v.placeId === clash.firstPlaceId);
+  const first = visits[i], second = visits[i + 1];
+  if (second?.placeId !== clash.secondPlaceId) return clash.sentence;
+  return `${second.name} starts at ${fiveMinuteClock(second.startsAt, second.timeZone)}, before you can arrive from ${first.name}: `
+    + `it ends at ${fiveMinuteClock(first.endsAt, first.timeZone)} and the trip takes ${minutesPhrase(routeMinutes(second.inbound))}.`;
+}
+
+function ClashBox({ clashes, visits, timeZone, minimumMinutes, say, onApply }) {
   return <section className="explore-clash-box" aria-label="This plan doesn't fit">
     <h4>This plan doesn't fit</h4>
     {clashes.map(clash => {
       const { main, others } = clashChoices(clash, timeZone, minimumMinutes, visits);
       return <div className="explore-clash" key={`${clash.firstPlaceId}-${clash.secondPlaceId}`}>
-        <p className="explore-problem">{clash.sentence}</p>
+        <p className="explore-problem">{say(clash)}</p>
         {main && <p><button type="button" onClick={() => onApply(main.changes)}>{main.label}</button></p>}
         {others.length > 0 && <p className="explore-other-options">Other options: {others.map((option, i) => <span key={option.label}>
           {i > 0 && ' · '}<a href="#options" onClick={event => { event.preventDefault(); onApply(option.changes); }}>{option.label}</a>
@@ -46,14 +56,37 @@ function ClashBox({ clashes, visits, timeZone, minimumMinutes, onApply }) {
   </section>;
 }
 
+// Start and length inputs, with the same fields as the Explore tab. A change is sent when the traveller leaves the field.
+function VisitEdit({ visit, busy, onEdit }) {
+  const shownStart = localTimeText(new Date(roundUpToFive(Date.parse(visit.startsAt))).toISOString(), visit.timeZone);
+  const [start, setStart] = useState(shownStart);
+  const [minutes, setMinutes] = useState(String(visit.visitMinutes));
+  function save() {
+    const change = {};
+    if (start && start !== shownStart) change.start = start;
+    const length = Number(minutes);
+    if (Number.isInteger(length) && length >= 1 && length <= 1440 && length !== visit.visitMinutes) change.minutes = length;
+    if (change.start || change.minutes) onEdit(visit.placeId, change);
+  }
+  return <div className="explore-grid">
+    <label className="explore-field">Visit at<span>{zoneLabel(visit.timeZone)}</span>
+      <input type="datetime-local" step="300" value={start} disabled={!!busy}
+        onChange={e => setStart(e.target.value)} onBlur={save} /></label>
+    <label className="explore-field">Visit duration (minutes)
+      <input type="number" min="1" max="1440" step="1" value={minutes} disabled={!!busy}
+        onChange={e => setMinutes(e.target.value)} onBlur={save} /></label>
+  </div>;
+}
+
 /** One visit in the preview: its rounded time, whether it works (or why not, with a one-click better time), and exact travel. */
-function PreviewVisit({ visit, clashes, onUse }) {
-  const problems = visit.problems || [];
+function PreviewVisit({ visit, clashes, busy, say, onUse, onEdit }) {
+  const problems = (visit.problems || []).map(problem => say(clashes.find(c => c.sentence === problem)) ?? problem);
   const markers = clashes.filter(c => c.firstPlaceId === visit.placeId || c.secondPlaceId === visit.placeId)
     .map(c => c.firstPlaceId === visit.placeId ? c.secondName : c.firstName);
   return <li>
     <strong>{visit.name}</strong>: {fiveMinuteClock(visit.startsAt, visit.timeZone)} –
     {' '}{fiveMinuteClock(visit.endsAt, visit.timeZone)} · {zoneLabel(visit.timeZone)}
+    {onEdit && <VisitEdit key={`${visit.startsAt}|${visit.visitMinutes}`} visit={visit} busy={busy} onEdit={onEdit} />}
     {problems.length === 0 && markers.length === 0 && <p className="explore-fits">✓ Fits</p>}
     {problems.map((problem, i) => <p className="explore-problem" key={i}>{problem}</p>)}
     {markers.map((name, i) => <p className="explore-problem" key={`clash-${i}`}>Clashes with {name} - see below</p>)}
@@ -70,15 +103,18 @@ function PreviewVisit({ visit, clashes, onUse }) {
   </li>;
 }
 
-export default function PlanPreview({ preview, timeZone, busy, stale, minimumMinutes, onUse, onApply, onAdd }) {
+export default function PlanPreview({ preview, timeZone, busy, stale, minimumMinutes, onUse, onApply, onEdit, onAdd }) {
   const action = planAction(preview);
   const clashes = preview.clashes || [];
+  // The Explore tab keeps the planner's sentence; the editable plans word consecutive clashes by arrival.
+  const say = clash => clash && (onEdit ? arriveSentence(clash, preview.visits) : clash.sentence);
   return <div aria-label="Activity plan preview">
     {preview.start?.repositioning && <p>Travel to your starting point: {minutesPhrase(routeMinutes(preview.start.repositioning))}
       · {preview.start.repositioning.mode}</p>}
-    <ol>{preview.visits.map(v => <PreviewVisit key={v.placeId} visit={v} clashes={clashes} onUse={onUse} />)}</ol>
+    <ol>{preview.visits.map(v => <PreviewVisit key={v.placeId} visit={v} clashes={clashes} busy={busy} say={say}
+      onUse={onUse} onEdit={onEdit} />)}</ol>
     {clashes.length > 0 && <ClashBox clashes={clashes} visits={preview.visits} timeZone={timeZone} minimumMinutes={minimumMinutes}
-      onApply={onApply} />}
+      say={say} onApply={onApply} />}
     {preview.onward && <p>Travel to the next commitment: {minutesPhrase(routeMinutes(preview.onward))} · {preview.onward.mode}.
       Arrival {fiveMinuteClock(preview.onward.arrivalAt, timeZone)};
       required by {clock(preview.requiredArrivalAt, timeZone)} · {timeZone}.</p>}

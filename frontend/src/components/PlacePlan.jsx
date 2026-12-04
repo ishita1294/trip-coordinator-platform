@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import * as api from '../api/assistantApi.js';
 import PlanPreview from './PlanPreview.jsx';
 import { roundUpToFive } from '../utils/visitTimes.js';
-import { addPlan, DestinationChoice, readContext, STALE_NOTICE, useDestination, visitMinutesFor } from './PlanSetup.jsx';
+import {
+  addPlan, DestinationChoice, previewChecked, previewEdit, readContext, STALE_NOTICE, submissionFor, useDestination, visitMinutesFor,
+} from './PlanSetup.jsx';
 
 export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }) {
   const destination = useDestination(tripId);
@@ -23,11 +24,9 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
       const stop = { placeId: place.placeId, destinationId: Number(destinationId), visitMinutes: visitMinutesFor(place, context) };
       if (startsAt) stop.visitAt = new Date(roundUpToFive(Date.parse(startsAt))).toISOString();
       const plan = { context, stops: [stop] };
-      const result = await api.previewPlan(tripId, plan);
-      if (!['READY', 'REVIEW_REQUIRED'].includes(result.status) || result.visits?.length !== 1)
-        throw new Error(result.reasons?.join(' ') || 'This place could not be planned.');
+      const result = await previewChecked(tripId, plan, 'This place could not be planned.');
       setPreview(result);
-      setSubmission({ requestId: crypto.randomUUID(), explicitlyApproved: true, previewToken: result.token, plan });
+      setSubmission(submissionFor(result, plan));
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -41,6 +40,20 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
     try {
       const id = await destination.pick();
       if (id != null) await check(id, place.visitStartsAt);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function edit(placeId, change) {
+    setBusy('preview');
+    setMessage('');
+    try {
+      const next = await previewEdit(tripId, submission.plan, preview, placeId, change, timeZone ?? preview.visits[0].timeZone);
+      setPreview(next.result);
+      setSubmission(submissionFor(next.result, next.plan));
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -72,6 +85,6 @@ export default function PlacePlan({ tripId, windowId, timeZone, place, onAdded }
       && <DestinationChoice destination={destination} busy={busy} onCheck={id => check(id, place.visitStartsAt)} />}
     {message && <p role="status">{message}</p>}
     {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy} stale=""
-      onUse={(placeId, at) => check(destination.destinationId, at)} onAdd={add} />}
+      onUse={(placeId, at) => check(destination.destinationId, at)} onEdit={edit} onAdd={add} />}
   </div>;
 }

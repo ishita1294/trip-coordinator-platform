@@ -2,6 +2,9 @@ import { useState } from 'react';
 import * as api from '../api/assistantApi.js';
 import { sendFeedback } from '../api/recommendationsApi.js';
 import { suggestedVisitMinutes } from './ExploreActivityPlan.jsx';
+import { localInstant } from '../utils/exploreTime.js';
+import { roundUpToFive } from '../utils/visitTimes.js';
+import { routeMinutes } from '../utils/planPreview.js';
 
 export const WINDOW_GONE = 'Your free time has changed. Ask again to get places for the new time.';
 
@@ -11,6 +14,40 @@ export function readContext(tripId, windowId) {
   return api.readPlanContext(tripId, windowId).catch(error => {
     throw error.status === 400 ? new Error(WINDOW_GONE) : error;
   });
+}
+
+export const submissionFor = (result, plan) => ({
+  requestId: crypto.randomUUID(), explicitlyApproved: true, previewToken: result.token, plan,
+});
+
+// A plan that does not fit still comes back with each stop's problems, so it can be shown and fixed.
+export async function previewChecked(tripId, plan, failure) {
+  const result = await api.previewPlan(tripId, plan);
+  if (!['READY', 'REVIEW_REQUIRED'].includes(result.status) || result.visits?.length !== plan.stops.length)
+    throw new Error(result.reasons?.join(' ') || failure);
+  return result;
+}
+
+// Previews the plan again after the traveller changes one stop's start or length. The planner needs every start or none:
+// stops before the edited one keep their previewed starts, and each one after it starts when you could arrive from the stop before.
+export async function previewEdit(tripId, plan, preview, placeId, change, zone) {
+  const edited = plan.stops.findIndex(stop => stop.placeId === placeId);
+  const stops = [];
+  plan.stops.forEach((stop, i) => {
+    const visit = preview.visits.find(found => found.placeId === stop.placeId);
+    const previewed = new Date(roundUpToFive(Date.parse(visit.startsAt))).toISOString();
+    if (i < edited) return stops.push({ ...stop, visitAt: previewed });
+    if (i > edited) {
+      const before = stops[i - 1];
+      const arrives = Date.parse(before.visitAt) + (before.visitMinutes + (routeMinutes(visit.inbound) ?? 0)) * 60000;
+      return stops.push({ ...stop, visitAt: new Date(roundUpToFive(arrives)).toISOString() });
+    }
+    const next = { ...stop, visitAt: change.start ? localInstant(change.start, zone) : previewed };
+    if (Date.parse(next.visitAt) % 300000 !== 0) throw new Error('Visit times must be on a 5-minute mark, such as 11:05.');
+    stops.push(change.minutes ? { ...next, visitMinutes: change.minutes } : next);
+  });
+  const next = { ...plan, stops };
+  return { plan: next, result: await previewChecked(tripId, next, 'These places could not be planned.') };
 }
 
 // Saves the previewed plan in one go. Gives false when the preview was stale, so the caller checks the plan again.

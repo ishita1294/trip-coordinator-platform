@@ -117,7 +117,7 @@ function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
       {tripId != null && windowId && zoneText && <PickBox placeId={place.placeId} name={name} picks={picks} />}
       <strong>{name}</strong>
       {place.travelMinutes != null && <span>{place.travelMinutes} min travel</span>}
-      {zoneText ? <span>Visit {clock(place.visitStartsAt)} – {clock(place.visitEndsAt)}</span>
+      {zoneText ? <span>Earliest visit {clock(place.visitStartsAt)} – {clock(place.visitEndsAt)}</span>
         : <span>Times unavailable: the time zone is unknown</span>}
       {zoneText && <span>{place.opensAt && place.closesAt
         ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
