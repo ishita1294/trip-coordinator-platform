@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
 import { formatTime } from '../utils/dateFormat.js';
+import { activityLabel } from './ActivityChoice.jsx';
 import PlacePlan from './PlacePlan.jsx';
 import PlanThese, { PickBox, usePicks } from './PlanThese.jsx';
 import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
@@ -296,6 +297,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   const [optimisticText, setOptimisticText] = useState('');
   const [failedText, setFailedText] = useState('');
   const [placeCards, setPlaceCards] = useState({});
+  // Shown only under the reply that offered them.
+  const [replyOptions, setReplyOptions] = useState(null);
   const [placeDetails, setPlaceDetails] = useState({});
   const requests = useRef(new Set());
   const namesAsked = useRef(new Set());
@@ -317,6 +320,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     const incoming = mergeMessages([], [result.userMessage, result.assistantMessage].filter(Boolean));
     setMessages(previous => mergeMessages(previous, incoming));
     if (result.userMessage) setOptimisticText('');
+    if (result.status === 'COMPLETED' && result.assistantMessage && result.options.length > 0)
+      setReplyOptions({ sequence: result.assistantMessage.sequence, options: result.options });
     if (result.status === 'COMPLETED' && result.assistantMessage && result.places?.length > 0) {
       setPlaceCards(previous => ({
         ...previous, [result.assistantMessage.sequence]: {
@@ -400,15 +405,19 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     if (thread.current && following.current && !hasMore) thread.current.scrollTop = thread.current.scrollHeight;
   }, [messages, optimisticText, hasMore]);
 
-  async function send(retry = false) {
+  function send(retry = false) { return submit(draft, retry, !retry); }
+
+  function sendOption(label) { return submit(label); }
+
+  async function submit(text, retry = false, clearDraft = false) {
     if (inFlight.current || loading || unavailable || (pendingRef.current && !retry)) return;
     const submission = retry ? pendingRef.current : {
-      requestId: crypto.randomUUID(), content: draft.trim(), selectedTripId: tripId, timeZone: deviceTimeZone(), status: 'sending',
+      requestId: crypto.randomUUID(), content: text.trim(), selectedTripId: tripId, timeZone: deviceTimeZone(), status: 'sending',
     };
     if (!submission?.content) return;
-    inFlight.current = true; setBusy(true); setError(''); setFailedText('');
+    inFlight.current = true; setBusy(true); setError(''); setFailedText(''); setReplyOptions(null);
     rememberPending({ ...submission, status: 'sending' }); setOptimisticText(submission.userPersisted ? '' : submission.content);
-    if (!retry) setDraft('');
+    if (clearDraft) setDraft('');
     const controller = new AbortController(); requests.current.add(controller);
     following.current = true;
     try {
@@ -468,6 +477,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   function startNewChat() {
     requests.current.forEach(controller => controller.abort());
     forgetSavedChat({ actorId, tripId, conversationId: activeId.current });
+    setReplyOptions(null);
     pendingRef.current = null; setPending(null); setFailedText('');
     onNewChat();
   }
@@ -486,6 +496,12 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
           onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}
+      {replyOptions && replyOptions.sequence === messages.at(-1)?.sequence && <div className="assistant-options">
+        {replyOptions.options.map(option => {
+          const label = activityLabel(option);
+          return <button key={option} type="button" className="assistant-new"
+            disabled={loading || busy || !!pending || unavailable} onClick={() => sendOption(label)}>{label}</button>;
+        })}</div>}
       {loading && <p role="status">Loading messages…</p>}
       {hasMore && <button type="button" disabled={loading} onClick={() => loadMessages(cursor)}>Load next messages</button>}
       {!loading && !messages.length && !optimisticText && !unavailable && <div className="assistant-welcome">

@@ -8,6 +8,11 @@ const PREFERENCES = {
   ENTERTAINMENT: 'Entertainment',
 };
 
+// Shared with the Ask AI option buttons.
+export function activityLabel(value, openEnded = false) {
+  return value === 'ANYTHING' ? (openEnded ? 'Anything worthwhile' : 'Anything that fits') : PREFERENCES[value] || value;
+}
+
 const SHOPPING_INTENTS = {
   MALLS: 'Malls',
   LOCAL_MARKETS: 'Local markets',
@@ -25,14 +30,13 @@ function Options({ choices }) {
 }
 
 export default function ActivityChoice({ step, settings, openEnded, onChange }) {
-  const anything = openEnded ? 'Anything worthwhile' : 'Anything that fits';
   return (
     <section className="explore-card">
       <h3>{step}. What would you like to do?</h3>
       <label className="explore-field explore-full-width">
         Activity preference <span>Optional</span>
         <select value={settings.preference} onChange={event => onChange({ preference: event.target.value, intent: '' })}>
-          <Options choices={{ ANYTHING: anything, ...PREFERENCES }} />
+          <Options choices={{ ANYTHING: activityLabel('ANYTHING', openEnded), ...PREFERENCES }} />
         </select>
       </label>
       {settings.preference === 'SHOPPING' && (

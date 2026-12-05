@@ -36,6 +36,7 @@
 .assistant-error { margin: 0 24px 14px; padding: 12px; border: 1px solid #e3b9b3; background: #fff7f5; border-radius: 10px; }
 .assistant-error p { margin: 0 0 8px; }
 .assistant-error button { margin: 3px 8px 3px 0; }
+.assistant-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .assistant-welcome { margin: auto; text-align: center; padding: 28px 16px; }
 .assistant-welcome h3 { font-size: 1.25rem; font-weight: 600; margin: 0 0 10px; }
 .assistant-notice { color: #5b677a; padding: 12px 24px 0; margin: 0; }
