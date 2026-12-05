@@ -1,5 +1,6 @@
 package com.ishita.tripcoordinatorplatform.assistant;
 
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePreference;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeasibility;
@@ -12,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 public final class ReadOnlyAssistantTool {
     public static final int MAX_WINDOW_ID_LENGTH = 200;
@@ -20,8 +22,8 @@ public final class ReadOnlyAssistantTool {
 
     public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch {}
 
-    // startAt is a 24-hour "HH:mm" local to the window; the search checks it.
-    public record ExploreSearch(String windowId, String startAt) implements Call {
+    // startAt is a 24-hour "HH:mm" local to the window; the search checks it. A null activity means no filter.
+    public record ExploreSearch(String windowId, String startAt, ExplorePreference activity) implements Call {
         public ExploreSearch {
             if (windowId != null && (windowId.isBlank() || windowId.length() > MAX_WINDOW_ID_LENGTH))
                 throw new IllegalArgumentException("Invalid free-time window ID");
@@ -60,12 +62,14 @@ public final class ReadOnlyAssistantTool {
     public record ExploreCard(ExplorePlace place, String name, String address, String mapsUri, List<ExploreAttribution> attributions) {}
 
     public record ExploreOutcome(ExploreStatus status, String windowId, String timeZone, List<ExploreWindow> windows,
-            List<ExplorePlace> places, List<String> warnings, @JsonIgnore List<ExploreCard> cards) implements Result {
+            List<ExplorePlace> places, List<String> warnings, @JsonIgnore List<ExploreCard> cards,
+            Map<String, Integer> leftOut) implements Result {
         public ExploreOutcome {
             windows = List.copyOf(windows);
             places = List.copyOf(places);
             warnings = List.copyOf(warnings);
             cards = List.copyOf(cards);
+            leftOut = Map.copyOf(leftOut);
         }
     }
 

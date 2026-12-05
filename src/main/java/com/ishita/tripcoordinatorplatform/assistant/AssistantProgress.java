@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
- * Remembers, for each question being answered, which step Ask AI is on right now ("Thinking", "Checking your bookings", "Finding places for your free time"),
+ * Remembers, for each question being answered, which step Ask AI is on right now ("Thinking", "Checking your bookings", "Checking your free time"),
  * so the screen can show real progress instead of a generic spinner.
  * <p>
  * Only a short friendly step name is stored: never the question, the answer or any booking detail. Each entry belongs to the
@@ -28,7 +28,8 @@ public class AssistantProgress {
      * milliseconds, far less than one status check). "Finding places" does the same for a place search, which can take seconds.
      */
     public enum Stage {
-        THINKING("Thinking"), CHECKING("Checking your bookings"), SEARCHING("Finding places for your free time"),
+        THINKING("Thinking"), CHECKING("Checking your bookings"), CHECKING_FREE_TIME("Checking your free time"),
+        FINDING_PLACES("Finding places for your free time"),
         RETRYING("Taking a little longer than usual");
         private final String text;
         Stage(String text){this.text=text;}

@@ -132,7 +132,7 @@ public class AIConversationTurnService {
     private AIConversationTurnResponse response(UUID id,AIConversationTurn turn){
         return new AIConversationTurnResponse(turn.getRequestId(),turn.getStatus(),message(id,turn.getUserSequence()),
                 turn.getAssistantSequence()==null?null:message(id,
-                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt(),List.of(),null,null,null);
+                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt(),List.of(),null,null,null,List.of());
     }
     private AIConversationResponse.Message message(UUID id,long sequence){
         var m=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow();

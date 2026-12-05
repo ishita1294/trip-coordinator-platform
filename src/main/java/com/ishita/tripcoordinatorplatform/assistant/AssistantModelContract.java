@@ -1,5 +1,6 @@
 package com.ishita.tripcoordinatorplatform.assistant;
 
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePreference;
 import com.openai.core.JsonValue;
 import com.openai.models.responses.FunctionTool;
 import com.ishita.tripcoordinatorplatform.model.ReservationType;
@@ -7,6 +8,16 @@ import java.util.*;
 
 public final class AssistantModelContract {
     private AssistantModelContract() {}
+    private static final String ACTIVITY_RULE = """
+            Places for free time need a window and a kind of place. Ask for what is missing, one question at a time, window first.
+            Ask for the kind with one short question and put these in the options field: %s. Leave options empty in every other reply.
+            A kind applies to one window only, so ask again for a different window unless they say to reuse it.
+            Never ask the same thing twice in a row; use their answer to your last question.
+            ANYTHING means search with no activity; otherwise pass the chosen kind as the activity of explorePlaces, or null if none.
+            The explorePlaces result has leftOut, counts of dropped places by reason. If few places fit and many were dropped as
+            BEYOND_LIMIT, HIDDEN_BY_AVOID or REMOVED_BY_PREFERENCES, say so in one line and suggest changing preferences in Explore. Never work
+            around the traveller's saved preferences.
+            """.formatted(String.join(", ", activityNames()));
     /**
      * The standing rules the assistant follows on every turn: what it may do, how it treats evidence, and how it answers.
      * It also says how answers should sound (friendly, plain words) and that sources and internal ids stay out of the
@@ -191,20 +202,29 @@ public final class AssistantModelContract {
             discussed, not a list of everything retrieved. Put source references only in the sources field, and only for current tool data or a successful preload
             actually used: CURRENT_BOOKING, ORIGINAL_DOCUMENT or ACCEPTED_CORRECTION as appropriate.
             Never reveal credentials or copy complete tool/extraction payloads into the answer.
-            """;
+            """ + ACTIVITY_RULE;
     public enum FocusAction { KEEP, SET, CLEAR }
     public enum SourceKind { CURRENT_BOOKING, ORIGINAL_DOCUMENT, ACCEPTED_CORRECTION }
     public record SourceReference(Long reservationId,SourceKind kind) {}
     public record Reply(String answer,FocusAction focusAction,Long focusReservationId,
             List<Long> discussedReservationIds,List<SourceReference> sources,FocusAction tripFocusAction,Long focusTripId,
-                    List<Long> discussedTripIds, FocusAction groupAction, List<String> suggestedPlaceIds) {
+                    List<Long> discussedTripIds, FocusAction groupAction, List<String> suggestedPlaceIds, List<String> options) {
         public Reply {
             tripFocusAction=tripFocusAction==null?FocusAction.KEEP:tripFocusAction;
             discussedTripIds=discussedTripIds==null?List.of():List.copyOf(discussedTripIds);
             if (suggestedPlaceIds == null)
                 suggestedPlaceIds = List.of();
             suggestedPlaceIds = suggestedPlaceIds.stream().filter(Objects::nonNull).distinct().limit(AssistantExplore.MAX_PLACES).toList();
+            options = activityOptions(options);
         }
+    }
+
+    /** Drops anything that isn't an Explore activity. */
+    static List<String> activityOptions(List<String> options) {
+        if (options == null)
+            return List.of();
+        var valid = activityNames();
+        return options.stream().filter(valid::contains).distinct().toList();
     }
 
     /**
@@ -254,6 +274,7 @@ public final class AssistantModelContract {
         exploreCriteria.put("windowId",
                 ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
         exploreCriteria.put("startAt", ordered("type", List.of("string", "null"), "maxLength", 5));
+        exploreCriteria.put("activity", ordered("type", List.of("string", "null"), "enum", activityEnum()));
         return List.of(tool("findTrips",
                 "Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. " +
                 "Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
@@ -278,6 +299,15 @@ public final class AssistantModelContract {
                         + "window or in the past.",
                         object(exploreCriteria)));
     }
+    private static List<String> activityNames() {
+        return Arrays.stream(ExplorePreference.values()).map(Enum::name).toList();
+    }
+    private static List<Object> activityEnum() {
+        var values = new ArrayList<Object>(activityNames());
+        values.remove(ExplorePreference.ANYTHING.name());
+        values.add(null);
+        return values;
+    }
     public static Map<String,Object> replySchema(){
         return object(ordered("tripFocusAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),
                 "groupAction",ordered("type","string","enum",List.of("KEEP","SET","CLEAR")),
@@ -287,6 +317,8 @@ public final class AssistantModelContract {
                 "discussedReservationIds",ordered("type","array","maxItems",20,"items",ordered("type","integer","minimum",1)),
                 "suggestedPlaceIds", ordered("type", "array", "maxItems", AssistantExplore.MAX_PLACES, "items",
                         ordered("type", "string", "minLength", 1, "maxLength", 200)),
+                "options", ordered("type", "array", "maxItems", ExplorePreference.values().length, "items",
+                        ordered("type", "string", "enum", activityNames())),
                 "sources",ordered("type","array","maxItems",20,"items",object(ordered("reservationId",ordered("type","integer","minimum",1),
                         "kind",ordered("type","string","enum",List.of("CURRENT_BOOKING","ORIGINAL_DOCUMENT","ACCEPTED_CORRECTION")))))));
     }

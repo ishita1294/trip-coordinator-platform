@@ -159,8 +159,9 @@ final class QuestionHandler {
                     ReadOnlyAssistantTool.Call call = null;
                     try {
                         call = requestReader.arguments(function, history.asOf, deviceTimeZone);
-                        history.afterLookup = call instanceof ExploreSearch ? AssistantProgress.Stage.SEARCHING
-                                : AssistantProgress.Stage.CHECKING;
+                        history.afterLookup = !(call instanceof ExploreSearch search) ? AssistantProgress.Stage.CHECKING
+                                : search.windowId() == null ? AssistantProgress.Stage.CHECKING_FREE_TIME
+                                : AssistantProgress.Stage.FINDING_PLACES;
                         report(history.afterLookup);
                         if (call instanceof ExploreSearch && history.exploreSearched)
                             result = new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED,

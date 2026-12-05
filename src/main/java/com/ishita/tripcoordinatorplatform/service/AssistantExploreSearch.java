@@ -105,7 +105,8 @@ public class AssistantExploreSearch {
         if (!allowSearch(conversationId, now))
             return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
         try {
-            var response = explore.explore(tripId, request.get().withEvaluatedPlaceIds(alreadyShown(conversationId, chosen.id())), actorId, true);
+            var search = call.activity() == null ? request.get() : request.get().withPreference(call.activity());
+            var response = explore.explore(tripId, search.withEvaluatedPlaceIds(alreadyShown(conversationId, chosen.id())), actorId, true);
             var dropped = new TreeMap<String, Integer>();
             var outcome = AssistantExplore.result(response, chosen.id(), chosen.timeZone(), dropped);
             logCounts(response, call.startAt(), dropped, outcome.places().size());
@@ -171,7 +172,7 @@ public class AssistantExploreSearch {
 
     private static ExploreOutcome chooseWindow(List<FreeTimeOpportunities.Opportunity> usable, List<String> notes) {
         return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, null, usable.stream().map(AssistantExplore::window).toList(),
-                List.of(), notes, List.of());
+                List.of(), notes, List.of(), Map.of());
     }
 
     public ExploreRequest planContext(Long tripId, Long actorId, String windowId, String startAt) {

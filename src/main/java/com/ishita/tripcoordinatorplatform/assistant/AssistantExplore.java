@@ -27,6 +27,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 public final class AssistantExplore {
     public static final int MAX_PLACES = 10;
@@ -38,6 +41,9 @@ public final class AssistantExplore {
             Map.entry("park", 60), Map.entry("hindu_temple", 45), Map.entry("shopping_mall", 90), Map.entry("market", 60),
             Map.entry("tourist_attraction", 75));
     private static final int DEFAULT_VISIT_MINUTES = 60;
+
+    private static final Set<String> USABLE_STAGES = Set.of("SUITABLE", "VERIFY_DETAILS", "FEASIBLE", "CONDITIONAL");
+    private static final Pattern REASON_CODE = Pattern.compile("[A-Z][A-Z0-9_]{0,60}");
 
     private AssistantExplore() {}
 
@@ -126,7 +132,7 @@ public final class AssistantExplore {
         var status = ExploreStatus.FOUND;
         if (places.isEmpty())
             status = ExploreStatus.NOTHING_FITS;
-        return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards);
+        return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards, leftOut(response));
     }
 
     // A long window is not filled: the visit is cut to the usual length when the place is still open for all of it.
@@ -176,6 +182,30 @@ public final class AssistantExplore {
         if (route != null)
             route.attributions().forEach(a -> all.add(new ExploreAttribution(a.name(), a.uri())));
         return all;
+    }
+
+    // Counts only, by reason code, so the model can say why few places fit without any place name.
+    private static Map<String, Integer> leftOut(ExploreResponse response) {
+        var counts = new TreeMap<String, Integer>();
+        var found = response.discovery();
+        if (found != null) {
+            for (var decision : found.decisions()) {
+                if (USABLE_STAGES.contains(decision.stage()))
+                    continue;
+                decision.reasons().stream().filter(reason -> REASON_CODE.matcher(reason).matches() && !reason.startsWith("PROVIDER_ACTIVITY_EVIDENCE"))
+                        .forEach(reason -> counts.merge(reason, 1, Integer::sum));
+            }
+        }
+        var notes = response.recommendation();
+        if (notes != null) {
+            if (!notes.hiddenByAvoid().isEmpty())
+                counts.put("HIDDEN_BY_AVOID", notes.hiddenByAvoid().size());
+            if (notes.beyondLimit() != null && !notes.beyondLimit().places().isEmpty())
+                counts.put("BEYOND_LIMIT", notes.beyondLimit().places().size());
+            if (notes.removedByPreferences() > 0)
+                counts.put("REMOVED_BY_PREFERENCES", notes.removedByPreferences());
+        }
+        return counts;
     }
 
     // Warnings can contain Google place names, so any that mention a card's name are dropped.

@@ -96,7 +96,8 @@ final class AnswerChecker {
                         shownPlaces.stream().map(card -> card.place().placeId()).toList(), history.offeredWindowId, history.offeredStartAt,
                         visitMinutes(shownPlaces));
                 saved = true;
-                return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredStartAt, history.offeredTimeZone);
+                return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredStartAt, history.offeredTimeZone)
+                        .withOptions(reply.options());
             } finally {
                 log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
                         elapsed(persistenceStarted), saved ? "saved" : "failed");
@@ -147,6 +148,6 @@ final class AnswerChecker {
         if (history.pendingTrips != null)
             message += " The last trip search has more results; its next page is " + history.pendingTrips.nextPage() + " (zero-based).";
         return complete(
-                new Reply(message, FocusAction.KEEP, null, List.of(), List.of(), FocusAction.KEEP, null, List.of(), null, List.of()));
+                new Reply(message, FocusAction.KEEP, null, List.of(), List.of(), FocusAction.KEEP, null, List.of(), null, List.of(), List.of()));
     }
 }

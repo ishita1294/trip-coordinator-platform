@@ -64,6 +64,12 @@ public record ExploreRequest(Long userId, LocationObservation location, TravelMo
                 repositioningMode, onwardMode, null);
     }
 
+    public ExploreRequest withPreference(ExplorePreference choice) {
+        return new ExploreRequest(userId, location, mode, choice, minimumVisitMinutes, scheduleTimeZone, commitmentOverride,
+                timeZoneClarifications, evaluatedPlaceIds, intent, opportunity, departureAt, workflow, continuation, startContext,
+                repositioningMode, onwardMode, originPlaceId);
+    }
+
     /** Places the traveller has already been shown, so Explore leaves them out like a "show more" search does. */
     public ExploreRequest withEvaluatedPlaceIds(List<String> placeIds) {
         return new ExploreRequest(userId, location, mode, preference, minimumVisitMinutes, scheduleTimeZone, commitmentOverride,
