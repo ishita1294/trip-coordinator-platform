@@ -13,8 +13,10 @@ import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreResponse;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
+import com.ishita.tripcoordinatorplatform.model.Reservation;
 import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferencesService;
 import com.ishita.tripcoordinatorplatform.repository.AIMessagePlaceRepository;
+import com.ishita.tripcoordinatorplatform.repository.ReservationRepository;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -58,13 +60,15 @@ public class AssistantExploreSearch {
     private final TravellerPreferencesService preferences;
     private final ExploreService explore;
     private final AIMessagePlaceRepository shownPlaces;
+    private final ReservationRepository reservations;
     private final Clock clock;
     private final int searchesPerHour;
     // In memory per server, like ExploreRequestGuard.
     private final Map<UUID, Deque<Instant>> recentSearches = new HashMap<>();
 
     public AssistantExploreSearch(TripAccessService access, FreeTimeOpportunities opportunities,
-            TravellerPreferencesService preferences, ExploreService explore, AIMessagePlaceRepository shownPlaces, ObjectProvider<Clock> clocks,
+            TravellerPreferencesService preferences, ExploreService explore, AIMessagePlaceRepository shownPlaces,
+            ReservationRepository reservations, ObjectProvider<Clock> clocks,
             @Value("${app.ai.assistant.explore-searches-per-hour:3}") int searchesPerHour) {
         if (searchesPerHour < 1)
             throw new IllegalArgumentException("Invalid Ask AI Explore search limit");
@@ -73,6 +77,7 @@ public class AssistantExploreSearch {
         this.preferences = preferences;
         this.explore = explore;
         this.shownPlaces = shownPlaces;
+        this.reservations = reservations;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.searchesPerHour = searchesPerHour;
     }
@@ -99,7 +104,9 @@ public class AssistantExploreSearch {
                 return new Failure(Error.INVALID_ARGUMENT, invalid.getMessage());
             }
         }
-        var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, start);
+        var hotel = hotelBefore(tripId, chosen);
+        var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, start,
+                hotel);
         if (request.isEmpty())
             return new Failure(Error.NO_START_POINT, "No starting point could be found for this window.");
         if (!allowSearch(conversationId, now))
@@ -108,7 +115,7 @@ public class AssistantExploreSearch {
             var search = call.activity() == null ? request.get() : request.get().withPreference(call.activity());
             var response = explore.explore(tripId, search.withEvaluatedPlaceIds(alreadyShown(conversationId, chosen.id())), actorId, true);
             var dropped = new TreeMap<String, Integer>();
-            var outcome = AssistantExplore.result(response, chosen.id(), chosen.timeZone(), dropped);
+            var outcome = AssistantExplore.result(response, chosen.id(), chosen.timeZone(), dropped, hotel != null);
             logCounts(response, call.startAt(), dropped, outcome.places().size());
             return outcome;
         } catch (IllegalArgumentException | DateTimeException invalid) {
@@ -117,6 +124,12 @@ public class AssistantExploreSearch {
         } catch (ProviderUnavailableException unavailable) {
             return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
         }
+    }
+
+    private Reservation hotelBefore(Long tripId, FreeTimeOpportunities.Opportunity window) {
+        if (window.before() != null || window.suggestedOrigin() != null)
+            return null;
+        return NightlyHomeBase.hotelForNight(window.localDate().minusDays(1), reservations.findByTrip_Id(tripId)).orElse(null);
     }
 
     // Places saved for earlier messages in this conversation for the same free window, newest first, within the most Explore accepts.
@@ -172,7 +185,7 @@ public class AssistantExploreSearch {
 
     private static ExploreOutcome chooseWindow(List<FreeTimeOpportunities.Opportunity> usable, List<String> notes) {
         return new ExploreOutcome(ExploreStatus.CHOOSE_WINDOW, null, null, usable.stream().map(AssistantExplore::window).toList(),
-                List.of(), notes, List.of(), Map.of());
+                List.of(), notes, List.of(), Map.of(), false);
     }
 
     public ExploreRequest planContext(Long tripId, Long actorId, String windowId, String startAt) {
@@ -195,7 +208,8 @@ public class AssistantExploreSearch {
         if (!requestedAt.isBefore(chosen.latestEnd()))
             throw new IllegalArgumentException("This window ends too soon to plan.");
         var start = new ExploreRequest.StartContext(null, null, null, requestedAt, null);
-        return AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, start)
+        return AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, start,
+                hotelBefore(tripId, chosen))
                 .orElseThrow(() -> new IllegalArgumentException("This window has no start point."));
     }
 

@@ -51,6 +51,7 @@ public final class AssistantModelContract {
             in one sentence and ask which window they want. Search once per turn. When a code reports no free
             time, no start point or a limit, say so plainly; for a missing start point, say in the reply that you could not find a
             starting point for that free time.
+            When explorePlaces says startedFromHotel, mention in a few words that the places are near the traveller's hotel.
             Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
             (empty when there are none). Leave out place names, addresses and links.
             Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back.

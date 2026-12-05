@@ -19,6 +19,7 @@ import com.ishita.tripcoordinatorplatform.intelligence.recommendation.Recommenda
 import com.ishita.tripcoordinatorplatform.intelligence.recommendation.RecommendationNotes;
 import com.ishita.tripcoordinatorplatform.intelligence.routing.RouteEstimate;
 import com.ishita.tripcoordinatorplatform.intelligence.routing.TravelMode;
+import com.ishita.tripcoordinatorplatform.model.Reservation;
 import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferences;
 import java.time.Duration;
 import java.time.Instant;
@@ -48,9 +49,15 @@ public final class AssistantExplore {
     private AssistantExplore() {}
 
     public static Optional<ExploreRequest> request(Long actorId, FreeTimeOpportunities.Opportunity window, String scheduleRevision,
-            TravellerPreferences preferences, Instant now, ExploreRequest.StartContext startContext) {
+            TravellerPreferences preferences, Instant now, ExploreRequest.StartContext startContext, Reservation hotel) {
         Coordinates start = startPoint(window);
         String placeId = start == null ? addedPlaceId(window) : null;
+        if (start == null && placeId == null && hotel != null) {
+            var saved = hotel.getStructuredLocation();
+            if (saved != null && saved.getLatitude() != null && saved.getLongitude() != null)
+                start = new Coordinates(saved.getLatitude().doubleValue(), saved.getLongitude().doubleValue());
+            placeId = start == null && PlaceIds.isValid(hotel.getMeetingPlaceId()) ? hotel.getMeetingPlaceId() : null;
+        }
         if (start == null && placeId == null)
             return Optional.empty();
         var location = start == null ? null : new LocationObservation(start, LocationObservation.Source.SELECTED, now, null);
@@ -93,7 +100,8 @@ public final class AssistantExplore {
     }
 
     // `dropped` gets a count for each reason a returned visit was left out, for the search's log line.
-    public static ExploreOutcome result(ExploreResponse response, String windowId, String timeZone, Map<String, Integer> dropped) {
+    public static ExploreOutcome result(ExploreResponse response, String windowId, String timeZone, Map<String, Integer> dropped,
+            boolean startedFromHotel) {
         var visits = new ArrayList<>(response.feasible());
         visits.addAll(response.conditional());
         var places = new ArrayList<ExplorePlace>();
@@ -132,7 +140,8 @@ public final class AssistantExplore {
         var status = ExploreStatus.FOUND;
         if (places.isEmpty())
             status = ExploreStatus.NOTHING_FITS;
-        return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards, leftOut(response));
+        return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards, leftOut(response),
+                startedFromHotel);
     }
 
     // A long window is not filled: the visit is cut to the usual length when the place is still open for all of it.

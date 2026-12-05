@@ -63,7 +63,7 @@ public final class ReadOnlyAssistantTool {
 
     public record ExploreOutcome(ExploreStatus status, String windowId, String timeZone, List<ExploreWindow> windows,
             List<ExplorePlace> places, List<String> warnings, @JsonIgnore List<ExploreCard> cards,
-            Map<String, Integer> leftOut) implements Result {
+            Map<String, Integer> leftOut, boolean startedFromHotel) implements Result {
         public ExploreOutcome {
             windows = List.copyOf(windows);
             places = List.copyOf(places);
