@@ -31,7 +31,7 @@ function mergeMessages(previous, incoming) {
   return [...messages.values()].sort((a, b) => a.sequence - b.sequence);
 }
 
-const NO_PLACES = { cards: [], timeZone: null, windowId: null };
+const NO_PLACES = { cards: [], timeZone: null, windowId: null, startAt: null };
 const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
 
 // A null label means the name is still loading.
@@ -106,7 +106,7 @@ function zoneLabel(value, zone) {
 }
 
 function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
-  const { timeZone, windowId } = shown;
+  const { timeZone, windowId, startAt } = shown;
   const cards = shown.cards.filter(card => card?.place?.placeId && typeof card.name === 'string');
   if (!cards.length) return null;
   const zoneText = zoneLabel(cards[0].place.visitStartsAt, timeZone);
@@ -123,7 +123,8 @@ function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
         ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
         : 'Opening hours not listed'}</span>}
       {tripId != null && windowId && zoneText
-        && <PlacePlan tripId={tripId} windowId={windowId} timeZone={timeZone} place={place} onAdded={onPlanAdded} />}
+        && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} timeZone={timeZone} place={place}
+          onAdded={onPlanAdded} />}
     </li>)}</ul>
     <Credits attributions={cards.flatMap(card => card.attributions || [])} />
   </section>;
@@ -137,7 +138,7 @@ function Credits({ attributions }) {
       ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>;
 }
 
-function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, minutes, picks, onPlanAdded }) {
+function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, startAt, minutes, picks, onPlanAdded }) {
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places</p>
     <ul>{placeIds.map(placeId => {
@@ -153,7 +154,7 @@ function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId
           && <a href={place.mapsUri} target="_blank" rel="noreferrer">Open in Google Maps</a>}
         {place && <Credits attributions={place.attributions || []} />}
         {found?.status === 'failed' && <span role="alert">Details could not be loaded.</span>}
-        {tripId != null && windowId && <PlacePlan tripId={tripId} windowId={windowId} timeZone={null}
+        {tripId != null && windowId && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} timeZone={null}
           place={{ placeId, visitMinutes: minutes?.[placeId] }}
           onAdded={onPlanAdded} />}
         {!place && !loading && onShowDetails
@@ -194,9 +195,10 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
       && <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />}
     {savedIds.length > 0 && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
       && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, picks, onPlanAdded,
-        windowId: message.placesWindowId, minutes: message.visitMinutes }} />}
+        windowId: message.placesWindowId, startAt: message.placesStartAt, minutes: message.visitMinutes }} />}
     {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone}
       windowId={shown.cards.length > 0 ? shown.windowId : message.placesWindowId}
+      startAt={shown.cards.length > 0 ? shown.startAt : message.placesStartAt}
       places={picks.picked.map(id => pickedPlace(id, shown, message))} onAdded={onPlanAdded} />}</>;
 }
 
@@ -318,7 +320,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     if (result.status === 'COMPLETED' && result.assistantMessage && result.places?.length > 0) {
       setPlaceCards(previous => ({
         ...previous, [result.assistantMessage.sequence]: {
-          cards: result.places, timeZone: result.placesTimeZone, windowId: result.placesWindowId,
+          cards: result.places, timeZone: result.placesTimeZone, windowId: result.placesWindowId, startAt: result.placesStartAt,
         },
       }));
     }

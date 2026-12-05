@@ -44,8 +44,9 @@ const trip = id => `/api/trips/${encodeURIComponent(id)}`;
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const readDestinations = (tripId, signal) => request(`${trip(tripId)}/destinations`, signal);
-export const readPlanContext = (tripId, windowId, signal) => request(
-  `${trip(tripId)}/explore/assistant-plan-context?windowId=${encodeURIComponent(windowId)}`, signal, { method: 'POST' });
+export const readPlanContext = (tripId, windowId, startAt, signal) => request(
+  `${trip(tripId)}/explore/assistant-plan-context?windowId=${encodeURIComponent(windowId)}`
+    + (startAt ? `&startAt=${encodeURIComponent(startAt)}` : ''), signal, { method: 'POST' });
 export const previewPlan = (tripId, plan, signal) => request(`${trip(tripId)}/explore/plan/preview`, signal, post(plan));
 export const applyPlan = (tripId, submission, signal) => request(`${trip(tripId)}/explore/plan/apply`, signal, post(submission));
 

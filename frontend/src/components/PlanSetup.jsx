@@ -10,8 +10,8 @@ export const WINDOW_GONE = 'Your free time has changed. Ask again to get places 
 
 export const STALE_NOTICE = 'Your start point was out of date, so the plan was checked again. Review it and add when ready.';
 
-export function readContext(tripId, windowId) {
-  return api.readPlanContext(tripId, windowId).catch(error => {
+export function readContext(tripId, windowId, startAt) {
+  return api.readPlanContext(tripId, windowId, startAt).catch(error => {
     throw error.status === 400 ? new Error(WINDOW_GONE) : error;
   });
 }
