@@ -14,6 +14,7 @@ import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
 import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferencesService;
+import com.ishita.tripcoordinatorplatform.repository.AIMessagePlaceRepository;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -25,6 +26,7 @@ import java.time.format.ResolverStyle;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +47,8 @@ public class AssistantExploreSearch {
     // Same shortest window as the Explore tab (SHORTEST_WINDOW_MINUTES in frontend/src/utils/windowLength.js).
     private static final Duration SHORTEST_WINDOW = Duration.ofMinutes(15);
     private static final Set<String> USABLE_STAGES = Set.of("SUITABLE", "VERIFY_DETAILS", "FEASIBLE", "CONDITIONAL");
+    // The most evaluated place IDs ExploreRequestValidator accepts.
+    private static final int MAX_EXCLUDED_PLACES = 100;
     private static final Logger log = LoggerFactory.getLogger(AssistantExploreSearch.class);
     private static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
     private static final String WINDOWS_CHANGED =
@@ -53,13 +57,14 @@ public class AssistantExploreSearch {
     private final FreeTimeOpportunities opportunities;
     private final TravellerPreferencesService preferences;
     private final ExploreService explore;
+    private final AIMessagePlaceRepository shownPlaces;
     private final Clock clock;
     private final int searchesPerHour;
     // In memory per server, like ExploreRequestGuard.
     private final Map<UUID, Deque<Instant>> recentSearches = new HashMap<>();
 
     public AssistantExploreSearch(TripAccessService access, FreeTimeOpportunities opportunities,
-            TravellerPreferencesService preferences, ExploreService explore, ObjectProvider<Clock> clocks,
+            TravellerPreferencesService preferences, ExploreService explore, AIMessagePlaceRepository shownPlaces, ObjectProvider<Clock> clocks,
             @Value("${app.ai.assistant.explore-searches-per-hour:3}") int searchesPerHour) {
         if (searchesPerHour < 1)
             throw new IllegalArgumentException("Invalid Ask AI Explore search limit");
@@ -67,6 +72,7 @@ public class AssistantExploreSearch {
         this.opportunities = opportunities;
         this.preferences = preferences;
         this.explore = explore;
+        this.shownPlaces = shownPlaces;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.searchesPerHour = searchesPerHour;
     }
@@ -99,7 +105,7 @@ public class AssistantExploreSearch {
         if (!allowSearch(conversationId, now))
             return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
         try {
-            var response = explore.explore(tripId, request.get(), actorId, true);
+            var response = explore.explore(tripId, request.get().withEvaluatedPlaceIds(alreadyShown(conversationId, chosen.id())), actorId, true);
             var dropped = new TreeMap<String, Integer>();
             var outcome = AssistantExplore.result(response, chosen.id(), chosen.timeZone(), dropped);
             logCounts(response, call.startAt(), dropped, outcome.places().size());
@@ -110,6 +116,12 @@ public class AssistantExploreSearch {
         } catch (ProviderUnavailableException unavailable) {
             return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
         }
+    }
+
+    // Places saved for earlier messages in this conversation for the same free window, newest first, within the most Explore accepts.
+    private List<String> alreadyShown(UUID conversationId, String windowId) {
+        var ids = new LinkedHashSet<>(shownPlaces.placeIdsShownFor(conversationId, windowId));
+        return ids.stream().limit(MAX_EXCLUDED_PLACES).toList();
     }
 
     // Counts only, so a short result can be traced to the search or to the result step without place names or IDs.
