@@ -473,7 +473,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   }
 
   return <div className="assistant-chat">
-    <header><div><h2>Ask AI</h2><p className="assistant-caption">Your saved bookings, with important details and sources.</p></div>
+    <header><div><p className="assistant-caption">Ask about your bookings, or find places for your free time.</p></div>
       <button type="button" className="assistant-new" onClick={startNewChat}>New chat</button></header>
     <div className="assistant-thread" ref={thread} onScroll={() => {
       const node = thread.current; following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60;
@@ -490,7 +490,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
       {hasMore && <button type="button" disabled={loading} onClick={() => loadMessages(cursor)}>Load next messages</button>}
       {!loading && !messages.length && !optimisticText && !unavailable && <div className="assistant-welcome">
         <h3>How can I help with your trip?</h3>
-        <p className="assistant-caption">Ask about your saved bookings. Other trip tools aren’t connected yet.</p></div>}
+        <p className="assistant-caption">Ask about your saved bookings, or ask for places to visit in your free time.</p></div>}
       {pending && <p role="status">{pending.status === 'unknown' ? 'Reply status is unknown.'
         : `${stage || 'Thinking'}…`}</p>}
     </div>
@@ -504,7 +504,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     <form className="assistant-composer" onSubmit={event => { event.preventDefault(); send(); }}>
       <label htmlFor="assistant-message">Message Ask AI</label>
       <textarea id="assistant-message" rows={3} maxLength={16000} value={draft} disabled={unavailable}
-        placeholder="Ask a question about your trip’s bookings…" onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+        placeholder="Ask about your bookings or free time..." onChange={event => setDraft(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
         }} />
       <button type="submit" disabled={loading || busy || !!pending || unavailable || !draft.trim()}>Send message</button>
