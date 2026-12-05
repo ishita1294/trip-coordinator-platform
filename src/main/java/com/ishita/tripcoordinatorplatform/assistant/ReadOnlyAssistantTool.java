@@ -20,10 +20,13 @@ public final class ReadOnlyAssistantTool {
 
     public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch {}
 
-    public record ExploreSearch(String windowId) implements Call {
+    // startAt is a 24-hour "HH:mm" local to the window; the search checks it.
+    public record ExploreSearch(String windowId, String startAt) implements Call {
         public ExploreSearch {
             if (windowId != null && (windowId.isBlank() || windowId.length() > MAX_WINDOW_ID_LENGTH))
                 throw new IllegalArgumentException("Invalid free-time window ID");
+            if (startAt != null && (startAt.isBlank() || startAt.length() > 10))
+                throw new IllegalArgumentException("Invalid start time");
         }
     }
 

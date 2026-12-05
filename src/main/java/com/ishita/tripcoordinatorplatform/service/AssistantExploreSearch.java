@@ -18,6 +18,10 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
@@ -42,6 +46,7 @@ public class AssistantExploreSearch {
     private static final Duration SHORTEST_WINDOW = Duration.ofMinutes(15);
     private static final Set<String> USABLE_STAGES = Set.of("SUITABLE", "VERIFY_DETAILS", "FEASIBLE", "CONDITIONAL");
     private static final Logger log = LoggerFactory.getLogger(AssistantExploreSearch.class);
+    private static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
     private static final String WINDOWS_CHANGED =
             "The free-time windows have changed since the last search, for example because something was added to the itinerary.";
     private final TripAccessService access;
@@ -80,7 +85,15 @@ public class AssistantExploreSearch {
         var chosen = choose(usable, call.windowId());
         if (chosen == null)
             return chooseWindow(usable, List.of(WINDOWS_CHANGED));
-        var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, null);
+        ExploreRequest.StartContext start = null;
+        if (call.startAt() != null) {
+            try {
+                start = new ExploreRequest.StartContext(null, null, null, startInstant(chosen, call.startAt(), now), null);
+            } catch (IllegalArgumentException | DateTimeException invalid) {
+                return new Failure(Error.INVALID_ARGUMENT, invalid.getMessage());
+            }
+        }
+        var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, start);
         if (request.isEmpty())
             return new Failure(Error.NO_START_POINT, "No starting point could be found for this window.");
         if (!allowSearch(conversationId, now))
@@ -89,17 +102,18 @@ public class AssistantExploreSearch {
             var response = explore.explore(tripId, request.get(), actorId, true);
             var dropped = new TreeMap<String, Integer>();
             var outcome = AssistantExplore.result(response, chosen.id(), chosen.timeZone(), dropped);
-            logCounts(response, dropped, outcome.places().size());
+            logCounts(response, call.startAt(), dropped, outcome.places().size());
             return outcome;
         } catch (IllegalArgumentException | DateTimeException invalid) {
-            return new Failure(Error.INVALID_ARGUMENT, "This search was not accepted.");
+            // With a requested start, the message says what is wrong with it, for example that it is too early to arrive.
+            return new Failure(Error.INVALID_ARGUMENT, start == null ? "This search was not accepted." : invalid.getMessage());
         } catch (ProviderUnavailableException unavailable) {
             return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
         }
     }
 
     // Counts only, so a short result can be traced to the search or to the result step without place names or IDs.
-    private static void logCounts(ExploreResponse response, Map<String, Integer> dropped, int returned) {
+    private static void logCounts(ExploreResponse response, String startAt, Map<String, Integer> dropped, int returned) {
         var found = response.discovery();
         var stages = new TreeMap<String, Integer>();
         var reasons = new TreeMap<String, Integer>();
@@ -112,9 +126,35 @@ public class AssistantExploreSearch {
                         .forEach(reason -> reasons.merge(reason, 1, Integer::sum));
             }
         }
-        log.info("Ask AI explore search discovered={} evaluated={} remaining={} stages={} reasons={} dropped={} returned={}",
-                found == null ? 0 : found.discovered(), found == null ? 0 : found.evaluatedPlaceIds().size(),
+        log.info("Ask AI explore search startAt={} discovered={} evaluated={} remaining={} stages={} reasons={} dropped={} returned={}",
+                startAt == null ? "none" : startAt, found == null ? 0 : found.discovered(),
+                found == null ? 0 : found.evaluatedPlaceIds().size(),
                 found == null ? 0 : found.remaining(), stages, reasons, dropped, returned);
+    }
+
+    // The window's own clock decides the time. A time the clock skips or repeats is refused, never guessed.
+    private static Instant startInstant(FreeTimeOpportunities.Opportunity window, String text, Instant now) {
+        LocalTime time;
+        try {
+            time = LocalTime.parse(text, START_FORMAT);
+        } catch (DateTimeException invalid) {
+            throw new IllegalArgumentException("The start time must be a 24-hour time such as 18:30.");
+        }
+        var zone = ZoneId.of(window.timeZone());
+        var earliest = now.isAfter(window.earliestStart()) ? now : window.earliestStart();
+        var first = window.localEarliestStart().toLocalDate();
+        for (int day = 0; day < 2; day++) {
+            var local = first.plusDays(day).atTime(time);
+            var offsets = zone.getRules().getValidOffsets(local);
+            if (offsets.size() != 1)
+                throw new IllegalArgumentException("That clock time does not exist or happens twice that day. Ask for another time.");
+            var at = local.toInstant(offsets.getFirst());
+            if (!at.isBefore(earliest) && at.isBefore(window.latestEnd()))
+                return at;
+        }
+        var from = earliest.atZone(zone).toLocalTime().format(START_FORMAT);
+        var to = window.latestEnd().atZone(zone).toLocalTime().format(START_FORMAT);
+        throw new IllegalArgumentException("The start time must be from " + from + " to " + to + " in this window and not in the past.");
     }
 
     private static ExploreOutcome chooseWindow(List<FreeTimeOpportunities.Opportunity> usable, List<String> notes) {

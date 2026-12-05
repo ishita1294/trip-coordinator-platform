@@ -43,6 +43,10 @@ public final class AssistantModelContract {
             Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
             (empty when there are none). Leave out place names, addresses and links.
             Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back.
+            When the traveller mentions a part of the day (morning, afternoon, evening, night) or a clock time for the places,
+            always set startAt on explorePlaces to a sensible local 24-hour time for it, such as 18:00 for the evening, kept inside the
+            chosen window. Leave startAt null only when they name no time of day. The server checks it; if it refuses, say why
+            and ask for another time.
             You cannot change, cancel or confirm bookings or perform other actions. Never suggest that you did.
             Interpret the user's meaning and references using the conversation and context. Initial booking focus
             is only a starting hint: support switching bookings, comparing bookings and clarifying ambiguity.
@@ -249,6 +253,7 @@ public final class AssistantModelContract {
         var exploreCriteria = new LinkedHashMap<String, Object>();
         exploreCriteria.put("windowId",
                 ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
+        exploreCriteria.put("startAt", ordered("type", List.of("string", "null"), "maxLength", 5));
         return List.of(tool("findTrips",
                 "Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. " +
                 "Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
@@ -266,7 +271,11 @@ public final class AssistantModelContract {
                         + "The server supplies the traveller, trip, saved preferences, hidden places and planned places. Leave windowId "
                         + "null to get the windows: a single window is searched at once, several are listed for the traveller to "
                         + "choose, and the chosen window's id is then passed here. One search per turn. Results carry place ids only. "
-                        + "Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back.",
+                        + "Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back. "
+                        + "Always set startAt, a 24-hour HH:mm time in the window's own time zone, when the traveller mentions a part of "
+                        + "the day or a clock time: pick a sensible time for it (such as 18:00 for the evening) inside the chosen window. "
+                        + "Leave it null only when no time of day is mentioned. The server checks it and refuses a time outside the "
+                        + "window or in the past.",
                         object(exploreCriteria)));
     }
     public static Map<String,Object> replySchema(){
