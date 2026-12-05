@@ -93,9 +93,10 @@ final class AnswerChecker {
             long persistenceStarted = System.nanoTime();
             try {
                 var result = turns.finish(history.tripId, history.id, history.actor, history.claim.turn().requestId(), answer, context,
-                        shownPlaces.stream().map(card -> card.place().placeId()).toList(), history.offeredWindowId, visitMinutes(shownPlaces));
+                        shownPlaces.stream().map(card -> card.place().placeId()).toList(), history.offeredWindowId, history.offeredStartAt,
+                        visitMinutes(shownPlaces));
                 saved = true;
-                return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredTimeZone);
+                return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredStartAt, history.offeredTimeZone);
             } finally {
                 log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
                         elapsed(persistenceStarted), saved ? "saved" : "failed");

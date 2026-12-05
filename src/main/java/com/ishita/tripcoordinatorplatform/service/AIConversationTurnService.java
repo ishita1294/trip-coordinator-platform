@@ -59,7 +59,7 @@ public class AIConversationTurnService {
         for(var m:recent){if(m.getSequence()<=c.getContext().historyAfterSequence())continue;
         if(history.size()==20 || length+m.getContent().length()>48_000)break;
             history.addFirst(new AIConversationResponse.Message(m.getId(), m.getSequence(), m.getRole(), m.getContent(),
-                    m.getCreatedAt(), List.of(), null, Map.of()));
+                    m.getCreatedAt(), List.of(), null, null, Map.of()));
             length+=m.getContent().length();}
         boolean omitted=recent.size()>history.size();
         // Do not pass old trip facts back to the model after access to a referenced trip is revoked.
@@ -77,7 +77,7 @@ public class AIConversationTurnService {
                         && !conversations.canAccessTrip(
                         c.getContext().pendingSearch().tripId()!=null?c.getContext().pendingSearch().tripId():c.getInitialTripId(),actor);
         if(accessChanged){history.clear();omitted=true;}
-        var user=conversations.appendOwned(c, AIMessage.Role.USER, content, List.of(), null, Map.of());
+        var user=conversations.appendOwned(c, AIMessage.Role.USER, content, List.of(), null, null, Map.of());
         // Keep old answers excluded even after inaccessible references are removed in a later turn.
         if(accessChanged)c.changeContext(c.getContext().withHistoryAfter(user.sequence()-1));
         var turn=new AIConversationTurn(c,requestId,hash(content),user.sequence(),clock.instant());
@@ -87,13 +87,13 @@ public class AIConversationTurnService {
     @Transactional
     public AIConversationTurnResponse finish(Long tripId, UUID id, Long actor, UUID requestId, String answer,
             ConversationContext context, List<String> placeIds, String windowId,
-            Map<String, Integer> visitMinutes) {
+            String startAt, Map<String, Integer> visitMinutes) {
         var c=conversations.owned(tripId,id,actor,true);var turn=turns.findByConversation_IdAndRequestId(id,requestId).orElseThrow();
         requireRunning(c,turn);
         if(context.historyAfterSequence()<c.getContext()
                 .historyAfterSequence())throw conflict("Conversation history changed; no answer was saved.");
         conversations.validateContext(c.getInitialTripId(),actor,context,c.getContext());
-        var assistant=conversations.appendOwned(c, AIMessage.Role.ASSISTANT, answer, placeIds, windowId, visitMinutes);
+        var assistant=conversations.appendOwned(c, AIMessage.Role.ASSISTANT, answer, placeIds, windowId, startAt, visitMinutes);
         c.changeContext(context);c.setActiveTurnId(null);turn.complete(assistant.sequence());turns.saveAndFlush(turn);
         return response(id,turn);
     }
@@ -132,7 +132,7 @@ public class AIConversationTurnService {
     private AIConversationTurnResponse response(UUID id,AIConversationTurn turn){
         return new AIConversationTurnResponse(turn.getRequestId(),turn.getStatus(),message(id,turn.getUserSequence()),
                 turn.getAssistantSequence()==null?null:message(id,
-                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt(),List.of(),null,null);
+                        turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt(),List.of(),null,null,null);
     }
     private AIConversationResponse.Message message(UUID id,long sequence){
         var m=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow();

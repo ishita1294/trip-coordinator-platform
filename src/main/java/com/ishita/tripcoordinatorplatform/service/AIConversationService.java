@@ -112,15 +112,16 @@ public class AIConversationService {
     private Message append(Long tripId,UUID id,Long actorId,AIMessage.Role role,String text){
         var conversation=owned(tripId,id,actorId,true);
         requireIdle(conversation);
-        return appendOwned(conversation, role, text, List.of(), null, Map.of());
+        return appendOwned(conversation, role, text, List.of(), null, null, Map.of());
     }
     Message appendOwned(AIConversation conversation, AIMessage.Role role, String text, List<String> placeIds, String windowId,
-            Map<String, Integer> visitMinutes) {
+            String startAt, Map<String, Integer> visitMinutes) {
         validateMessage(text);
         if (placeIds.size() > AssistantExplore.MAX_PLACES || (role != AIMessage.Role.ASSISTANT && !placeIds.isEmpty()))
             throw invalid("Place IDs are not valid for this message.");
         var window = placeIds.isEmpty() ? null : windowId;
-        var message = new AIMessage(conversation, conversation.allocateSequence(), role, text, window);
+        var start = placeIds.isEmpty() ? null : startAt;
+        var message = new AIMessage(conversation, conversation.allocateSequence(), role, text, window, start);
         messages.saveAndFlush(message);
         conversations.saveAndFlush(conversation);
         var saved = new ArrayList<AIMessagePlace>();
@@ -269,7 +270,7 @@ public class AIConversationService {
             if (place.getVisitMinutes() != null)
                 minutes.put(place.getPlaceId(), place.getVisitMinutes());
         return new Message(m.getId(), m.getSequence(), m.getRole(), m.getContent(), m.getCreatedAt(),
-                places.stream().map(AIMessagePlace::getPlaceId).toList(), m.getPlacesWindowId(), minutes);
+                places.stream().map(AIMessagePlace::getPlaceId).toList(), m.getPlacesWindowId(), m.getPlacesStartAt(), minutes);
     }
     private static void pageSize(int size){if(size<1 || size>100)throw invalid("Page size must be between 1 and 100.");}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,

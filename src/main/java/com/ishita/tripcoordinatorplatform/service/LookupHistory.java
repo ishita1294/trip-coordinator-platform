@@ -10,6 +10,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Discov
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Discovery;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreCard;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Information;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Trips;
@@ -50,6 +51,7 @@ final class LookupHistory {
     final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
     final Map<String, Pattern> offeredNames = new LinkedHashMap<>();
     String offeredWindowId;
+    String offeredStartAt;
     String offeredTimeZone;
     boolean exploreSearched;
     // The step shown while the model works on after the last lookup.
@@ -130,6 +132,7 @@ final class LookupHistory {
             successfulReads.put(call, serialized);
         } else if (result instanceof ExploreOutcome outcome) {
             offeredWindowId = outcome.windowId();
+            offeredStartAt = outcome.windowId() != null && call instanceof ExploreSearch search ? search.startAt() : null;
             offeredTimeZone = outcome.timeZone();
             var shown = new HashSet<String>();
             outcome.places().forEach(place -> shown.add(place.placeId()));

@@ -162,7 +162,7 @@ public class AssistantExploreSearch {
                 List.of(), notes, List.of());
     }
 
-    public ExploreRequest planContext(Long tripId, Long actorId, String windowId) {
+    public ExploreRequest planContext(Long tripId, Long actorId, String windowId, String startAt) {
         access.requireMembership(tripId, actorId);
         Instant now = clock.instant();
         var windows = usableWindows(tripId, actorId, now);
@@ -172,6 +172,13 @@ public class AssistantExploreSearch {
         Instant requestedAt = now.plus(PLAN_START_DELAY);
         if (requestedAt.isBefore(chosen.earliestStart()))
             requestedAt = chosen.earliestStart();
+        if (startAt != null) {
+            try {
+                requestedAt = startInstant(chosen, startAt, now.plus(PLAN_START_DELAY));
+            } catch (IllegalArgumentException | DateTimeException stale) {
+                // A saved start that no longer fits the window, or is already past, falls back to the usual start.
+            }
+        }
         if (!requestedAt.isBefore(chosen.latestEnd()))
             throw new IllegalArgumentException("This window ends too soon to plan.");
         var start = new ExploreRequest.StartContext(null, null, null, requestedAt, null);

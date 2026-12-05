@@ -66,9 +66,10 @@ public class ExploreController {
         this.plans = plans;
     }
     @PostMapping("/assistant-plan-context")
-    public ResponseEntity<ExploreRequest> assistantPlanContext(@PathVariable Long tripId, @RequestParam String windowId) {
+    public ResponseEntity<ExploreRequest> assistantPlanContext(@PathVariable Long tripId, @RequestParam String windowId,
+            @RequestParam(required = false) String startAt) {
         Long actor = currentUser.require().getId();
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(assistantSearch.planContext(tripId, actor, windowId));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(assistantSearch.planContext(tripId, actor, windowId, startAt));
     }
     // Preview performs checks only. The separate Add endpoint requires explicit approval and rechecks them.
     @PostMapping("/plan/preview")
