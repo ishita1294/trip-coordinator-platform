@@ -11,6 +11,7 @@
  */
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_MS = 24 * 60 * 60 * 1000;
 const LOCAL_VALUE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?$/;
 
 function localParts(value) {
@@ -90,3 +91,6 @@ export function friendlyDateText(text) {
   if (TIME_ONLY.test(value)) return formatTime(`2000-01-01T${value}`);
   return text;
 }
+
+// An opening interval of a day or more means the place is always open.
+export const isAllDay = (opensAt, closesAt) => new Date(closesAt) - new Date(opensAt) >= DAY_MS;

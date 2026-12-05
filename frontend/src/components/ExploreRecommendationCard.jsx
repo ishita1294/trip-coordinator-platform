@@ -1,7 +1,7 @@
 import { debugOn } from '../utils/debugMode.js';
 import { aboutTravel, checksLabel, minutesPhrase, routeMinutes } from '../utils/planPreview.js';
 import { isNeighbourhood } from '../utils/areaHints.js';
-import { dateKey, formatTime } from '../utils/dateFormat.js';
+import { dateKey, formatTime, isAllDay } from '../utils/dateFormat.js';
 const safeLink = uri => /^https?:\/\//i.test(uri || '') ? uri : undefined;
 const modeText = { WALK: 'on foot', DRIVE: 'by car', TRANSIT: 'by transit' };
 const categories = { movie_theater: 'Cinema', performing_arts_theater: 'Theatre', amusement_center: 'Games & entertainment',
@@ -69,6 +69,7 @@ export function hoursForDay(hours, reference, zone) {
     .filter(item => dayOf(item.opens, zone) <= day && dayOf(new Date(item.closes.getTime() - 1), zone) >= day)
     .sort((a, b) => a.opens - b.opens);
   if (!todays.length) return 'Opening hours not listed';
+  if (todays.some(item => isAllDay(item.opens, item.closes))) return 'Open 24 hours';
   return `Open ${todays.map(item => `${clockOf(item.opens, zone)}-${clockOf(item.closes, zone)}`).join(', ')}`;
 }
 

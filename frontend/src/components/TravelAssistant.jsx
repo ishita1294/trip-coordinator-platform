@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
-import { formatTime } from '../utils/dateFormat.js';
+import { formatTime, isAllDay } from '../utils/dateFormat.js';
 import { activityLabel } from './ActivityChoice.jsx';
 import PlacePlan from './PlacePlan.jsx';
 import PlanThese, { PickBox, usePicks } from './PlanThese.jsx';
@@ -112,6 +112,11 @@ function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
   if (!cards.length) return null;
   const zoneText = zoneLabel(cards[0].place.visitStartsAt, timeZone);
   const clock = value => formatTime(value, { zone: timeZone });
+  const openText = place => {
+    if (!place.opensAt || !place.closesAt) return 'Opening hours not listed';
+    if (isAllDay(place.opensAt, place.closesAt)) return 'Open 24 hours';
+    return `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`;
+  };
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places{zoneText && ` · times in ${zoneText}`}</p>
     <ul>{cards.map(({ place, name }) => <li key={place.placeId} className="assistant-place">
@@ -120,9 +125,7 @@ function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
       {place.travelMinutes != null && <span>{place.travelMinutes} min travel</span>}
       {zoneText ? <span>Earliest visit {clock(place.visitStartsAt)} – {clock(place.visitEndsAt)}</span>
         : <span>Times unavailable: the time zone is unknown</span>}
-      {zoneText && <span>{place.opensAt && place.closesAt
-        ? `Open ${clock(place.opensAt)} – ${clock(place.closesAt)}${place.usualHours ? ' (usual hours)' : ''}`
-        : 'Opening hours not listed'}</span>}
+      {zoneText && <span>{openText(place)}</span>}
       {tripId != null && windowId && zoneText
         && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} timeZone={timeZone} place={place}
           onAdded={onPlanAdded} />}
