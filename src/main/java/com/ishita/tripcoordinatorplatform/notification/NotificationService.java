@@ -40,8 +40,8 @@ public class NotificationService {
     public boolean createIfNotThere(NewNotification message) {
         Instant created = now();
         String body = message.body() == null ? "" : message.body();
-        var zone = message.urgent() ? null : tripTimeZone.at(message.tripId(), created).orElse(null);
-        Instant showFrom = QuietHours.showFrom(created, zone, message.urgent());
+        var zone = message.skipQuietHours() ? null : tripTimeZone.at(message.tripId(), created).orElse(null);
+        Instant showFrom = QuietHours.showFrom(created, zone, message.skipQuietHours());
         int added = notifications.insertIfNotThere(message.userId(), message.tripId(), message.kind().name(), message.type(),
                 message.title(), body, message.link(), created,
                 showFrom.truncatedTo(ChronoUnit.MICROS), message.dedupeKey());
@@ -105,7 +105,9 @@ public class NotificationService {
     }
 
     private void closeFinishedActions(Long userId) {
-        notifications.closeFinishedDocumentActions(userId, now());
+        Instant now = now();
+        notifications.closeFinishedDocumentActions(userId, now);
+        notifications.closeFinishedInviteActions(userId, now);
     }
 
     private Instant now() {

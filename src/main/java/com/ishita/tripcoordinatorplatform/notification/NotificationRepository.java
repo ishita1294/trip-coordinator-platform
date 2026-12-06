@@ -79,4 +79,15 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
                                 AND d.processing_status = 'REVIEW_REQUIRED')
             """)
     int closeFinishedDocumentActions(@Param("userId") Long userId, @Param("now") Instant now);
+
+    /** Closes this user's invite actions once the invite is no longer pending. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE notifications n SET done_at = :now, read_at = COALESCE(n.read_at, :now)
+            WHERE n.user_id = :userId AND n.type = 'TRIP_INVITE' AND n.done_at IS NULL
+              -- dedupe_key format comes from InviteNotices
+              AND NOT EXISTS (SELECT 1 FROM trip_invites i
+                              WHERE n.dedupe_key = 'trip-invite:' || i.id AND i.status = 'PENDING')
+            """)
+    int closeFinishedInviteActions(@Param("userId") Long userId, @Param("now") Instant now);
 }

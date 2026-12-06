@@ -9,6 +9,7 @@ import com.ishita.tripcoordinatorplatform.model.TripMember;
 import com.ishita.tripcoordinatorplatform.model.TripMemberRole;
 import com.ishita.tripcoordinatorplatform.model.TripType;
 import com.ishita.tripcoordinatorplatform.model.User;
+import com.ishita.tripcoordinatorplatform.notification.InviteNotices;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemParticipantRepository;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripInviteRepository;
@@ -37,16 +38,18 @@ public class TripInviteService {
     private final TripInviteRepository invites;
     private final ItineraryItemRepository items;
     private final ItineraryItemParticipantRepository participants;
+    private final InviteNotices notices;
 
     public TripInviteService(TripAccessService access, TripRepository trips, TripMemberRepository members,
                              TripInviteRepository invites, ItineraryItemRepository items,
-                             ItineraryItemParticipantRepository participants) {
+                             ItineraryItemParticipantRepository participants, InviteNotices notices) {
         this.access = access;
         this.trips = trips;
         this.members = members;
         this.invites = invites;
         this.items = items;
         this.participants = participants;
+        this.notices = notices;
     }
 
     // Same rule as membership changes: lock the trip before reading anything else about it.
@@ -78,7 +81,10 @@ public class TripInviteService {
         invite.setEmail(email);
         invite.setInvitedBy(actor);
         invite.setCreatedAt(Instant.now());
-        return TripInviteResponse.from(invites.save(invite));
+        invites.save(invite);
+
+        notices.invited(invite);
+        return TripInviteResponse.from(invite);
     }
 
     @Transactional(readOnly = true)
@@ -89,7 +95,6 @@ public class TripInviteService {
 
     @Transactional
     public void cancel(User actor, Long tripId, Long inviteId) {
-        lockTrip(tripId);
         access.requireOwner(tripId, actor.getId());
         TripInvite invite = invites.findByIdAndTrip_IdAndStatus(inviteId, tripId, TripInviteStatus.PENDING)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invite not found"));
@@ -99,13 +104,14 @@ public class TripInviteService {
 
     @Transactional(readOnly = true)
     public List<TripInviteResponse> getMyInvites(User user) {
-        return invites.findByEmailAndStatusOrderByCreatedAtDesc(user.getEmail().toLowerCase(), TripInviteStatus.PENDING)
-                .stream().map(TripInviteResponse::from).toList();
+        String email = user.getEmail().toLowerCase();
+        return invites.findByEmailAndStatusOrderByCreatedAtDesc(email, TripInviteStatus.PENDING).stream()
+                .map(TripInviteResponse::from).toList();
     }
 
     @Transactional
     public TripInviteResponse accept(User user, Long inviteId) {
-        TripInvite invite = lockMyPendingInvite(user, inviteId);
+        TripInvite invite = findMyPendingInvite(user, inviteId);
         Trip trip = invite.getTrip();
 
         TripMember member = new TripMember();
@@ -118,19 +124,14 @@ public class TripInviteService {
             trip.setTripType(TripType.GROUP);
             assignUnassignedItemsToOwner(trip.getId());
         }
-        return respond(invite, TripInviteStatus.ACCEPTED);
+        TripInviteResponse response = respond(invite, TripInviteStatus.ACCEPTED);
+        notices.accepted(invite, user);
+        return response;
     }
 
     @Transactional
     public TripInviteResponse decline(User user, Long inviteId) {
-        return respond(lockMyPendingInvite(user, inviteId), TripInviteStatus.DECLINED);
-    }
-
-    private TripInvite lockMyPendingInvite(User user, Long inviteId) {
-        TripInvite invite = findMyPendingInvite(user, inviteId);
-        lockTrip(invite.getTrip().getId());
-        // Read again now the trip is locked, in case the owner cancelled while we waited for it.
-        return findMyPendingInvite(user, inviteId);
+        return respond(findMyPendingInvite(user, inviteId), TripInviteStatus.DECLINED);
     }
 
     private TripInvite findMyPendingInvite(User user, Long inviteId) {
