@@ -12,6 +12,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Explor
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Information;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ItineraryRead;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Trips;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
@@ -49,6 +50,8 @@ final class LookupHistory {
     final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
     // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
     final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
+    // Place ids of Explore stops read from the itinerary this turn; they have no card and no name here.
+    final Set<String> itineraryPlaces = new LinkedHashSet<>();
     final Map<String, Pattern> offeredNames = new LinkedHashMap<>();
     String offeredWindowId;
     String offeredStartAt;
@@ -130,6 +133,11 @@ final class LookupHistory {
             bookingTrips.put(i.value().reservationId(), i.tripId());
             identifiedTrips.add(i.tripId());
             successfulReads.put(call, serialized);
+        } else if (result instanceof ItineraryRead read) {
+            successfulReads.put(call, serialized);
+            for (var item : read.items())
+                if (item.kind() == ReadOnlyAssistantTool.ItineraryKind.EXPLORE_STOP && item.placeId() != null)
+                    itineraryPlaces.add(item.placeId());
         } else if (result instanceof ExploreOutcome outcome) {
             offeredWindowId = outcome.windowId();
             offeredStartAt = outcome.windowId() != null && call instanceof ExploreSearch search ? search.startAt() : null;

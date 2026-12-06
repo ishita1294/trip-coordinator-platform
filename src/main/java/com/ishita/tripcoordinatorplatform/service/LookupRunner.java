@@ -15,6 +15,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Explor
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failure;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Information;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadBooking;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadItinerary;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import java.util.ArrayList;
@@ -67,6 +68,7 @@ final class LookupRunner {
         case DiscoverBookings ignored -> "findBookings";
         case ReadBooking ignored -> "getBookingInformation";
         case ExploreSearch ignored -> "explorePlaces";
+        case ReadItinerary ignored -> "readItinerary";
         };
         try {
             return result = tools.execute(history.tripId, history.id, call);

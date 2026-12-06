@@ -3,6 +3,7 @@ package com.ishita.tripcoordinatorplatform.service;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantExplore;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext;
 import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.ResourceReference;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import com.ishita.tripcoordinatorplatform.model.*;
@@ -25,6 +26,7 @@ import static com.ishita.tripcoordinatorplatform.response.AIConversationResponse
  */
 @Service
 public class AIConversationService {
+    static final int MAX_SAVED_PLACES = AssistantExplore.MAX_PLACES + ReadOnlyAssistantTool.MAX_ITINERARY_ITEMS;
     public static final int MAX_MESSAGE_LENGTH=16_000;
     private static final Pattern CREDENTIAL=Pattern.compile(
             "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+|\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b"
@@ -117,7 +119,7 @@ public class AIConversationService {
     Message appendOwned(AIConversation conversation, AIMessage.Role role, String text, List<String> placeIds, String windowId,
             String startAt, Map<String, Integer> visitMinutes) {
         validateMessage(text);
-        if (placeIds.size() > AssistantExplore.MAX_PLACES || (role != AIMessage.Role.ASSISTANT && !placeIds.isEmpty()))
+        if (placeIds.size() > MAX_SAVED_PLACES || (role != AIMessage.Role.ASSISTANT && !placeIds.isEmpty()))
             throw invalid("Place IDs are not valid for this message.");
         var window = placeIds.isEmpty() ? null : windowId;
         var start = placeIds.isEmpty() ? null : startAt;

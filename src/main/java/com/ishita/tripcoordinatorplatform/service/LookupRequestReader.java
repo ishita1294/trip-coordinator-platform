@@ -6,6 +6,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Discov
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.DiscoverTrips;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadBooking;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadItinerary;
 import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.openai.models.responses.ResponseFunctionToolCall;
@@ -58,6 +59,7 @@ final class LookupRequestReader {
             }
             case "getBookingInformation" -> parse(call.arguments(), ReadBooking.class);
             case "explorePlaces" -> parse(call.arguments(), ExploreSearch.class);
+            case "readItinerary" -> parse(call.arguments(), ReadItinerary.class);
             default -> throw new IllegalArgumentException("Unsupported tool");
             };
         } catch (BookingDaySearch.TimeZoneRequired missing) {

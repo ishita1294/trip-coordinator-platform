@@ -21,11 +21,13 @@ public class AssistantReadOnlyTools {
     private final TripDiscoveryService trips;
     private final BookingInformationService information;
     private final AssistantExploreSearch explore;
+    private final AssistantItineraryRead itinerary;
     public AssistantReadOnlyTools(CurrentUser current,AIConversationService conversations,
             BookingDiscoveryService discovery,BookingInformationService information,TripDiscoveryService trips,
-            AssistantExploreSearch explore){
+            AssistantExploreSearch explore,AssistantItineraryRead itinerary){
         this.current=current;this.conversations=conversations;this.discovery=discovery;this.information=information;this.trips=trips;
         this.explore = explore;
+        this.itinerary = itinerary;
     }
     public Result execute(Long tripId,UUID conversationId,Call call){
         try {
@@ -34,6 +36,8 @@ public class AssistantReadOnlyTools {
             if(call==null)return new Failure(Error.INVALID_ARGUMENT,"A supported read operation is required.");
             if (call instanceof ExploreSearch search)
                 return explore.search(conversation.tripId(), actor, conversationId, search);
+            if (call instanceof ReadItinerary read)
+                return itinerary.read(conversation.tripId(), actor, read);
             if(call instanceof DiscoverTrips search){
                 if(search.criteria()==null)return new Failure(Error.INVALID_ARGUMENT,"Structured trip search arguments are required.");
                 return new Trips(trips.search(actor,search.criteria()));
@@ -49,6 +53,7 @@ public class AssistantReadOnlyTools {
             return switch(call){
                 case DiscoverTrips ignored -> throw new IllegalStateException("Trip discovery was already handled.");
                 case ExploreSearch ignored -> throw new IllegalStateException("Explore search was already handled.");
+                case ReadItinerary ignored -> throw new IllegalStateException("Itinerary read was already handled.");
                 case DiscoverBookings search -> discover(tripId,conversationId,search,
                         search.daySearch()==null?discovery.search(target,search.criteria(),actor)
                         :discovery.searchDay(target,search.criteria(),actor,search.daySearch()),target);

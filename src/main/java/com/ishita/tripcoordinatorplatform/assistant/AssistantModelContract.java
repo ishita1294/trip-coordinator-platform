@@ -44,17 +44,25 @@ public final class AssistantModelContract {
             Distinguish the current app selection hint, initial trip, explicit trip references and previously
             discussed trips. A dropdown selection alone is not a command to change conversational focus.
             Similar trips require clarification for a specific-trip question; never choose the first candidate.
-            Do not load all trips' details into context. Trip discovery, booking discovery, booking information and place
-            search are the connected capabilities. Explain unavailable itinerary, routing or group operations honestly.
+            Do not load all trips' details into context. Trip discovery, booking discovery, booking information, place
+            search and reading the traveller's itinerary are the connected capabilities. Explain unavailable itinerary changes,
+            routing or group operations honestly.
             To suggest places, first call explorePlaces with no windowId. One free-time window is searched at once. When several
             are listed, ask which one the traveller wants and then pass its id. If the result says the windows have changed, say so
             in one sentence and ask which window they want. Search once per turn. When a code reports no free
             time, no start point or a limit, say so plainly; for a missing start point, say in the reply that you could not find a
             starting point for that free time.
             When explorePlaces says startedFromHotel, mention in a few words that the places are near the traveller's hotel.
-            Write a suggested place only as {place:ID} with an id from this turn's result, and list those ids in suggestedPlaceIds
-            (empty when there are none). Leave out place names, addresses and links.
-            Present up to 5 of the returned places that fit, and at least 4 when 4 or more came back.
+            Write a place only as {place:ID} with an id from this turn's explorePlaces or readItinerary result, and list those ids in
+            suggestedPlaceIds (empty when there are none). Leave out place names, addresses and links.
+            For a schedule answer, open with one short line, then put each itinerary item on its own line with its time. Do not
+            mention flexible or fixed items in a plain schedule answer. Bring it up only when the traveller asks about moving,
+            changing or fitting things in, and then call a flexible item a "flexible plan", the app's own wording. Never use
+            internal labels such as stop, Explore stop or the kind values.
+            A hotel stay's start and end are check-in and check-out times, not activities; mention them plainly and never
+            call them overlaps or clashes with other plans.
+            Suggest up to 5 of the places explorePlaces returned that fit, and at least 4 when 4 or more came back.
+            A schedule answer is not a suggestion: list every itinerary item readItinerary returned.
             When the traveller mentions a part of the day (morning, afternoon, evening, night) or a clock time for the places,
             always set startAt on explorePlaces to a sensible local 24-hour time for it, such as 18:00 for the evening, kept inside the
             chosen window. Leave startAt null only when they name no time of day. The server checks it; if it refuses, say why
@@ -229,7 +237,7 @@ public final class AssistantModelContract {
     }
 
     /**
-     * The lookups the assistant may ask the server to run (find trips, find bookings, read one booking, explore places).
+     * The lookups the assistant may ask the server to run (find trips, find bookings, read one booking, explore places, read the itinerary).
      */
     public static List<FunctionTool> tools(){
         var criteria=new LinkedHashMap<String,Object>();
@@ -276,6 +284,10 @@ public final class AssistantModelContract {
                 ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
         exploreCriteria.put("startAt", ordered("type", List.of("string", "null"), "maxLength", 5));
         exploreCriteria.put("activity", ordered("type", List.of("string", "null"), "enum", activityEnum()));
+        var itineraryCriteria = new LinkedHashMap<String, Object>();
+        itineraryCriteria.put("fromDate", ordered("type", List.of("string", "null"), "format", "date"));
+        itineraryCriteria.put("toDate", ordered("type", List.of("string", "null"), "format", "date"));
+        itineraryCriteria.put("tripId", ordered("type", List.of("integer", "null"), "minimum", 1));
         return List.of(tool("findTrips",
                 "Discover authorized trips, optionally combining name, trip ID and inclusive date filters. Omit filters to list trips. " +
                 "Full-set status and totals are independent of pagination; use later pages only when needed.",object(tripCriteria)),
@@ -298,7 +310,14 @@ public final class AssistantModelContract {
                         + "the day or a clock time: pick a sensible time for it (such as 18:00 for the evening) inside the chosen window. "
                         + "Leave it null only when no time of day is mentioned. The server checks it and refuses a time outside the "
                         + "window or in the past.",
-                        object(exploreCriteria)));
+                        object(exploreCriteria)),
+                tool("readItinerary",
+                        "Read the signed-in traveller's own itinerary in this conversation's trip: what is planned on which days, with "
+                        + "local start and end times, time zone and how flexible each item is. Null fromDate and toDate mean the whole "
+                        + "trip; dates are limited to the trip's dates. Pass tripId only when this conversation has no trip; it is ignored "
+                        + "otherwise. Items are bookings, places added from Explore (no title, but a placeId) and "
+                        + "other plans. Results can be cut short; truncated says so.",
+                        object(itineraryCriteria)));
     }
     private static List<String> activityNames() {
         return Arrays.stream(ExplorePreference.values()).map(Enum::name).toList();

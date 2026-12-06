@@ -4,6 +4,8 @@ import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePreference
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeasibility;
+import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
+import com.ishita.tripcoordinatorplatform.model.ReservationType;
 import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult;
@@ -18,9 +20,11 @@ import java.util.Map;
 public final class ReadOnlyAssistantTool {
     public static final int MAX_WINDOW_ID_LENGTH = 200;
 
+    public static final int MAX_ITINERARY_ITEMS = 60;
+
     private ReadOnlyAssistantTool() {}
 
-    public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch {}
+    public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch, ReadItinerary {}
 
     // startAt is a 24-hour "HH:mm" local to the window; the search checks it. A null activity means no filter.
     public record ExploreSearch(String windowId, String startAt, ExplorePreference activity) implements Call {
@@ -31,6 +35,9 @@ public final class ReadOnlyAssistantTool {
                 throw new IllegalArgumentException("Invalid start time");
         }
     }
+
+    // Null dates mean the whole trip. tripId is used only when the conversation has no trip.
+    public record ReadItinerary(LocalDate fromDate, LocalDate toDate, Long tripId) implements Call {}
 
     public record DiscoverTrips(TripDiscoveryService.Criteria criteria) implements Call {}
 
@@ -46,7 +53,7 @@ public final class ReadOnlyAssistantTool {
 
     public record ReadBooking(Long reservationId, Long tripId) implements Call {}
 
-    public sealed interface Result permits Discovery, Information, Failure, Trips, ExploreOutcome {}
+    public sealed interface Result permits Discovery, Information, Failure, Trips, ExploreOutcome, ItineraryRead {}
 
     public enum ExploreStatus { CHOOSE_WINDOW, FOUND, NOTHING_FITS }
 
@@ -70,6 +77,20 @@ public final class ReadOnlyAssistantTool {
             warnings = List.copyOf(warnings);
             cards = List.copyOf(cards);
             leftOut = Map.copyOf(leftOut);
+        }
+    }
+
+    public enum ItineraryKind { BOOKING, EXPLORE_STOP, OTHER }
+
+    // Local times in timeZone. title is null and placeId set only for an Explore stop.
+    public record ItineraryEntry(Long itemId, LocalDateTime start, LocalDateTime end, String timeZone,
+            ItineraryKind kind, ItineraryItemFlexibility flexibility, String title, Long reservationId, ReservationType type,
+            String placeId) {}
+
+    public record ItineraryRead(LocalDate fromDate, LocalDate toDate, List<ItineraryEntry> items, boolean truncated)
+            implements Result {
+        public ItineraryRead {
+            items = List.copyOf(items);
         }
     }
 

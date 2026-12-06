@@ -6,12 +6,12 @@ import com.ishita.tripcoordinatorplatform.assistant.AssistantAnswerSanitizer;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.FocusAction;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.Reply;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.SourceKind;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreCard;
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.response.AIConversationTurnResponse;
 import com.ishita.tripcoordinatorplatform.response.BookingInformation;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,6 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
 final class AnswerChecker {
     // Same logger as the service so every Ask AI log line keeps one source.
     private static final Logger log = LoggerFactory.getLogger(AITravelAssistantService.class);
+    // Read by the chat screen to show the "Your itinerary" source chip.
+    static final String ITINERARY_SOURCE = "Your itinerary";
     private static final Pattern PLACE_TOKEN = Pattern.compile("\\{place:([^{}]*)\\}");
     private final LookupHistory history;
     private final LookupRunner runner;
@@ -83,9 +85,15 @@ final class AnswerChecker {
                 }
                 citations.add(citation);
             }
+            if (history.successfulReads.keySet().stream().anyMatch(call -> call instanceof ReadOnlyAssistantTool.ReadItinerary))
+                citations.add(ITINERARY_SOURCE);
             if (!citations.isEmpty())
                 answer += "\n\nSources: " + String.join("; ", citations) + ".";
-            var shownPlaces = referencedPlaces(reply, answer);
+            var placeIds = citedPlaceIds(reply, answer);
+            checkPlaceReferences(placeIds, answer);
+            var shownPlaces = placeIds.stream().filter(history.offeredPlaces::containsKey).map(history.offeredPlaces::get).toList();
+            var windowId = shownPlaces.isEmpty() ? null : history.offeredWindowId;
+            var startAt = shownPlaces.isEmpty() ? null : history.offeredStartAt;
             if (!history.offeredPlaces.isEmpty())
                 log.info("Ask AI explore cited requestId={} offered={} cited={}", history.claim.turn().requestId(),
                         history.offeredPlaces.size(), shownPlaces.size());
@@ -93,10 +101,9 @@ final class AnswerChecker {
             long persistenceStarted = System.nanoTime();
             try {
                 var result = turns.finish(history.tripId, history.id, history.actor, history.claim.turn().requestId(), answer, context,
-                        shownPlaces.stream().map(card -> card.place().placeId()).toList(), history.offeredWindowId, history.offeredStartAt,
-                        visitMinutes(shownPlaces));
+                        placeIds, windowId, startAt, visitMinutes(shownPlaces));
                 saved = true;
-                return result.withPlaces(shownPlaces, history.offeredWindowId, history.offeredStartAt, history.offeredTimeZone)
+                return result.withPlaces(shownPlaces, windowId, startAt, history.offeredTimeZone)
                         .withOptions(reply.options());
             } finally {
                 log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
@@ -122,23 +129,24 @@ final class AnswerChecker {
         return minutes;
     }
 
-    private List<ExploreCard> referencedPlaces(Reply reply, String answer) {
+    private List<String> citedPlaceIds(Reply reply, String answer) {
         var ids = new LinkedHashSet<>(reply.suggestedPlaceIds());
         var token = PLACE_TOKEN.matcher(answer);
         while (token.find())
             ids.add(token.group(1));
-        var cards = new ArrayList<ExploreCard>();
-        for (String placeId : ids) {
-            var card = history.offeredPlaces.get(placeId);
-            if (!PlaceIds.isValid(placeId) || card == null)
+        return List.copyOf(ids);
+    }
+
+    // A cited id must be an Explore card offered this turn or an itinerary stop read this turn; only the cards are shown.
+    private void checkPlaceReferences(List<String> placeIds, String answer) {
+        for (String placeId : placeIds) {
+            if (!PlaceIds.isValid(placeId) || !(history.offeredPlaces.containsKey(placeId) || history.itineraryPlaces.contains(placeId)))
                 throw new AnswerError("INVALID_PLACE_REFERENCE");
-            cards.add(card);
         }
         for (var name : history.offeredNames.values()) {
             if (name.matcher(answer).find())
                 throw new AnswerError("PLACE_NAME_IN_ANSWER");
         }
-        return cards;
     }
 
     AIConversationTurnResponse budgetReached() {
