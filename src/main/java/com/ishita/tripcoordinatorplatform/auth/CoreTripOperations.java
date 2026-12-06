@@ -60,6 +60,9 @@ public class CoreTripOperations {
     public void member(Long tripId,
             Long id) { if(id==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Participant ID is required");
     exists("select count(*) from trip_members where id=? and trip_id=?",id,tripId); }
+    public void selfOrOwner(Long tripId, Long memberId) {
+        access.requireSelfOrOwner(tripId, current.require().getId(), memberId);
+    }
     public void activity(Long tripId,Long id) { exists("select count(*) from activities where id=? and trip_id=?",id,tripId); }
     public void activityAt(Long tripId,Long destinationId,Long id) {
         if(id!=null && !Integer.valueOf(1)

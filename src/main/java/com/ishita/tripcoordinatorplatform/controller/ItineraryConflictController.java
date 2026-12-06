@@ -43,7 +43,7 @@ public class ItineraryConflictController {
         @PathVariable Long tripMemberId
     ) {
         return authorization.read(tripId, () -> {
-            authorization.member(tripId, tripMemberId);
+            authorization.selfOrOwner(tripId, tripMemberId);
             return itineraryConflictService
             .getConflictsForMember(tripId, tripMemberId);
         });
@@ -58,7 +58,7 @@ public class ItineraryConflictController {
         @PathVariable Long conflictId
     ) {
         return authorization.read(tripId, () -> {
-            authorization.member(tripId, tripMemberId);
+            authorization.selfOrOwner(tripId, tripMemberId);
             authorization.conflict(tripId, tripMemberId, conflictId);
             return conflictResolutionService.suggestResolutions(
                 tripId,
@@ -78,7 +78,7 @@ public class ItineraryConflictController {
         @Valid @RequestBody ApplyConflictResolutionRequest request
     ) {
         return authorization.write(tripId, () -> {
-            authorization.member(tripId, tripMemberId);
+            authorization.selfOrOwner(tripId, tripMemberId);
             authorization.conflict(tripId, tripMemberId, conflictId);
             authorization.item(tripId, request.getItineraryItemId());
             return conflictResolutionService.applyConflictResolution(
