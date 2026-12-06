@@ -3,7 +3,6 @@ package com.ishita.tripcoordinatorplatform.service;
 import com.ishita.tripcoordinatorplatform.model.*;
 import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
-import com.ishita.tripcoordinatorplatform.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -26,12 +25,10 @@ public class TripMemberService {
     private final ItineraryConflictRepository conflicts;
     private final TripMemberRepository tripMemberRepository;
     private final TripRepository tripRepository;
-    private final UserRepository userRepository;
 
     public TripMemberService(
             TripMemberRepository tripMemberRepository,
             TripRepository tripRepository,
-            UserRepository userRepository,
             CurrentUser currentUser,
             TripAccessService access,
             ItineraryItemParticipantRepository participants,
@@ -43,7 +40,6 @@ public class TripMemberService {
         this.conflicts = conflicts;
         this.tripMemberRepository = tripMemberRepository;
         this.tripRepository = tripRepository;
-        this.userRepository = userRepository;
     }
 
     // Every membership change locks the trip before reading the acting user's or target user's membership.
@@ -54,41 +50,6 @@ public class TripMemberService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found"));
         access.requireOwner(tripId, actorId);
         return trip;
-    }
-
-    @Transactional
-    public TripMember addMember(Long tripId, Long userId, TripMemberRole role) {
-
-        Trip trip = requireOwnerForWrite(tripId);
-        if (role == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Membership role is required");
-        if (tripMemberRepository.existsByTrip_IdAndUser_Id(tripId, userId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "User is already a member of this trip"
-            );
-        }
-
-        if (trip.getTripType() == TripType.SOLO) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Cannot add members to a solo trip"
-            );
-        }
-
-        User user = userRepository.findById(userId)
-                .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "User not found"
-                        )
-                );
-
-        TripMember tripMember = new TripMember();
-        tripMember.setTrip(trip);
-        tripMember.setUser(user);
-        tripMember.setRole(role);
-
-        return tripMemberRepository.save(tripMember);
     }
 
     @Transactional(readOnly = true)

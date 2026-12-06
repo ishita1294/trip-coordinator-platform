@@ -21,16 +21,6 @@ public class TripMemberController {
         this.tripMemberService = tripMemberService;
     }
 
-    @PostMapping("/trips/{tripId}/members")
-    public TripMember addMember(
-            @PathVariable Long tripId,
-            @RequestParam Long userId,
-            @RequestParam TripMemberRole role
-    ) {
-        currentUser.require();
-        return tripMemberService.addMember(tripId, userId, role);
-    }
-
     @GetMapping("/trips/{tripId}/members")
     public List<TripMember> getMembers(@PathVariable Long tripId) {
         currentUser.require();

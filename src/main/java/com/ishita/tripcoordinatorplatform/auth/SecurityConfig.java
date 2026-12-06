@@ -137,7 +137,6 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}/explore/plan/apply"
                         ).authenticated()
                         .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/members").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/members").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/trips/{id:[0-9]+}/members/{userId:[0-9]+}").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/trips/{id:[0-9]+}/members/{userId:[0-9]+}/role").authenticated()
                         .requestMatchers(HttpMethod.GET,
