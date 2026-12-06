@@ -1,4 +1,5 @@
 export const STOP_LABEL = 'Explore stop';
+export const UNNAMED_STOP_LABEL = 'Place from Explore';
 export const PREVIOUS = 'your previous stop';
 export const NEXT = 'your next stop';
 

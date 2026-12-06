@@ -4,6 +4,7 @@ import { formatTime, isAllDay } from '../utils/dateFormat.js';
 import { activityLabel } from './ActivityChoice.jsx';
 import PlacePlan from './PlacePlan.jsx';
 import PlanThese, { PickBox, usePicks } from './PlanThese.jsx';
+import { UNNAMED_STOP_LABEL } from '../utils/stopNames.js';
 import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
 import './TravelAssistant.css';
 
@@ -36,7 +37,7 @@ const NO_PLACES = { cards: [], timeZone: null, windowId: null, startAt: null };
 const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
 
 // A null label means the name is still loading.
-function placeLabels(content, places, savedIds, details = {}, loading = false) {
+function placeLabels(content, places, savedIds, details = {}, loading = false, unnamedLabel = null) {
   const names = new Map(places.map(card => [card.place.placeId, card.name]));
   for (const [placeId, found] of Object.entries(details)) {
     if (found.status === 'ready' && !names.has(placeId)) names.set(placeId, found.place.name);
@@ -45,7 +46,10 @@ function placeLabels(content, places, savedIds, details = {}, loading = false) {
   let unnamed = 0;
   const ids = [...[...content.matchAll(PLACE_TOKEN)].map(match => match[1]), ...savedIds];
   for (const placeId of ids) {
-    if (!labels.has(placeId)) labels.set(placeId, names.get(placeId) || (loading ? null : `Suggested place ${++unnamed}`));
+    if (labels.has(placeId)) continue;
+    const name = names.get(placeId);
+    if (name) labels.set(placeId, name);
+    else labels.set(placeId, loading ? null : unnamedLabel || `Suggested place ${++unnamed}`);
   }
   return labels;
 }
@@ -183,21 +187,24 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
     const split = content.lastIndexOf('\n\nSources: ');
     if (split >= 0) {
       const references = content.slice(split + 11).replace(/\.$/, '').split('; ');
-      const known = references.filter(ref =>
+      const known = references.filter(ref => ref === 'Your itinerary' ||
         /^Booking #\d+ — (current saved booking|original document #\d+, booking \d+|accepted review of document #\d+, booking \d+)$/.test(ref));
       content = content.slice(0, split);
-      sources = [...new Set(known.map(ref => ref.includes('accepted review') ? 'Accepted correction'
+      sources = [...new Set(known.map(ref => ref === 'Your itinerary' ? ref : ref.includes('accepted review') ? 'Accepted correction'
         : ref.includes('original document') ? 'Original document' : 'Saved booking'))];
     }
   }
   const savedIds = message.role === 'ASSISTANT' && shown.cards.length === 0 ? message.placeIds || [] : [];
-  const labels = message.role === 'ASSISTANT' ? placeLabels(content, shown.cards, savedIds, details, loading) : null;
+  // A schedule answer has no Explore window, so its unnamed stops are labelled like the itinerary's.
+  const itineraryAnswer = !message.placesWindowId && shown.cards.length === 0;
+  const labels = message.role === 'ASSISTANT'
+    ? placeLabels(content, shown.cards, savedIds, details, loading, itineraryAnswer ? UNNAMED_STOP_LABEL : null) : null;
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
     {message.role === 'ASSISTANT' && shown.cards.length > 0
       && <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />}
-    {savedIds.length > 0 && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
+    {savedIds.length > 0 && !itineraryAnswer && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
       && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, picks, onPlanAdded,
         windowId: message.placesWindowId, startAt: message.placesStartAt, minutes: message.visitMinutes }} />}
     {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone}
@@ -396,8 +403,12 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     return () => { clearTimeout(timer.current); for (const controller of requests.current) controller.abort(); };
   }, []);
   // A reopened chat has place IDs but no live cards, so each such message asks the server for names once.
-  const namesPending = message => message.role === 'ASSISTANT' && !!message.placeIds?.length
-    && !placeCards[message.sequence] && !namesDone[message.sequence];
+  // Ids a live card already names (such as Explore cards) need no lookup; saved ids from the itinerary do.
+  const hasUnnamedId = message => {
+    const named = new Set(placeCards[message.sequence]?.cards.map(card => card.place.placeId));
+    return message.placeIds?.some(id => !named.has(id));
+  };
+  const namesPending = message => message.role === 'ASSISTANT' && !namesDone[message.sequence] && hasUnnamedId(message);
   useEffect(() => {
     for (const message of messages) {
       if (!namesPending(message) || namesAsked.current.has(message.sequence)) continue;
