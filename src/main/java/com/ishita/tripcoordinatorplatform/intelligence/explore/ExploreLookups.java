@@ -14,9 +14,12 @@ import com.ishita.tripcoordinatorplatform.service.MeetingPointMemory;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("!document-worker")
 @Service
 public class ExploreLookups {
+    private static final Logger log = LoggerFactory.getLogger(ExploreLookups.class);
     private final CommitmentResolver commitments;
     private final PlacesProvider places;
     private final FeasibilityEngine feasibility;
@@ -171,6 +175,28 @@ public class ExploreLookups {
         if (!PlaceIds.isValid(placeId))
             throw new IllegalArgumentException("That is not a valid place ID.");
         requestGuard.beginOriginLookup(actorId, Instant.now());
+        return verifiedPlace(placeId, actorId);
+    }
+
+    /** Names for several places at once: the account's origin-lookup allowance is spent once, each place is still a counted Google call. */
+    public Map<String, PlaceDestination> originPlaces(Long actorId, List<String> placeIds) {
+        if (placeIds.isEmpty())
+            return Map.of();
+        requestGuard.beginOriginLookup(actorId, Instant.now());
+        var found = new LinkedHashMap<String, PlaceDestination>();
+        for (var placeId : placeIds) {
+            try {
+                found.put(placeId, verifiedPlace(placeId, actorId));
+            } catch (ProviderUnavailableException | IllegalArgumentException skipped) {
+                // Left out, so the chat keeps its fallback label for this place.
+            }
+        }
+        if (found.size() < placeIds.size())
+            log.warn("Place names found for {} of {} saved places", found.size(), placeIds.size());
+        return found;
+    }
+
+    private PlaceDestination verifiedPlace(String placeId, Long actorId) {
         googleBudget.begin("origin", actorId);
         try {
             var place = places.destination(placeId);

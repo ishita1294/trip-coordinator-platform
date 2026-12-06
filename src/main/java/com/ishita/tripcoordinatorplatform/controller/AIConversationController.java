@@ -2,7 +2,6 @@ package com.ishita.tripcoordinatorplatform.controller;
 
 import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreLookups;
-import com.ishita.tripcoordinatorplatform.intelligence.explore.ProviderUnavailableException;
 import com.ishita.tripcoordinatorplatform.request.CreateAIConversationRequest;
 import com.ishita.tripcoordinatorplatform.response.AIConversationResponse.*;
 import com.ishita.tripcoordinatorplatform.service.AIConversationService;
@@ -11,7 +10,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.web.bind.annotation.*;
 
@@ -44,15 +42,10 @@ public class AIConversationController {
     @GetMapping("/{conversationId}/messages/{sequence}/places") public ResponseEntity<List<PlaceName>> places(
             @PathVariable(required=false) Long tripId,@PathVariable UUID conversationId,@PathVariable long sequence){
         Long actor=current.require().getId();
+        var saved=conversations.messagePlaceIds(tripId,conversationId,actor,sequence);
         var found=new ArrayList<PlaceName>();
-        for(var placeId:conversations.messagePlaceIds(tripId,conversationId,actor,sequence)){
-            try{
-                var place=lookups.originPlace(tripId,actor,placeId,actor);
-                found.add(new PlaceName(placeId,place.name(),place.address(),place.mapsUri(),place.attributions()));
-            }catch(ProviderUnavailableException|ResponseStatusException unavailable){
-                // Skipped, so the chat keeps its "Suggested place" label for it.
-            }
-        }
+        lookups.originPlaces(actor,saved).forEach((placeId,place)->
+                found.add(new PlaceName(placeId,place.name(),place.address(),place.mapsUri(),place.attributions())));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(found);
     }
 }
