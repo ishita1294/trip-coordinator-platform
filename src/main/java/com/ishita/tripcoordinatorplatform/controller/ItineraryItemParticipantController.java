@@ -6,6 +6,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 
 
 import com.ishita.tripcoordinatorplatform.model.ItineraryItemParticipant;
+import com.ishita.tripcoordinatorplatform.model.User;
+import com.ishita.tripcoordinatorplatform.notification.ParticipantNotices;
 import com.ishita.tripcoordinatorplatform.response.ItineraryItemResponse;
 import com.ishita.tripcoordinatorplatform.service.ItineraryItemParticipantService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,12 +25,15 @@ public class ItineraryItemParticipantController {
     private final CoreTripOperations authorization;
     private final ItineraryItemParticipantService participantService;
     private final CurrentUser currentUser;
+    private final ParticipantNotices notices;
 
     public ItineraryItemParticipantController(
         ItineraryItemParticipantService participantService,
         CoreTripOperations authorization,
-        CurrentUser currentUser
+        CurrentUser currentUser,
+        ParticipantNotices notices
     ) {
+        this.notices = notices;
         this.currentUser = currentUser;
         this.authorization = authorization;
         this.participantService = participantService;
@@ -42,23 +47,14 @@ public class ItineraryItemParticipantController {
         @PathVariable Long itemId,
         @PathVariable Long tripMemberId
     ) {
+        User actor = currentUser.require();
         return authorization.write(tripId, () -> {
             authorization.item(tripId, itemId);
             authorization.member(tripId, tripMemberId);
-            return participantService.addParticipant(
-                tripId,
-                itemId,
-                tripMemberId
-            );
-        });
-    }
-
-    @PostMapping("/trips/{tripId}/itinerary/items/{itemId}/participants/me")
-    public ItineraryItemResponse join(@PathVariable Long tripId, @PathVariable Long itemId) {
-        Long userId = currentUser.require().getId();
-        return authorization.write(tripId, () -> {
-            authorization.item(tripId, itemId);
-            return participantService.join(tripId, itemId, userId);
+            participantService.requireOnItemOrOwner(tripId, itemId, actor.getId());
+            ItineraryItemParticipant participant = participantService.addParticipant(tripId, itemId, tripMemberId);
+            notices.added(actor, participant);
+            return participant;
         });
     }
 

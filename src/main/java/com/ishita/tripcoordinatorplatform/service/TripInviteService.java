@@ -1,7 +1,6 @@
 package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
-import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItemParticipant;
 import com.ishita.tripcoordinatorplatform.model.Trip;
 import com.ishita.tripcoordinatorplatform.model.TripInvite;
@@ -125,7 +124,6 @@ public class TripInviteService {
             trip.setTripType(TripType.GROUP);
             assignUnassignedItemsToOwner(trip.getId());
         }
-        addToExistingItems(trip.getId(), member);
         TripInviteResponse response = respond(invite, TripInviteStatus.ACCEPTED);
         notices.accepted(invite, user);
         return response;
@@ -147,26 +145,19 @@ public class TripInviteService {
         return TripInviteResponse.from(invite);
     }
 
-    private void addToExistingItems(Long tripId, TripMember member) {
-        participants.saveAll(participantsFor(member, items.findByItinerary_Trip_IdOrderByStartDateTime(tripId)));
-    }
-
     // Items in a solo trip have no participants; without this they would belong to nobody once the trip is a group.
     private void assignUnassignedItemsToOwner(Long tripId) {
         TripMember owner = members.findByTrip_IdAndRole(tripId, TripMemberRole.OWNER)
                 .orElseThrow(() -> new IllegalStateException("Trip " + tripId + " has no owner"));
         Set<Long> assigned = Set.copyOf(participants.findAssignedItemIdsByTripId(tripId));
-        participants.saveAll(participantsFor(owner, items.findByItinerary_Trip_IdOrderByStartDateTime(tripId).stream()
+        participants.saveAll(items.findByItinerary_Trip_IdOrderByStartDateTime(tripId).stream()
                 .filter(item -> !assigned.contains(item.getId()))
-                .toList()));
-    }
-
-    private List<ItineraryItemParticipant> participantsFor(TripMember member, List<ItineraryItem> memberItems) {
-        return memberItems.stream().map(item -> {
-            var participant = new ItineraryItemParticipant();
-            participant.setItineraryItem(item);
-            participant.setTripMember(member);
-            return participant;
-        }).toList();
+                .map(item -> {
+                    var participant = new ItineraryItemParticipant();
+                    participant.setItineraryItem(item);
+                    participant.setTripMember(owner);
+                    return participant;
+                })
+                .toList());
     }
 }

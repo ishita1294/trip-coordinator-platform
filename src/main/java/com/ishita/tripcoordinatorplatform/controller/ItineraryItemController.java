@@ -1,6 +1,7 @@
 package com.ishita.tripcoordinatorplatform.controller;
 
 import com.ishita.tripcoordinatorplatform.auth.CoreTripOperations;
+import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 
 import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
@@ -20,10 +21,13 @@ public class ItineraryItemController {
     private final CoreTripOperations authorization;
     private final ItineraryItemService itineraryItemService;
     private final ItineraryItemParticipantService participantService;
+    private final CurrentUser currentUser;
 
     public ItineraryItemController(ItineraryItemService itineraryItemService,
                                    ItineraryItemParticipantService participantService,
-                                   CoreTripOperations authorization) {
+                                   CoreTripOperations authorization,
+                                   CurrentUser currentUser) {
+        this.currentUser = currentUser;
         this.authorization = authorization;
         this.itineraryItemService = itineraryItemService;
         this.participantService = participantService;
@@ -60,9 +64,11 @@ public class ItineraryItemController {
         @RequestParam(required = false) Long reservationId,
         @Valid @RequestBody ItineraryItem updatedItem
     ) {
+        Long userId = currentUser.require().getId();
         return authorization.write(tripId, () -> {
             authorization.reservation(tripId, reservationId);
             authorization.item(tripId, itemId);
+            participantService.requireOnItemOrOwner(tripId, itemId, userId);
             authorization.activity(tripId, activityId);
             return participantService.describe(itineraryItemService.updateItineraryItem(
                 tripId,
@@ -79,8 +85,10 @@ public class ItineraryItemController {
         @PathVariable Long tripId,
         @PathVariable Long itemId
     ) {
+        Long userId = currentUser.require().getId();
         authorization.write(tripId, () -> {
             authorization.item(tripId, itemId);
+            participantService.requireOnItemOrOwner(tripId, itemId, userId);
             itineraryItemService.deleteItineraryItem(tripId, itemId);
             return null;
         });

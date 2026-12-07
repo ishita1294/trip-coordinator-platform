@@ -20,6 +20,11 @@ public class User {
         this.name = name;
     }
 
+    public String getDisplayName() {
+        int at = name.indexOf('@');
+        return at > 0 ? name.substring(0, at) : name;
+    }
+
     public Long getId() {
         return id;
     }

@@ -364,6 +364,7 @@ public class ItineraryItemService {
                                 new CodedStatusException(HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND", "Itinerary item not found")
                         );
 
+        participantRepository.deleteAll(participantRepository.findByItineraryItem_Id(itemId));
         itineraryItemRepository.delete(existingItem);
     }
 

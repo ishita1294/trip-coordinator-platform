@@ -4,6 +4,7 @@ import com.ishita.tripcoordinatorplatform.model.ItineraryConflictStatus;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItemParticipant;
 import com.ishita.tripcoordinatorplatform.model.TripMember;
+import com.ishita.tripcoordinatorplatform.model.TripMemberRole;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryConflictRepository;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemParticipantRepository;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemRepository;
@@ -130,11 +131,12 @@ public class ItineraryItemParticipantService {
         return participantRepository.findByItineraryItem_Id(itineraryItemId);
     }
 
-    @Transactional
-    public ItineraryItemResponse join(Long tripId, Long itineraryItemId, Long userId) {
+    public void requireOnItemOrOwner(Long tripId, Long itineraryItemId, Long userId) {
         TripMember member = memberOf(tripId, userId);
-        ItineraryItem item = addParticipant(tripId, itineraryItemId, member.getId()).getItineraryItem();
-        return describe(item);
+        boolean onItem = participantRepository.existsByItineraryItem_IdAndTripMember_Id(itineraryItemId, member.getId());
+        if (!onItem && member.getRole() != TripMemberRole.OWNER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only people on this item or the trip owner can do this");
+        }
     }
 
     @Transactional
@@ -183,7 +185,7 @@ public class ItineraryItemParticipantService {
         return participants.stream()
                 .map(participant -> new ItineraryItemResponse.Going(
                         participant.getTripMember().getId(),
-                        participant.getTripMember().getUser().getName()))
+                        participant.getTripMember().getUser().getDisplayName()))
                 .toList();
     }
 
