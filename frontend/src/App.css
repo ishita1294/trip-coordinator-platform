@@ -908,3 +908,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .explore-sort { margin: 0 0 0.5rem; }
 .name-bar { display: inline-block; width: 9em; height: 0.9em; border-radius: 4px; background: #dfe5ec; vertical-align: middle; }
 .muted-name { color: #687789; font-weight: 400; }
+.people-list { list-style: none; padding: 0; margin: 0 0 16px; }
+.people-list li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.people-list li > :first-child { flex: 1; }
+.people-tab .people-invite { display: flex; gap: 8px; }
+.people-invite input { flex: 1; }
+.invite-line { margin: 0; font-size: 0.9rem; color: #285674; }
