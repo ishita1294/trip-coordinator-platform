@@ -160,6 +160,7 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}/itinerary",
                                 "/trips/{id:[0-9]+}/itinerary/items",
                                 "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}/participants/{member:[0-9]+}",
+                                "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}/participants/me",
                                 "/trips/{id:[0-9]+}/members/{member:[0-9]+}/itinerary/conflicts/{conflict:[0-9]+}/suggestions",
                                 "/trips/{id:[0-9]+}/members/{member:[0-9]+}/itinerary/conflicts/{conflict:[0-9]+}/apply",
                                 "/trips/{id:[0-9]+}/reservations",
@@ -178,6 +179,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE,
                                 "/trips/{id:[0-9]+}",
                                 "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}",
+                                "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}/participants/me",
                                 "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}",
                                 "/trips/{id:[0-9]+}/destinations/{destination:[0-9]+}",
                                 "/trips/{id:[0-9]+}/destinations/{destination:[0-9]+}/activities/{activity:[0-9]+}"

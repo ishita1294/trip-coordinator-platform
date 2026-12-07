@@ -3,8 +3,10 @@ package com.ishita.tripcoordinatorplatform.controller;
 import com.ishita.tripcoordinatorplatform.auth.CoreTripOperations;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 
-import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
+import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
+import com.ishita.tripcoordinatorplatform.response.ItineraryItemResponse;
+import com.ishita.tripcoordinatorplatform.service.ItineraryItemParticipantService;
 import com.ishita.tripcoordinatorplatform.service.ItineraryItemService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -17,14 +19,18 @@ public class ItineraryItemController {
 
     private final CoreTripOperations authorization;
     private final ItineraryItemService itineraryItemService;
+    private final ItineraryItemParticipantService participantService;
 
-    public ItineraryItemController(ItineraryItemService itineraryItemService, CoreTripOperations authorization) {
+    public ItineraryItemController(ItineraryItemService itineraryItemService,
+                                   ItineraryItemParticipantService participantService,
+                                   CoreTripOperations authorization) {
         this.authorization = authorization;
         this.itineraryItemService = itineraryItemService;
+        this.participantService = participantService;
     }
 
     @PostMapping("/trips/{tripId}/itinerary/items")
-    public ItineraryItem createItineraryItem(
+    public ItineraryItemResponse createItineraryItem(
         @PathVariable Long tripId,
         @Valid @RequestBody CreateItineraryItemRequest request
     ) {
@@ -33,21 +39,21 @@ public class ItineraryItemController {
             authorization.reservation(tripId, request.getReservationId());
             if (request.getParticipantIds() != null) for (Long memberId : request.getParticipantIds()) authorization.member(tripId,
                     memberId);
-            return itineraryItemService.createItineraryItem(tripId,request);
+            return participantService.describe(itineraryItemService.createItineraryItem(tripId,request));
         });
     }
 
     @GetMapping("/trips/{tripId}/itinerary/items")
-    public List<ItineraryItem> getItineraryItems(
+    public List<ItineraryItemResponse> getItineraryItems(
         @PathVariable Long tripId
     ) {
         return authorization.read(tripId, () -> {
-            return itineraryItemService.getItineraryItems(tripId);
+            return participantService.describeAll(tripId, itineraryItemService.getItineraryItems(tripId));
         });
     }
 
     @PutMapping("/trips/{tripId}/itinerary/items/{itemId}")
-    public ItineraryItem updateItineraryItem(
+    public ItineraryItemResponse updateItineraryItem(
         @PathVariable Long tripId,
         @PathVariable Long itemId,
         @RequestParam(required = false) Long activityId,
@@ -58,13 +64,13 @@ public class ItineraryItemController {
             authorization.reservation(tripId, reservationId);
             authorization.item(tripId, itemId);
             authorization.activity(tripId, activityId);
-            return itineraryItemService.updateItineraryItem(
+            return participantService.describe(itineraryItemService.updateItineraryItem(
                 tripId,
                 itemId,
                 activityId,
                 reservationId,
                 updatedItem
-            );
+            ));
         });
     }
 
