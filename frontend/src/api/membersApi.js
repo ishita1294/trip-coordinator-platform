@@ -10,6 +10,11 @@ export async function removeMember(tripId, userId) {
     'The member could not be removed.');
 }
 
+export async function leaveTrip(tripId) {
+  await readResponse(await apiFetch(`/api/trips/${tripId}/members/me`, { method: 'DELETE' }),
+    'You could not leave the trip.');
+}
+
 export async function readInvites(tripId) {
   return readResponse(await apiFetch(`/api/trips/${tripId}/invites`), 'The invites could not be loaded.');
 }
@@ -39,4 +44,12 @@ export async function acceptInvite(inviteId) {
 export async function declineInvite(inviteId) {
   return readResponse(await apiFetch(`/api/me/invites/${inviteId}/decline`, { method: 'POST' }),
     'The invite could not be declined.');
+}
+
+export async function saveMyName(name) {
+  return readResponse(await apiFetch('/api/me', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }), 'Your name could not be saved.');
 }

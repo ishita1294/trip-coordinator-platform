@@ -911,8 +911,21 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .people-list { list-style: none; padding: 0; margin: 0 0 16px; }
 .people-list li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .people-list li > :first-child { flex: 1; }
-.people-tab .people-invite { display: flex; gap: 8px; }
 .people-invite input { flex: 1; }
+.group-tab { display: grid; gap: 16px; max-width: 860px; }
+.group-tab h2 { margin-bottom: 8px; }
+.people-intro { margin: 0 0 12px; color: var(--muted); }
+.group-tab .people-list { margin: 0; border-top: 1px solid #e8edf3; }
+.group-tab .people-list li { padding: 10px 8px; border-bottom: 1px solid #e8edf3; }
+.group-tab .people-list li:last-child { border-bottom: 0; }
+.group-tab .people-list li:hover { background: #f7fafc; }
+.group-tab .people-list li > .avatar { flex: none; }
+.group-tab .people-list li > .people-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; font-size: 0.8rem; font-weight: 600; }
+.group-tab .people-invite { display: flex; gap: 8px; }
+.group-tab .people-invite input { max-width: 360px; min-width: 0; }
+.group-tab .people-invite button { background: var(--accent); border-color: var(--accent); color: #fff; }
+.group-tab .people-invite button:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
 .invite-line { margin: 0; font-size: 0.9rem; color: #285674; }
 
 .only-mine-switch { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.9rem; }

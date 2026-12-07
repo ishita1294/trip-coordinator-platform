@@ -11,7 +11,7 @@ import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
 import TravelAssistant from './components/TravelAssistant.jsx';
 import InvitesPage from './components/InvitesPage.jsx';
 import { readMyInvites } from './api/membersApi.js';
-import PeopleTab from './components/PeopleTab.jsx';
+import GroupTab from './components/GroupTab.jsx';
 import TripNotes from './components/TripNotes.jsx';
 import { PlaceNamesContext, usePlaceNamesStore } from './hooks/usePlaceNames.js';
 import NotificationBell from './components/NotificationBell.jsx';
@@ -23,7 +23,7 @@ const TAB_TITLES = {
   documents: 'Travel Documents',
   explore: 'Explore',
   assistant: 'Ask AI',
-  people: 'People',
+  people: 'Group',
 };
 
 function InviteLine({ count, onView }) {
@@ -42,6 +42,10 @@ function App({ currentUser }) {
   const tabKey=uiKey(currentUserId,'tab');
   const [activeTab, setActiveTab] = useState(() => readUiSession(tabKey)?.tab || 'itinerary');
   useEffect(() => { writeUiSession(tabKey, { tab: activeTab }); }, [tabKey, activeTab]);
+  function showNoTrip() {
+    setSelectedTripId(null);
+    setReload(value => value + 1);
+  }
   /**
    * Runs after a trip has been created: reloads the trip list, opens the new trip and shows its Itinerary tab, so the person
    * never lands back on the previous trip (or its Explore tab) after pressing "Create a trip".
@@ -116,6 +120,10 @@ function App({ currentUser }) {
       setInvitesOpen(true);
       return;
     }
+    if (notification.type === 'MEMBER_REMOVED') {
+      showNoTrip();
+      return;
+    }
     if (trips.some(trip => trip.id === notification.tripId)) setSelectedTripId(notification.tripId);
     setActiveTab(notification.type.startsWith('DOCUMENT_') ? 'documents' : 'itinerary');
     const documentId = notification.link?.match(/\/documents\/(\d+)$/)?.[1];
@@ -184,7 +192,7 @@ function App({ currentUser }) {
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
       accountBar={accountBar} inviteLine={inviteLine} reviewDocumentId={reviewRequest?.tripId === selectedTrip.id ? reviewRequest.documentId : null}
       onReviewStarted={() => setReviewRequest(null)} onDocumentSettled={() => setBellRefresh(value => value + 1)}
-      planAdded={planAdded} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId}
+      planAdded={planAdded} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId} onLeft={showNoTrip}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />
     {assistantPanel}
   </>;
@@ -204,7 +212,7 @@ function rememberExploreDay(trip, actorId, date) {
 
 function TripWorkspace({
   trip, trips, actorId, accountBar, inviteLine, reviewDocumentId, onReviewStarted, onDocumentSettled, planAdded,
-  onTripChange, onTripChanged, onTripCreated, onAskAbout, activeTab, setActiveTab,
+  onTripChange, onTripChanged, onTripCreated, onLeft, onAskAbout, activeTab, setActiveTab,
 }) {
   const tripId = trip.id;
   const memberId = trip.memberId;
@@ -269,7 +277,7 @@ function TripWorkspace({
                   onClick={() => setActiveTab('documents')}>Travel Documents</button>
           <button type="button" aria-pressed={activeTab === 'explore'} onClick={() => setActiveTab('explore')}>Explore</button>
           <button type="button" aria-pressed={activeTab === 'assistant'} onClick={() => setActiveTab('assistant')}>Ask AI</button>
-          <button type="button" aria-pressed={activeTab === 'people'} onClick={() => setActiveTab('people')}>People</button>
+          <button type="button" aria-pressed={activeTab === 'people'} onClick={() => setActiveTab('people')}>Group</button>
         </nav>
 
         <section className="page-header">
@@ -290,7 +298,7 @@ function TripWorkspace({
             onTripChanged={onTripChanged} reviewDocumentId={reviewDocumentId} onReviewStarted={onReviewStarted}
             onDocumentSettled={onDocumentSettled} />}
 
-        {activeTab === 'people' && <PeopleTab tripId={tripId} actorId={actorId} />}
+        {activeTab === 'people' && <GroupTab tripId={tripId} actorId={actorId} onLeft={onLeft} />}
 
         {activeTab === 'explore' &&
           <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
