@@ -35,6 +35,13 @@ public class TripMemberController {
         currentUser.require();
         tripMemberService.removeMember(tripId, userId);
     }
+
+    @DeleteMapping("/trips/{tripId}/members/me")
+    public void leave(@PathVariable Long tripId) {
+        currentUser.require();
+        tripMemberService.leave(tripId);
+    }
+
     @PutMapping("/trips/{tripId}/members/{userId}/role")
     public TripMember updateMemberRole(
             @PathVariable Long tripId,

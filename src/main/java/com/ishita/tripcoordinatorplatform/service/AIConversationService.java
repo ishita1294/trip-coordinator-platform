@@ -185,6 +185,14 @@ public class AIConversationService {
         conversations.flush();return deleted;
     }
 
+    @Transactional
+    public void deleteForTripMember(Long tripId,Long userId){
+        for(var conversation:conversations.findByTrip_IdAndOwner_Id(tripId,userId,Pageable.unpaged())){
+            turns.deleteForConversation(conversation.getId());messages.deleteForConversation(conversation.getId());
+            conversations.delete(conversation);
+        }
+    }
+
     void validateContext(Long tripId,Long actorId,ConversationContext context){
         validateContext(tripId,actorId,context,null);
     }
