@@ -66,10 +66,10 @@ public class TripInviteService {
         // Stored trimmed and lower-case, so it can be compared directly with other invites.
         String email = rawEmail.strip().toLowerCase();
         if (members.existsByTrip_IdAndUser_EmailIgnoreCase(tripId, email)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This person is already a trip member");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This user is already a member of this trip.");
         }
         if (invites.existsByTrip_IdAndEmailAndStatus(tripId, email, TripInviteStatus.PENDING)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This email already has a pending invite");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This user has already been invited.");
         }
         if (invites.countByTrip_IdAndStatus(tripId, TripInviteStatus.PENDING) >= MAX_PENDING_INVITES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
