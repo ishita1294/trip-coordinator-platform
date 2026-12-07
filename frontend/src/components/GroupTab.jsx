@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { readMembers, removeMember, leaveTrip, saveMyName, readInvites, sendInvite, cancelInvite } from '../api/membersApi.js';
+import { readProposals } from '../api/proposalsApi.js';
+import ProposedPlans from './ProposedPlans.jsx';
 
 function initials(name) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('');
@@ -17,7 +19,7 @@ function Avatar({ user }) {
   </span>;
 }
 
-export default function GroupTab({ tripId, actorId, onLeft }) {
+export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged }) {
   const [members, setMembers] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
   const [invites, setInvites] = useState([]);
@@ -27,12 +29,14 @@ export default function GroupTab({ tripId, actorId, onLeft }) {
   const [sent, setSent] = useState('');
   const [inviteError, setInviteError] = useState('');
   const [name, setName] = useState('');
+  const [proposals, setProposals] = useState([]);
 
   async function load() {
     const loaded = await readMembers(tripId);
     const owner = loaded.some(member => member.user.id === actorId && member.role === 'OWNER');
     setMembers(loaded);
     setIsOwner(owner);
+    if (loaded.length > 1) setProposals(await readProposals(tripId));
     if (owner) {
       setInvites((await readInvites(tripId)).filter(invite => invite.status === 'PENDING' || invite.status === 'DECLINED'));
     }
@@ -62,12 +66,12 @@ export default function GroupTab({ tripId, actorId, onLeft }) {
   }
 
   function remove(member) {
-    if (!window.confirm(`Remove ${member.user.displayName} from this trip? They'll be taken off the trip's plans, and plans only they were going to will be removed.`)) return;
+    if (!window.confirm(`Remove ${member.user.displayName} from this trip? They'll be taken off the trip's plans, plans only they were going to will be removed, and so will their proposals and votes.`)) return;
     run(() => removeMember(tripId, member.user.id));
   }
 
   async function leave() {
-    if (!window.confirm("Leave this trip? You'll be taken off the trip's plans, and plans only you were going to will be removed.")) return;
+    if (!window.confirm("Leave this trip? You'll be taken off the trip's plans, plans only you were going to will be removed, and so will your proposals and votes.")) return;
     setBusy(true);
     setError('');
     try {
@@ -145,6 +149,9 @@ export default function GroupTab({ tripId, actorId, onLeft }) {
         </li>)}
       </ul>
     </div>
+
+    {members.length > 1 &&
+      <ProposedPlans tripId={tripId} proposals={proposals} isOwner={isOwner} onChanged={load} onItineraryChanged={onItineraryChanged} />}
 
     {isOwner && <>
       <div className="document-card">

@@ -125,7 +125,8 @@ function App({ currentUser }) {
       return;
     }
     if (trips.some(trip => trip.id === notification.tripId)) setSelectedTripId(notification.tripId);
-    setActiveTab(notification.type.startsWith('DOCUMENT_') ? 'documents' : 'itinerary');
+    if (notification.type.startsWith('PROPOSAL_')) setActiveTab('people');
+    else setActiveTab(notification.type.startsWith('DOCUMENT_') ? 'documents' : 'itinerary');
     const documentId = notification.link?.match(/\/documents\/(\d+)$/)?.[1];
     if (notification.type === 'DOCUMENT_READY' && documentId) {
       setReviewRequest({ tripId: notification.tripId, documentId: Number(documentId) });
@@ -298,7 +299,7 @@ function TripWorkspace({
             onTripChanged={onTripChanged} reviewDocumentId={reviewDocumentId} onReviewStarted={onReviewStarted}
             onDocumentSettled={onDocumentSettled} />}
 
-        {activeTab === 'people' && <GroupTab tripId={tripId} actorId={actorId} onLeft={onLeft} />}
+        {activeTab === 'people' && <GroupTab tripId={tripId} actorId={actorId} onLeft={onLeft} onItineraryChanged={reloadItinerary} />}
 
         {activeTab === 'explore' &&
           <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
