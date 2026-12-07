@@ -37,10 +37,19 @@ function itemBody({ title, startDateTime, endDateTime, flexibility, timeZone }) 
   return body;
 }
 
-export async function createItem(tripId, values, memberId = null) {
-  const body = { ...itemBody(values), ...(values.forMembers ? { participantIds: [memberId] } : {}) };
-  return readResponse(await apiFetch(`/api/trips/${tripId}/itinerary/items`, { method: 'POST', headers: json, body: JSON.stringify(body) }),
+export async function createItem(tripId, values) {
+  return readResponse(await apiFetch(`/api/trips/${tripId}/itinerary/items`, { method: 'POST', headers: json, body: JSON.stringify(itemBody(values)) }),
     'Unable to add this item.');
+}
+
+export async function addPerson(tripId, itemId, memberId) {
+  await readResponse(await apiFetch(`/api/trips/${tripId}/itinerary/items/${itemId}/participants/${memberId}`, { method: 'POST' }),
+    'Unable to add this person.');
+}
+
+export async function leavePlan(tripId, itemId) {
+  await readResponse(await apiFetch(`/api/trips/${tripId}/itinerary/items/${itemId}/participants/me`, { method: 'DELETE' }),
+    'Unable to leave this plan.');
 }
 
 export async function updateItem(tripId, itemId, values) {

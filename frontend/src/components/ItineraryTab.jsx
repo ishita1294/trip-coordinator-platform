@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
 import {
-  createItem, deleteItem, explainItemError, loadFreeTime, loadSuggestedZone, updateItem,
+  addPerson, createItem, deleteItem, explainItemError, leavePlan, loadFreeTime, loadSuggestedZone, updateItem,
 } from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
@@ -54,6 +54,8 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [onlyMine, setOnlyMine] = useState(false);
+  const [membershipError, setMembershipError] = useState('');
   const placeNames = usePlaceNames();
 
   async function reload() {
@@ -75,10 +77,13 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const shownNames = Object.keys(placeNames.names).length > 0;
 
   const openConflicts = useMemo(() => data.conflicts.filter(conflict => conflict.status === 'OPEN'), [data.conflicts]);
+  const isGroup = trip.tripType === 'GROUP';
+  const isGoing = item => item.participants?.some(person => person.memberId === trip.memberId);
   const days = useMemo(() => {
     const range = { tripStart: trip.startDate, tripEnd: trip.endDate };
-    return buildItineraryDays({ ...range, items: data.items, windows: data.windows, hours: data.hours });
-  }, [trip.startDate, trip.endDate, data.items, data.windows, data.hours]);
+    const items = isGroup && onlyMine ? data.items.filter(isGoing) : data.items;
+    return buildItineraryDays({ ...range, items, windows: data.windows, hours: data.hours });
+  }, [trip.startDate, trip.endDate, data.items, data.windows, data.hours, isGroup, onlyMine, trip.memberId]);
   useEffect(() => { onSummary?.({ items: data.items.length, clashes: openConflicts.length }); }, [data.items.length, openConflicts.length]);
 
   const idsOf = list => new Set(list.flatMap(conflict => [conflict.firstItemId, conflict.secondItemId].filter(Boolean)));
@@ -90,6 +95,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   function openItem(item) {
     resolution.clearMessages();
     setNotice('');
+    setMembershipError('');
     setSelectedItem(item);
   }
 
@@ -105,9 +111,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
     setSaving(true);
     setFormError('');
     try {
-      const forMembers = trip.tripType === 'GROUP';
-      const saved = form.item ? await updateItem(trip.id, form.item.id, values)
-        : await createItem(trip.id, { ...values, forMembers }, trip.memberId);
+      const saved = form.item ? await updateItem(trip.id, form.item.id, values) : await createItem(trip.id, values);
       const loaded = await reload();
       if (!form.item) placeNames.refresh();
       const saidSaved = `Saved “${cleanTitle(saved.title)}” on ${formatDay(saved.startDateTime)}.`;
@@ -134,6 +138,20 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
     }
   }
 
+  async function changeMembership(item, change) {
+    setMembershipError('');
+    try {
+      await change();
+      const loaded = await reload();
+      setSelectedItem(loaded?.items.find(found => found.id === item.id) || null);
+    } catch (failure) {
+      setMembershipError(failure.message);
+    }
+  }
+  const addToItem = (item, memberId) => changeMembership(item, () => addPerson(trip.id, item.id, memberId));
+  const leaveItem = item => changeMembership(item, () => leavePlan(trip.id, item.id));
+  const isOwner = trip.exploreMembers?.some(member => member.id === trip.memberId && member.role === 'OWNER');
+
   return (
     <div hidden={hidden}>
       {isLoading && <p className="status-message">Loading itinerary...</p>}
@@ -145,6 +163,12 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
               <h2>Schedule</h2>
               <button type="button" onClick={() => openForm({ item: null, preset: null })}>Add to itinerary</button>
             </div>
+            {isGroup && (
+              <label className="only-mine-switch">
+                <input type="checkbox" checked={onlyMine} onChange={event => setOnlyMine(event.target.checked)} />
+                Only my plans
+              </label>
+            )}
             {notice && <p className="status-message" role="status">{notice}</p>}
             {data.items.length === 0 && (
               <div className="itinerary-empty">
@@ -156,6 +180,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
             <div className="timeline">
               <ItineraryTimeline days={days} placeNames={placeNames.names} namesLoading={placeNames.loading}
                 conflictedItemIds={conflictedItemIds}
+                memberCount={isGroup ? trip.exploreMembers?.length : null} currentMemberId={trip.memberId}
                 highlightedItemIds={highlightedItemIds} selectedItemId={selectedItem?.id} onSelectItem={openItem}
                 onFindThingsToDo={onOpenExplore}
                 onAddToDay={(date, window) => openForm({ item: null, preset: presetFor(date, window) })} />
@@ -176,6 +201,9 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
               attribution={placeNames.attribution} conflicts={selectedItemConflicts} {...resolution}
               onSuggestResolutions={resolution.suggestResolutions} onApplyResolution={resolution.applyConflictResolution}
               onAskAboutBooking={onAskAbout} onViewOriginalDocument={onViewDocument}
+              isGroup={isGroup} isGoing={isGoing(selectedItem)} canChange={isGoing(selectedItem) || isOwner}
+              members={trip.exploreMembers} membershipError={membershipError}
+              onAddPerson={addToItem} onLeave={leaveItem}
               onEdit={item => openForm({ item, preset: null })} onRemove={removeItem}
               onClose={() => { setSelectedItem(null); resolution.reset(); }} />
           )}

@@ -2,7 +2,7 @@ import { formatScheduleDate, formatScheduleTime, schedulingFlexibility } from '.
 import { arrivalLine } from '../utils/itineraryDays.js';
 import PlaceTitle from './PlaceTitle.jsx';
 
-function ItineraryCard({ item, placeName, namesLoading, dayCity, hasOpenConflict, warning, isSelected, isHighlighted, onClick }) {
+function ItineraryCard({ item, placeName, namesLoading, dayCity, memberCount, currentMemberId, hasOpenConflict, warning, isSelected, isHighlighted, onClick }) {
   const timing = schedulingFlexibility[item.flexibility];
   const spansDates = item.endDateTime && item.startDateTime?.split('T')[0] !== item.endDateTime.split('T')[0];
   const arrival = arrivalLine(item);
@@ -10,10 +10,16 @@ function ItineraryCard({ item, placeName, namesLoading, dayCity, hasOpenConflict
   const location = arrival || item.reservation?.structuredLocation?.name || item.reservation?.location
     || (destination !== dayCity ? destination : '');
 
+  const going = item.participants;
+  const notGoing = memberCount && going && !going.some(person => person.memberId === currentMemberId);
+  const extraGoing = going ? going.length - 2 : 0;
+  const whoIsGoing = going && going.length !== memberCount
+    && `${going.slice(0, 2).map(person => person.name).join(', ')}${extraGoing > 0 ? ` +${extraGoing}` : ''}`;
+
   return (
     <button
       type="button"
-      className={`itinerary-item ${isSelected ? 'is-selected' : ''} ${isHighlighted ? 'is-overlap-highlight' : ''}`}
+      className={`itinerary-item ${notGoing ? 'is-not-going' : ''} ${isSelected ? 'is-selected' : ''} ${isHighlighted ? 'is-overlap-highlight' : ''}`}
       onClick={onClick}
     >
       <span className="item-icon" aria-hidden="true">
@@ -30,6 +36,7 @@ function ItineraryCard({ item, placeName, namesLoading, dayCity, hasOpenConflict
       <span className="item-details">
         <span className="item-title"><PlaceTitle item={item} placeName={placeName} loading={namesLoading} /></span>
         {location && <span className={arrival ? 'item-location item-arrival' : 'item-location'}>{location}</span>}
+        {memberCount && whoIsGoing && <span className="item-location">Going: {whoIsGoing}</span>}
         {warning && <span className="item-location item-warning" role="status">{warning}</span>}
       </span>
       <span className="item-tags">

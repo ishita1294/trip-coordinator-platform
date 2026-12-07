@@ -77,11 +77,19 @@ function ItineraryDetailModal({ item,
                                 onApplyResolution,
                                 onAskAboutBooking,
                                 onViewOriginalDocument,
+                                isGroup,
+                                isGoing,
+                                canChange,
+                                members,
+                                membershipError,
+                                onAddPerson,
+                                onLeave,
                                 onEdit,
                                 onRemove,
                                 onClose }) {
   const facts = bookingFacts(item);
   const manual = isManualItem(item);
+  const othersToAdd = (members || []).filter(member => !item.participants?.some(person => person.memberId === member.id));
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
@@ -122,9 +130,24 @@ function ItineraryDetailModal({ item,
           {facts && onViewOriginalDocument && (
             <button type="button" onClick={() => onViewOriginalDocument(item)}>View original document</button>
           )}
-          {manual && onEdit && <button type="button" onClick={() => onEdit(item)}>Edit</button>}
-          {manual && onRemove && <button type="button" onClick={() => onRemove(item)}>Remove</button>}
+          {isGroup && isGoing && <button type="button" onClick={() => onLeave(item)}>Leave plan</button>}
+          {manual && canChange && onEdit && <button type="button" onClick={() => onEdit(item)}>Edit</button>}
+          {manual && canChange && onRemove && <button type="button" onClick={() => onRemove(item)}>Remove</button>}
         </div>
+        {isGroup && canChange && othersToAdd.length > 0 && (
+          <div className="add-people">
+            <h3>Add people</h3>
+            <ul className="people-list">
+              {othersToAdd.map(member => (
+                <li key={member.id}>
+                  <span>{member.user.displayName}</span>
+                  <button type="button" onClick={() => onAddPerson(item, member.id)}>Add</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {membershipError && <p className="status-message error">{membershipError}</p>}
 
         {conflicts.length > 0 && (
           <div className="modal-conflicts">

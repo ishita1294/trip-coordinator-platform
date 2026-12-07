@@ -914,3 +914,6 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .people-tab .people-invite { display: flex; gap: 8px; }
 .people-invite input { flex: 1; }
 .invite-line { margin: 0; font-size: 0.9rem; color: #285674; }
+
+.only-mine-switch { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.9rem; }
+.itinerary-item.is-not-going { opacity: 0.55; }
