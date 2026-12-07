@@ -30,6 +30,7 @@ public class TripMemberService {
     private final ItineraryItemRepository items;
     private final AIConversationService conversations;
     private final MemberNotices notices;
+    private final TripProposalService proposalService;
 
     public TripMemberService(
             TripMemberRepository tripMemberRepository,
@@ -40,7 +41,8 @@ public class TripMemberService {
             ItineraryConflictRepository conflicts,
             ItineraryItemRepository items,
             AIConversationService conversations,
-            MemberNotices notices
+            MemberNotices notices,
+            TripProposalService proposalService
     ) {
         this.currentUser = currentUser;
         this.access = access;
@@ -51,6 +53,7 @@ public class TripMemberService {
         this.items = items;
         this.conversations = conversations;
         this.notices = notices;
+        this.proposalService = proposalService;
     }
 
     // Every membership change locks the trip before reading the acting user's or target user's membership.
@@ -116,6 +119,7 @@ public class TripMemberService {
             participants.delete(participant);
             if (onlyOne) items.delete(item);
         }
+        proposalService.removeMember(tripMember);
         conversations.deleteForTripMember(tripMember.getTrip().getId(), tripMember.getUser().getId());
         tripMemberRepository.delete(tripMember);
     }

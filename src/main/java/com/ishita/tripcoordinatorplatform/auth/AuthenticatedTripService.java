@@ -2,6 +2,7 @@ package com.ishita.tripcoordinatorplatform.auth;
 
 import com.ishita.tripcoordinatorplatform.model.*;
 import com.ishita.tripcoordinatorplatform.repository.*;
+import com.ishita.tripcoordinatorplatform.service.TripProposalService;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import jakarta.validation.constraints.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -32,15 +33,17 @@ public class AuthenticatedTripService {
     private final TripMemberRepository members;
     private final ItineraryRepository itineraries;
     private final TripAccessService access;
+    private final TripProposalService proposalService;
 
     public AuthenticatedTripService(CurrentUser current, TripRepository trips,
                                     TripMemberRepository members, ItineraryRepository itineraries,
-                                    TripAccessService access) {
+                                    TripAccessService access, TripProposalService proposalService) {
         this.current = current;
         this.trips = trips;
         this.members = members;
         this.itineraries = itineraries;
         this.access = access;
+        this.proposalService = proposalService;
     }
     public List<Trip> list() { return trips.findForMember(current.require().getId()); }
     public Trip read(Long id) { return access.requireMember(id, current.require().getId()).getTrip(); }
@@ -86,6 +89,7 @@ public class AuthenticatedTripService {
         // If linked records prevent deletion, foreign-key checks roll back the entire transaction.
         itineraries.findByTrip_Id(id).ifPresent(itineraries::delete);
         itineraries.flush();
+        proposalService.deleteForTrip(id);
         members.deleteAll(members.findByTrip_Id(id));members.flush();trips.deleteById(id);trips.flush();
     }
 }
