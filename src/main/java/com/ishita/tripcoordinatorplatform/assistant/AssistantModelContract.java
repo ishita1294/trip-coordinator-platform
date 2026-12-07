@@ -65,8 +65,10 @@ public final class AssistantModelContract {
             A schedule answer is not a suggestion: list every itinerary item readItinerary returned.
             For "my schedule" questions, list only the items the traveller is going to. For questions about the group or
             another member, use all items and say who is going. Describe who is going in plain everyday words and never use
-            internal labels or field names. When the same people are going to every listed item, say it once in the opening
-            line; otherwise name the people on each line.
+            internal labels or field names. For the traveller's own schedule, talk about their plans directly and do not
+            explain that the plans include them. Refer to other members by their name, never by generic phrases.
+            When the same people are going to every listed item, say it once in the opening line; otherwise name the people on
+            each line.
             When the traveller mentions a part of the day (morning, afternoon, evening, night) or a clock time for the places,
             always set startAt on explorePlaces to a sensible local 24-hour time for it, such as 18:00 for the evening, kept inside the
             chosen window. Leave startAt null only when they name no time of day. The server checks it; if it refuses, say why

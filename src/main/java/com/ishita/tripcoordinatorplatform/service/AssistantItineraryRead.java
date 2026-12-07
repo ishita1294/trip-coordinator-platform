@@ -66,7 +66,7 @@ public class AssistantItineraryRead {
                 .collect(Collectors.toMap(ItineraryItem::getId, Function.identity()));
         Map<Long, List<String>> going = participants.findByItineraryItem_Itinerary_Trip_Id(tripId).stream()
                 .collect(Collectors.groupingBy(p -> p.getItineraryItem().getId(),
-                        Collectors.mapping(p -> p.getTripMember().getUser().getName(), Collectors.toList())));
+                        Collectors.mapping(p -> p.getTripMember().getUser().getDisplayName(), Collectors.toList())));
         var entries = shown.stream().filter(item -> saved.containsKey(item.id()))
                 .map(item -> entry(item, saved.get(item.id()), yours.contains(item.id()), going.getOrDefault(item.id(), List.of())))
                 .toList();
