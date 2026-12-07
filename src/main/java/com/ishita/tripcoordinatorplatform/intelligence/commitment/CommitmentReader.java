@@ -159,6 +159,17 @@ public class CommitmentReader {
                 first.explorationHours(), first.hoursVersion());
     }
 
+    /** Every item on the trip that is not cancelled, whoever it is for. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<Scheduled> readTrip(Long tripId, Long userId) {
+        return jdbc.query(SQL, (row, index) -> {
+            Long id = row.getObject("id", Long.class);
+            if (id == null || is(row, "reservation_status", ReservationStatus.CANCELLED)) return null;
+            return toBusyBlock(row, id, row.getObject("start_date_time", LocalDateTime.class),
+                    row.getObject("end_date_time", LocalDateTime.class), isFixedTime(row));
+        }, userId, tripId).stream().filter(Objects::nonNull).toList();
+    }
+
     private static Row toRow(ResultSet row) throws SQLException {
         Scheduled scheduled = null;
         Unassigned unassigned = null;

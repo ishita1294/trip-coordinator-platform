@@ -14,11 +14,13 @@ import com.ishita.tripcoordinatorplatform.intelligence.commitment.CommitmentRead
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanService;
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
+import com.ishita.tripcoordinatorplatform.repository.ItineraryItemParticipantRepository;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -26,18 +28,21 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Lets Ask AI read the signed-in traveller's own itinerary for the conversation's trip. Database only, no Google calls. */
+/** Lets Ask AI read the whole itinerary of the conversation's trip, marking which items include the asker. Database only, no Google calls. */
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class AssistantItineraryRead {
     private final TripAccessService access;
     private final CommitmentReader commitments;
     private final ItineraryItemRepository items;
+    private final ItineraryItemParticipantRepository participants;
 
-    public AssistantItineraryRead(TripAccessService access, CommitmentReader commitments, ItineraryItemRepository items) {
+    public AssistantItineraryRead(TripAccessService access, CommitmentReader commitments, ItineraryItemRepository items,
+                                  ItineraryItemParticipantRepository participants) {
         this.access = access;
         this.commitments = commitments;
         this.items = items;
+        this.participants = participants;
     }
 
     @Transactional(readOnly = true)
@@ -51,14 +56,20 @@ public class AssistantItineraryRead {
         var snapshot = commitments.snapshot(tripId, actorId);
         var from = call.fromDate() == null || call.fromDate().isBefore(snapshot.tripStart()) ? snapshot.tripStart() : call.fromDate();
         var to = call.toDate() == null || call.toDate().isAfter(snapshot.tripEnd()) ? snapshot.tripEnd() : call.toDate();
-        var matching = snapshot.assigned().stream()
+        var yours = snapshot.assigned().stream().map(Scheduled::id).collect(Collectors.toSet());
+        var matching = commitments.readTrip(tripId, actorId).stream()
                 .filter(item -> overlaps(item, from, to))
                 .sorted(Comparator.comparing(Scheduled::start).thenComparing(Scheduled::id))
                 .toList();
         var shown = matching.stream().limit(ReadOnlyAssistantTool.MAX_ITINERARY_ITEMS).toList();
         Map<Long, ItineraryItem> saved = items.findByItinerary_Trip_IdAndIdIn(tripId, shown.stream().map(Scheduled::id).toList()).stream()
                 .collect(Collectors.toMap(ItineraryItem::getId, Function.identity()));
-        var entries = shown.stream().filter(item -> saved.containsKey(item.id())).map(item -> entry(item, saved.get(item.id()))).toList();
+        Map<Long, List<String>> going = participants.findByItineraryItem_Itinerary_Trip_Id(tripId).stream()
+                .collect(Collectors.groupingBy(p -> p.getItineraryItem().getId(),
+                        Collectors.mapping(p -> p.getTripMember().getUser().getName(), Collectors.toList())));
+        var entries = shown.stream().filter(item -> saved.containsKey(item.id()))
+                .map(item -> entry(item, saved.get(item.id()), yours.contains(item.id()), going.getOrDefault(item.id(), List.of())))
+                .toList();
         return new ItineraryRead(from, to, entries, matching.size() > shown.size());
     }
 
@@ -74,13 +85,13 @@ public class AssistantItineraryRead {
         return time == null ? null : time.truncatedTo(ChronoUnit.MINUTES);
     }
 
-    private static ItineraryEntry entry(Scheduled item, ItineraryItem saved) {
+    private static ItineraryEntry entry(Scheduled item, ItineraryItem saved, boolean includesYou, List<String> going) {
         boolean stopLabel = ExplorePlanService.STOP_LABEL.equals(item.title());
         boolean isStop = item.reservationId() == null && stopLabel && PlaceIds.isValid(item.googlePlaceId());
         var kind = item.reservationId() != null ? ItineraryKind.BOOKING : isStop ? ItineraryKind.EXPLORE_STOP : ItineraryKind.OTHER;
         var reservation = saved.getReservation();
         return new ItineraryEntry(item.id(), toMinute(item.start()), toMinute(item.end()), item.timeZone(), kind, saved.getFlexibility(),
                 stopLabel ? null : item.title(), item.reservationId(), reservation == null ? null : reservation.getType(),
-                isStop ? item.googlePlaceId() : null);
+                isStop ? item.googlePlaceId() : null, includesYou, going);
     }
 }

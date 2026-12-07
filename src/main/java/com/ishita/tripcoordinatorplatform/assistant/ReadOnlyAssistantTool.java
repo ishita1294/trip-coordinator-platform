@@ -83,9 +83,10 @@ public final class ReadOnlyAssistantTool {
     public enum ItineraryKind { BOOKING, EXPLORE_STOP, OTHER }
 
     // Local times in timeZone. title is null and placeId set only for an Explore stop.
+    // includesYou is true when the asker is on the item; going lists the names of everyone on it.
     public record ItineraryEntry(Long itemId, LocalDateTime start, LocalDateTime end, String timeZone,
             ItineraryKind kind, ItineraryItemFlexibility flexibility, String title, Long reservationId, ReservationType type,
-            String placeId) {}
+            String placeId, boolean includesYou, List<String> going) {}
 
     public record ItineraryRead(LocalDate fromDate, LocalDate toDate, List<ItineraryEntry> items, boolean truncated)
             implements Result {

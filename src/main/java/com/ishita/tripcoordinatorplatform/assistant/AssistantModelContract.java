@@ -63,6 +63,10 @@ public final class AssistantModelContract {
             call them overlaps or clashes with other plans.
             Suggest up to 5 of the places explorePlaces returned that fit, and at least 4 when 4 or more came back.
             A schedule answer is not a suggestion: list every itinerary item readItinerary returned.
+            For "my schedule" questions, list only the items the traveller is going to. For questions about the group or
+            another member, use all items and say who is going. Describe who is going in plain everyday words and never use
+            internal labels or field names. When the same people are going to every listed item, say it once in the opening
+            line; otherwise name the people on each line.
             When the traveller mentions a part of the day (morning, afternoon, evening, night) or a clock time for the places,
             always set startAt on explorePlaces to a sensible local 24-hour time for it, such as 18:00 for the evening, kept inside the
             chosen window. Leave startAt null only when they name no time of day. The server checks it; if it refuses, say why
@@ -312,8 +316,9 @@ public final class AssistantModelContract {
                         + "window or in the past.",
                         object(exploreCriteria)),
                 tool("readItinerary",
-                        "Read the signed-in traveller's own itinerary in this conversation's trip: what is planned on which days, with "
-                        + "local start and end times, time zone and how flexible each item is. Null fromDate and toDate mean the whole "
+                        "Read the itinerary of this conversation's trip: what is planned on which days, with "
+                        + "local start and end times, time zone, how flexible each item is, whether it includes the traveller "
+                        + "(includesYou) and the names of who is going. Null fromDate and toDate mean the whole "
                         + "trip; dates are limited to the trip's dates. Pass tripId only when this conversation has no trip; it is ignored "
                         + "otherwise. Items are bookings, places added from Explore (no title, but a placeId) and "
                         + "other plans. Results can be cut short; truncated says so.",
