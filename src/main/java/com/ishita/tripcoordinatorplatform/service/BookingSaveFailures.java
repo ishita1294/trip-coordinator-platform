@@ -9,7 +9,6 @@ import org.springframework.web.server.ResponseStatusException;
  */
 final class BookingSaveFailures {
     static final String ALREADY_IN_ITINERARY = "ITINERARY_ITEM_ALREADY_EXISTS";
-    static final String PARTICIPANTS_REQUIRED = "BOOKING_PARTICIPANTS_REQUIRED";
     static final String TIMES_INVALID = "BOOKING_TIMES_INVALID";
     static final String NUMBER_USED = "BOOKING_NUMBER_ALREADY_USED";
     static final String NOT_SAVED = "BOOKINGS_NOT_SAVED";
@@ -23,8 +22,6 @@ final class BookingSaveFailures {
             case ItineraryItemService.REASON_ALREADY_EXISTS -> new TourCorrectionException(HttpStatus.CONFLICT,
                     ALREADY_IN_ITINERARY, name + " is already in your itinerary at that time. Remove the duplicate or "
                             + "confirm only the new bookings.");
-            case ItineraryItemService.REASON_PARTICIPANT_NEEDED -> new TourCorrectionException(HttpStatus.BAD_REQUEST,
-                    PARTICIPANTS_REQUIRED, "Choose who is taking part in each booking before confirming.");
             case ItineraryItemService.REASON_END_BEFORE_START, "Reservation end time cannot be before start time" ->
                 new TourCorrectionException(HttpStatus.BAD_REQUEST, TIMES_INVALID,
                         "The end time of " + name + " is before its start time. Please correct the times.");

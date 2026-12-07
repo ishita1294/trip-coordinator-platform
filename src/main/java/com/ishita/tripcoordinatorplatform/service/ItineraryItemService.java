@@ -18,7 +18,6 @@ import java.util.stream.Collectors;
 public class ItineraryItemService {
     /** Reasons this service gives for refusing an item; the document confirmation turns them into plain messages. */
     public static final String REASON_END_BEFORE_START = "Itinerary item end time cannot be before start time";
-    public static final String REASON_PARTICIPANT_NEEDED = "At least one participant is required for a group trip itinerary item";
     public static final String REASON_ALREADY_EXISTS = "Itinerary item already exists";
 
     private final ItineraryItemRepository itineraryItemRepository;
@@ -147,11 +146,9 @@ public class ItineraryItemService {
 
         Trip trip = itinerary.getTrip();
 
-        if (trip.getTripType() == TripType.GROUP
-                && (request.getParticipantIds() == null
-                || request.getParticipantIds().isEmpty())) {
-
-            throw new CodedStatusException(HttpStatus.BAD_REQUEST, "PARTICIPANT_NEEDED", REASON_PARTICIPANT_NEEDED);
+        List<Long> participantIds = request.getParticipantIds();
+        if (trip.getTripType() == TripType.GROUP && (participantIds == null || participantIds.isEmpty())) {
+            participantIds = tripMemberRepository.findByTrip_Id(tripId).stream().map(TripMember::getId).toList();
         }
 
         if (item.getStartDateTime().toLocalDate().isBefore(trip.getStartDate())
@@ -170,7 +167,7 @@ public class ItineraryItemService {
             throw new CodedStatusException(HttpStatus.BAD_REQUEST, "END_BEFORE_START", REASON_END_BEFORE_START);
         }
 
-        if (exactDuplicateExists(trip, request, item.getActivity())) {
+        if (exactDuplicateExists(trip, request, item.getActivity(), participantIds)) {
             throw new CodedStatusException(HttpStatus.CONFLICT, "ALREADY_EXISTS", REASON_ALREADY_EXISTS);
         }
 
@@ -179,7 +176,7 @@ public class ItineraryItemService {
         assignParticipants(
                 trip,
                 savedItem,
-                request.getParticipantIds()
+                participantIds
         );
 
         return savedItem;
@@ -389,7 +386,8 @@ public class ItineraryItemService {
     private boolean exactDuplicateExists(
             Trip trip,
             CreateItineraryItemRequest request,
-            Activity requestedActivity
+            Activity requestedActivity,
+            List<Long> participantIds
     ) {
         List<ItineraryItem> candidates =
                 itineraryItemRepository
@@ -415,8 +413,7 @@ public class ItineraryItemService {
 
             requestedParticipantIds = Set.of(ownerId);
         } else {
-            requestedParticipantIds =
-                    new HashSet<>(request.getParticipantIds());
+            requestedParticipantIds = new HashSet<>(participantIds);
         }
 
         for (ItineraryItem existingItem : candidates) {
