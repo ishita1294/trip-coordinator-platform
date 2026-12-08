@@ -4,7 +4,7 @@ import { loadSuggestedZone } from '../api/itineraryApi.js';
 import { formatDay, formatDayTime, formatTime } from '../utils/dateFormat.js';
 import { isValidZone } from '../utils/timeZones.js';
 
-const DECIDED_LABELS = { AGREED: 'Agreed', DECLINED: 'Not going ahead', WITHDRAWN: 'Withdrawn' };
+const DECIDED_LABELS = { AGREED: 'Agreed', DECLINED: 'Not going ahead' };
 const EMPTY_DRAFT = { title: '', day: '', start: '', end: '', timeZone: '', decideBy: '' };
 
 export default function ProposedPlans({ tripId, proposals, isOwner, onChanged, onItineraryChanged }) {
@@ -65,14 +65,17 @@ export default function ProposedPlans({ tripId, proposals, isOwner, onChanged, o
   }
 
   const open = proposals.filter(proposal => proposal.status === 'OPEN');
-  const decided = proposals.filter(proposal => proposal.status !== 'OPEN');
+  const decided = proposals.filter(proposal => proposal.status === 'AGREED' || proposal.status === 'DECLINED');
 
   return <div className="document-card">
-    <h2>Proposed plans</h2>
+    <div className="proposals-heading">
+      <h2>Proposed plans</h2>
+      {!drafting && <button type="button" onClick={() => setDrafting(true)}>Propose a plan</button>}
+    </div>
     {open.length === 0 ? <p className="explore-muted">No plans are waiting for a vote.</p> : <ul className="people-list">
       {open.map(proposal => <li key={proposal.id} className="proposal">
         <div>
-          <strong>{proposal.title}</strong>
+          <strong>{proposal.placeName || proposal.title}</strong>
           {proposal.needsDecision && <span className="proposal-flag">Needs a decision</span>}
           <p className="explore-muted">
             {formatDayTime(proposal.startDateTime)} – {formatTime(proposal.endDateTime)}
@@ -98,7 +101,6 @@ export default function ProposedPlans({ tripId, proposals, isOwner, onChanged, o
       </li>)}
     </ul>}
 
-    {!drafting && <button type="button" onClick={() => setDrafting(true)}>Propose a plan</button>}
     {drafting && <form className="proposal-form" onSubmit={propose}>
       <label className="proposal-what">What <input value={draft.title} maxLength={255} onChange={changeDraft('title')} required /></label>
       <label>Day <input type="date" value={draft.day} onChange={changeDraft('day')} required /></label>
@@ -119,10 +121,11 @@ export default function ProposedPlans({ tripId, proposals, isOwner, onChanged, o
       <h3>Decided</h3>
       <ul className="people-list">
         {decided.map(proposal => <li key={proposal.id}>
-          <span className="people-name">{proposal.title} · {formatDayTime(proposal.startDateTime)}</span>
+          <span className="people-name">{proposal.placeName || proposal.title} · {formatDayTime(proposal.startDateTime)}</span>
           <span className="explore-muted">{DECIDED_LABELS[proposal.status]}</span>
         </li>)}
       </ul>
     </>}
+    {proposals.some(proposal => proposal.placeName) && <p className="explore-attribution">Google Maps</p>}
   </div>;
 }

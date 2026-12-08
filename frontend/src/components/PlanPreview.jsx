@@ -103,7 +103,7 @@ function PreviewVisit({ visit, clashes, busy, say, onUse, onEdit }) {
   </li>;
 }
 
-export default function PlanPreview({ preview, timeZone, busy, stale, minimumMinutes, onUse, onApply, onEdit, onAdd }) {
+export default function PlanPreview({ preview, timeZone, busy, stale, minimumMinutes, onUse, onApply, onEdit, onAdd, onPropose }) {
   const action = planAction(preview);
   const clashes = preview.clashes || [];
   // The Explore tab keeps the planner's sentence; the editable plans word consecutive clashes by arrival.
@@ -126,10 +126,12 @@ export default function PlanPreview({ preview, timeZone, busy, stale, minimumMin
       <ul>{preview.visits.flatMap(v => (v.warnings || []).map((w, i) =>
         <li key={`${v.placeId}-${i}`}>{v.name}: {w}</li>))}</ul>
       <p>Times are estimates. The checks are saved on the itinerary items so you still see them on the day.</p>
-      <button type="button" disabled={!!busy || !!stale} onClick={onAdd}>Add anyway</button></>}
+      <button type="button" disabled={!!busy || !!stale} onClick={onAdd}>Add anyway</button>
+      {onPropose && <button type="button" disabled={!!busy || !!stale} onClick={onPropose}>Propose to the group</button>}</>}
     {action === 'ready' && <><p>Times are estimates. Add rechecks current availability, travel and opening hours and saves the
       complete plan or nothing.</p>
       <button type="button" disabled={!!busy || !!stale} onClick={onAdd}>Add selected activities to itinerary</button>
+      {onPropose && <button type="button" disabled={!!busy || !!stale} onClick={onPropose}>Propose to the group</button>}
       {preview.visits.some(v => v.usualHours) && <p>{USUAL_HOURS_NOTE}</p>}</>}
   </div>;
 }

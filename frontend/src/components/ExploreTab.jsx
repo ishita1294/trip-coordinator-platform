@@ -394,7 +394,7 @@ export function addedMessage(nextWindow) {
   return nextWindow ? base : `${base} Choose a window to keep exploring.`;
 }
 
-export default function ExploreTab({ tripId, initialMembers, membersObservedAt, actorId, onItineraryChanged }) {
+export default function ExploreTab({ tripId, initialMembers, membersObservedAt, actorId, onItineraryChanged, isGroup }) {
   const { names } = usePlaceNames();
   const [endEstimates, setEndEstimates] = useState({});
   const [startTimeSupported, setStartTimeSupported] = useState(false);
@@ -3059,6 +3059,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                 timeZone={opportunity?.timeZone}
                 startPlace={selectedPlaceTimezone}
                 suggestedStart={suggestedPlanStart(opportunity)}
+                isGroup={isGroup}
+                onProposed={() => {
+                  setPlanAdded('Proposed to the group. Open the Group tab to see the votes.');
+                  planRows.current = { key: '', rows: [] };
+                  clearSelectedWindow();
+                }}
                 onAdded={async (data, lastEndsAt) => {
                   const day = selectedDay;
                   setPlanAdded(addedMessage(true));

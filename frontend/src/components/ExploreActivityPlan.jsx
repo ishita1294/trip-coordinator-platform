@@ -6,6 +6,7 @@ import {
 } from '../utils/visitTimes';
 import { localDateTime } from '../utils/exploreTime';
 import { sendFeedback } from '../api/recommendationsApi.js';
+import { proposePlan } from '../api/proposalsApi.js';
 import PlanPreview from './PlanPreview.jsx';
 import { plainLimitMessage } from '../utils/plainLimitMessage.js';
 import { debugOn } from '../utils/debugMode.js';
@@ -26,7 +27,7 @@ export function suggestedPlanStart(window) {
 }
 export const withoutHidden = (candidates, hiddenIds) => candidates.filter(c => !hiddenIds.has(c.place.id));
 const busyText = { add: 'Rechecking and adding the complete plan…', preview: 'Checking the complete ordered plan…',
-  backToBack: 'Checking the places one after another…' };
+  backToBack: 'Checking the places one after another…', propose: 'Proposing the plan to the group…' };
 async function read(response) {
   const data = await response.json();
   if (!response.ok) {
@@ -40,7 +41,7 @@ async function read(response) {
 
 // Extends the existing free-window search; preview never saves anything.
 // Add refreshes the complete plan on the server before saving all visits together.
-export default function ExploreActivityPlan({ tripId, context, candidates, timeZone, onAdded, suggestedStart = '', stale = '',
+export default function ExploreActivityPlan({ tripId, context, candidates, timeZone, onAdded, isGroup, onProposed, suggestedStart = '', stale = '',
   initialRows = [], onRowsChange, startPlace = null }) {
   const [stops, setStops] = useState(initialRows), [droppedNote, setDroppedNote] = useState('');
   const [destinations, setDestinations] = useState([]), [destinationError, setDestinationError] = useState('');
@@ -212,6 +213,35 @@ export default function ExploreActivityPlan({ tripId, context, candidates, timeZ
       + 'or refresh availability after a stale-plan rejection.'); }
     finally { clearTimeout(timer); submitting.current = false; if (active.current) setBusy(''); }
   }
+  async function propose() {
+    if (submitting.current || preview?.status !== 'READY') return;
+    const version = generation.current;
+    let proposed = 0;
+    submitting.current = true; setBusy('propose'); setError('');
+    try {
+      for (const visit of preview.visits) {
+        await proposePlan(tripId, {
+          title: 'Explore stop', // the server replaces it
+          startDateTime: localTimeText(visit.startsAt, visit.timeZone),
+          endDateTime: localTimeText(visit.endsAt, visit.timeZone),
+          timeZone: visit.timeZone,
+          placeId: visit.placeId,
+          warnings: visit.warnings,
+          destinationId: stops.find(s => s.placeId === visit.placeId).destinationId,
+        });
+        proposed++;
+      }
+      if (active.current && version === generation.current) { setPreview(null); onProposed?.(); }
+    } catch (e) {
+      if (active.current && version === generation.current) {
+        if (proposed > 0) {
+          setPreview(null);
+          setError(`${proposed} of ${preview.visits.length} places were proposed; the rest weren't. ${e.message}`);
+        } else setError(e.message);
+      }
+    }
+    finally { submitting.current = false; if (active.current) setBusy(''); }
+  }
   return <section className="explore-card" aria-label="Selected activity plan" ref={planRef}>
     <h3>Add to itinerary</h3>
     <p>Choose up to five activities, when you want to be at each and how long to stay. Nothing is added until you approve the preview.</p>
@@ -280,7 +310,7 @@ export default function ExploreActivityPlan({ tripId, context, candidates, timeZ
     {error && <p role="alert">{error}</p>}
     {preview && <PlanPreview preview={preview} timeZone={timeZone} busy={busy} stale={stale}
       minimumMinutes={context.minimumVisitMinutes} onUse={useSuggestedTime}
-      onApply={applyChanges} onAdd={add} />}
+      onApply={applyChanges} onAdd={add} onPropose={isGroup ? propose : undefined} />}
     {added && <p role="status">Added {
       added.itineraryItemIds.length} planned activities to the itinerary. No provider booking or reservation was created.</p>}
   </section>;

@@ -927,6 +927,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .group-tab .people-invite button { background: var(--accent); border-color: var(--accent); color: #fff; }
 .group-tab .people-invite button:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
 .group-tab h3 { margin: 16px 0 8px; }
+.group-tab .proposals-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .group-tab .proposal { align-items: flex-start; }
 .group-tab .proposal p { margin: 2px 0; }
 .group-tab .proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; }

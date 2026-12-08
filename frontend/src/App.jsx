@@ -304,7 +304,7 @@ function TripWorkspace({
         {activeTab === 'explore' &&
           <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
             tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt}
-            onItineraryChanged={reloadItinerary} />}
+            onItineraryChanged={reloadItinerary} isGroup={trip.tripType === 'GROUP'} />}
 
         <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={reloadKey} onSummary={setSummary}
           onOpenExplore={openExplore} onAskAbout={askAbout} onViewDocument={viewOriginalDocument}
