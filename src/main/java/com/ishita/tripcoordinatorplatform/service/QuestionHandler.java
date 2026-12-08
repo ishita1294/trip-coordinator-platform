@@ -50,7 +50,7 @@ final class QuestionHandler {
     private final String deviceTimeZone;
 
     QuestionHandler(AIConversationService conversations, AIConversationTurnService turns, AssistantReadOnlyTools tools,
-            ObjectProvider<AssistantModel> model, JsonMapper json, LookupRequestReader requestReader, AssistantProgress progress,
+            AssistantChanges assistantChanges, ObjectProvider<AssistantModel> model, JsonMapper json, LookupRequestReader requestReader, AssistantProgress progress,
             DestinationRepository destinationRepository, TripRepository tripRepository, Long tripId, UUID id, Long actor,
             AIConversationTurnService.Claim claim, Long selectedTripId, String deviceTimeZone) {
         this.conversations = conversations;
@@ -62,6 +62,7 @@ final class QuestionHandler {
         runner = new LookupRunner(tools, json, history);
         this.deviceTimeZone = BookingDaySearch.validTimeZone(deviceTimeZone);
         Long initialTripId = conversations.authorize(tripId, id, actor).tripId();
+        history.conversationTripId = initialTripId;
         var pending = history.pending;
         if (pending != null && pending.scope() == BookingScope.TRIP) {
             Long target = pending.tripId() != null ? pending.tripId() : initialTripId;
@@ -78,7 +79,7 @@ final class QuestionHandler {
         startingFacts = new StartingTripFacts(history, runner, conversations, destinationRepository, tripRepository, json,
                 initialTripId, openTripId);
         var chatTopic = new ChatTopic(history, conversations, initialTripId);
-        answerChecker = new AnswerChecker(history, runner, chatTopic, turns, json);
+        answerChecker = new AnswerChecker(history, runner, chatTopic, turns, json, assistantChanges);
     }
 
     AIConversationTurnResponse run(String content) {

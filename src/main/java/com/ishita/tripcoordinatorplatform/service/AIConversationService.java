@@ -34,6 +34,7 @@ public class AIConversationService {
     private final AIConversationRepository conversations;
     private final AIMessageRepository messages;
     private final AIMessagePlaceRepository messagePlaces;
+    private final AIMessageChangeRepository messageChanges;
     private final AIConversationTurnRepository turns;
     private final Duration retention;
     private final Clock clock;
@@ -42,12 +43,13 @@ public class AIConversationService {
     private final ReservationRepository reservations;
     private final TripAccessService access;
     public AIConversationService(AIConversationRepository conversations, AIMessageRepository messages,
-            AIMessagePlaceRepository messagePlaces, TripRepository trips, UserRepository users, ReservationRepository reservations,
+            AIMessagePlaceRepository messagePlaces, AIMessageChangeRepository messageChanges, TripRepository trips, UserRepository users, ReservationRepository reservations,
             TripAccessService access, AIConversationTurnRepository turns,
             @Value("${app.ai.assistant.retention-seconds:86400}") long retentionSeconds, ObjectProvider<Clock> clocks) {
         if(retentionSeconds<1)throw new IllegalArgumentException("Conversation retention must be positive.");
         this.conversations=conversations;this.messages=messages;this.trips=trips;this.users=users;this.reservations=reservations;
         this.messagePlaces = messagePlaces;
+        this.messageChanges = messageChanges;
         this.access=access;
         this.turns=turns;this.retention=Duration.ofSeconds(retentionSeconds);this.clock=clocks.getIfAvailable(Clock::systemUTC);
     }
@@ -81,7 +83,9 @@ public class AIConversationService {
         var rows=messages.findByConversation_IdAndSequenceGreaterThanOrderBySequenceAsc(id,afterSequence,PageRequest.of(0,pageSize+1));
         var shown = rows.stream().limit(pageSize).toList();
         var places = savedPlaces(shown.stream().map(AIMessage::getId).toList());
-        var visible = shown.stream().map(m -> message(m, places.getOrDefault(m.getId(), List.of()))).toList();
+        var changes = savedChanges(shown.stream().map(AIMessage::getId).toList());
+        var visible = shown.stream().map(m -> message(m, places.getOrDefault(m.getId(), List.of()), changes.getOrDefault(m.getId(), List.of())))
+                .toList();
         return new Detail(summary(conversation),visible,afterSequence,pageSize,
                 visible.isEmpty()?afterSequence:visible.getLast().sequence(),rows.size()>pageSize);
     }
@@ -114,10 +118,10 @@ public class AIConversationService {
     private Message append(Long tripId,UUID id,Long actorId,AIMessage.Role role,String text){
         var conversation=owned(tripId,id,actorId,true);
         requireIdle(conversation);
-        return appendOwned(conversation, role, text, List.of(), null, null, Map.of());
+        return appendOwned(conversation, role, text, List.of(), null, null, Map.of(), List.of());
     }
     Message appendOwned(AIConversation conversation, AIMessage.Role role, String text, List<String> placeIds, String windowId,
-            String startAt, Map<String, Integer> visitMinutes) {
+            String startAt, Map<String, Integer> visitMinutes, List<AIMessageChange.Draft> drafts) {
         validateMessage(text);
         if (placeIds.size() > MAX_SAVED_PLACES || (role != AIMessage.Role.ASSISTANT && !placeIds.isEmpty()))
             throw invalid("Place IDs are not valid for this message.");
@@ -129,7 +133,10 @@ public class AIConversationService {
         var saved = new ArrayList<AIMessagePlace>();
         for (int i = 0; i < placeIds.size(); i++)
             saved.add(messagePlaces.saveAndFlush(new AIMessagePlace(message, i, placeIds.get(i), visitMinutes.get(placeIds.get(i)))));
-        return message(message, saved);
+        var savedChanges = new ArrayList<Change>();
+        for (int i = 0; i < drafts.size(); i++)
+            savedChanges.add(change(messageChanges.saveAndFlush(new AIMessageChange(message, i, drafts.get(i)))));
+        return message(message, saved, savedChanges);
     }
 
     Map<Long, List<AIMessagePlace>> savedPlaces(Collection<Long> messageIds) {
@@ -139,6 +146,19 @@ public class AIConversationService {
         for (var place : messagePlaces.findByMessage_IdInOrderByMessage_IdAscPositionAsc(messageIds))
             byMessage.computeIfAbsent(place.getMessageId(), id -> new ArrayList<>()).add(place);
         return byMessage;
+    }
+    // Looked up here so the message list shows each change with its current status.
+    Map<Long, List<Change>> savedChanges(Collection<Long> messageIds) {
+        var byMessage = new HashMap<Long, List<Change>>();
+        if (messageIds.isEmpty())
+            return byMessage;
+        for (var change : messageChanges.findByMessage_IdInOrderByMessage_IdAscPositionAsc(messageIds))
+            byMessage.computeIfAbsent(change.getMessageId(), id -> new ArrayList<>()).add(change(change));
+        return byMessage;
+    }
+    static Change change(AIMessageChange c) {
+        return new Change(c.getId(), c.getTripId(), c.getKind(), c.getItemId(), c.getPlaceId(), c.getDestinationId(), c.getStartAt(), c.getEndAt(),
+                c.getTimeZone(), c.getStatus());
     }
     static void validateMessage(String text){
         if(text==null || text.isBlank() || text.length()>MAX_MESSAGE_LENGTH)throw invalid("Message must contain 1–16000 characters.");
@@ -274,13 +294,13 @@ public class AIConversationService {
         var refs=new LinkedHashSet<>(context.discussed());if(context.focus()!=null)refs.add(context.focus());
         if(context.workingSet()!=null)refs.addAll(context.workingSet().group());return refs;
     }
-    static Message message(AIMessage m, List<AIMessagePlace> places) {
+    static Message message(AIMessage m, List<AIMessagePlace> places, List<Change> changes) {
         var minutes = new LinkedHashMap<String, Integer>();
         for (var place : places)
             if (place.getVisitMinutes() != null)
                 minutes.put(place.getPlaceId(), place.getVisitMinutes());
         return new Message(m.getId(), m.getSequence(), m.getRole(), m.getContent(), m.getCreatedAt(),
-                places.stream().map(AIMessagePlace::getPlaceId).toList(), m.getPlacesWindowId(), m.getPlacesStartAt(), minutes);
+                places.stream().map(AIMessagePlace::getPlaceId).toList(), m.getPlacesWindowId(), m.getPlacesStartAt(), minutes, changes);
     }
     private static void pageSize(int size){if(size<1 || size>100)throw invalid("Page size must be between 1 and 100.");}
     private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,

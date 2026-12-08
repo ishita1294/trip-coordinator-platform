@@ -101,7 +101,9 @@ public class SecurityConfig {
                         ).authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips").authenticated()
                         .requestMatchers(HttpMethod.POST, "/ai/conversations",
-                                "/ai/conversations/{conversationId}/messages").authenticated()
+                                "/ai/conversations/{conversationId}/messages",
+                                "/ai/conversations/{conversationId}/changes/{changeId}/confirm",
+                                "/ai/conversations/{conversationId}/changes/{changeId}/skip").authenticated()
                         .requestMatchers(HttpMethod.GET, "/ai/conversations", "/ai/conversations/{conversationId}",
                                 "/ai/conversations/{conversationId}/turns/{requestId}",
                                 // The "which step is my answer on?" route; routes not listed here are refused for everyone.
@@ -109,7 +111,9 @@ public class SecurityConfig {
                                 "/ai/conversations/{conversationId}/messages/{sequence}/places").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/ai/conversations").authenticated()
                         .requestMatchers(HttpMethod.POST,
-                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages").authenticated()
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/messages",
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/changes/{changeId}/confirm",
+                                "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/changes/{changeId}/skip").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}",
                                 "/trips/{id:[0-9]+}/ai/conversations/{conversationId}/turns/{requestId}/stage",

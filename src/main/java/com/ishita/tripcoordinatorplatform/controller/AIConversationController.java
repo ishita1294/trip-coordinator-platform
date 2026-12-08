@@ -5,6 +5,7 @@ import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreLookups;
 import com.ishita.tripcoordinatorplatform.request.CreateAIConversationRequest;
 import com.ishita.tripcoordinatorplatform.response.AIConversationResponse.*;
 import com.ishita.tripcoordinatorplatform.service.AIConversationService;
+import com.ishita.tripcoordinatorplatform.service.AssistantChanges;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,8 +21,10 @@ public class AIConversationController {
     private final CurrentUser current;
     private final AIConversationService conversations;
     private final ExploreLookups lookups;
-    public AIConversationController(CurrentUser current,AIConversationService conversations,ExploreLookups lookups){
-        this.current=current;this.conversations=conversations;this.lookups=lookups;}
+    private final AssistantChanges changes;
+    public AIConversationController(CurrentUser current,AIConversationService conversations,ExploreLookups lookups,
+            AssistantChanges changes){
+        this.current=current;this.conversations=conversations;this.lookups=lookups;this.changes=changes;}
     @PostMapping public Summary create(@PathVariable(required=false) Long tripId,
             @RequestBody(required=false) CreateAIConversationRequest request){
         if(tripId!=null && request!=null && request.initialTripId()!=null && !tripId.equals(request.initialTripId()))
@@ -47,5 +50,13 @@ public class AIConversationController {
         lookups.originPlaces(actor,saved).forEach((placeId,place)->
                 found.add(new PlaceName(placeId,place.name(),place.address(),place.mapsUri(),place.attributions())));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(found);
+    }
+    @PostMapping("/{conversationId}/changes/{changeId}/confirm") public Change confirm(@PathVariable(required=false) Long tripId,
+            @PathVariable UUID conversationId,@PathVariable Long changeId){
+        return changes.confirm(tripId,conversationId,current.require().getId(),changeId);
+    }
+    @PostMapping("/{conversationId}/changes/{changeId}/skip") public Change skip(@PathVariable(required=false) Long tripId,
+            @PathVariable UUID conversationId,@PathVariable Long changeId){
+        return changes.skip(tripId,conversationId,current.require().getId(),changeId);
     }
 }

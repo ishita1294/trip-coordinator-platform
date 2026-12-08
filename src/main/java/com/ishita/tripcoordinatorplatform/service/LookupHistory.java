@@ -36,6 +36,8 @@ import java.util.stream.Collectors;
 // What one turn has looked up and learned so far, and the paging state it passes on to the next turn.
 final class LookupHistory {
     final Long tripId;
+    // The trip the conversation was started on; a chat started without a trip route can still have one.
+    Long conversationTripId;
     final UUID id;
     final Long actor;
     final AIConversationTurnService.Claim claim;
@@ -52,6 +54,10 @@ final class LookupHistory {
     final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
     // Place ids of Explore stops read from the itinerary this turn; they have no card and no name here.
     final Set<String> itineraryPlaces = new LinkedHashSet<>();
+    // Items readItinerary returned this turn, by id; a suggested change may only name one of these.
+    final Map<Long, ReadOnlyAssistantTool.ItineraryEntry> itineraryItems = new LinkedHashMap<>();
+    // The trip each of those items was read from; it matters when the chat itself has no trip.
+    final Map<Long, Long> itemTrips = new LinkedHashMap<>();
     final Map<String, Pattern> offeredNames = new LinkedHashMap<>();
     String offeredWindowId;
     String offeredStartAt;
@@ -77,6 +83,10 @@ final class LookupHistory {
         asOf = claim.turn().createdAt();
         pending = claim.context().pendingSearch();
         pendingTrips = claim.context().pendingTripSearch();
+    }
+
+    Long chatTripId() {
+        return tripId != null ? tripId : conversationTripId;
     }
 
     void checkAccess() {
@@ -135,9 +145,13 @@ final class LookupHistory {
             successfulReads.put(call, serialized);
         } else if (result instanceof ItineraryRead read) {
             successfulReads.put(call, serialized);
-            for (var item : read.items())
+            Long readTrip = chatTripId() != null ? chatTripId() : ((ReadOnlyAssistantTool.ReadItinerary) call).tripId();
+            for (var item : read.items()) {
+                itineraryItems.put(item.itemId(), item);
+                itemTrips.put(item.itemId(), readTrip);
                 if (item.kind() == ReadOnlyAssistantTool.ItineraryKind.EXPLORE_STOP && item.placeId() != null)
                     itineraryPlaces.add(item.placeId());
+            }
         } else if (result instanceof ExploreOutcome outcome) {
             offeredWindowId = outcome.windowId();
             offeredStartAt = outcome.windowId() != null && call instanceof ExploreSearch search ? search.startAt() : null;

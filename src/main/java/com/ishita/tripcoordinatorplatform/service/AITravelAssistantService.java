@@ -32,6 +32,7 @@ public class AITravelAssistantService {
     private final AIConversationService conversations;
     private final AIConversationTurnService turns;
     private final AssistantReadOnlyTools tools;
+    private final AssistantChanges assistantChanges;
     private final ObjectProvider<AssistantModel> model;
     private final JsonMapper json;
     private final LookupRequestReader requestReader;
@@ -41,7 +42,7 @@ public class AITravelAssistantService {
     private final TripRepository tripRepository;
 
     public AITravelAssistantService(CurrentUser current, AIConversationService conversations, AIConversationTurnService turns,
-            AssistantReadOnlyTools tools, ObjectProvider<AssistantModel> model, JsonMapper json,
+            AssistantReadOnlyTools tools, AssistantChanges assistantChanges, ObjectProvider<AssistantModel> model, JsonMapper json,
             @Value("${app.ai.assistant.enabled:false}") boolean enabled, AssistantProgress progress,
             DestinationRepository destinationRepository, TripRepository tripRepository) {
         this.progress = progress;
@@ -51,6 +52,7 @@ public class AITravelAssistantService {
         this.conversations = conversations;
         this.turns = turns;
         this.tools = tools;
+        this.assistantChanges = assistantChanges;
         this.model = model;
         this.json = json.rebuild().disable(MapperFeature.ALLOW_COERCION_OF_SCALARS).build();
         this.requestReader = new LookupRequestReader(this.json);
@@ -69,7 +71,7 @@ public class AITravelAssistantService {
             return claim.turn();
         }
         try {
-            var handler = new QuestionHandler(conversations, turns, tools, model, json, requestReader, progress, destinationRepository,
+            var handler = new QuestionHandler(conversations, turns, tools, assistantChanges, model, json, requestReader, progress, destinationRepository,
                     tripRepository, tripId, conversationId, actor, claim, selectedTripId, deviceTimeZone);
             return handler.run(content);
         } catch (RuntimeException failure) {

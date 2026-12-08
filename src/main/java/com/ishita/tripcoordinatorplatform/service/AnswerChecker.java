@@ -3,19 +3,27 @@ package com.ishita.tripcoordinatorplatform.service;
 import static com.ishita.tripcoordinatorplatform.service.LookupHistory.elapsed;
 
 import com.ishita.tripcoordinatorplatform.assistant.AssistantAnswerSanitizer;
+import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.ChangeKind;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.FocusAction;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.Reply;
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.SourceKind;
+import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.SuggestedChange;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreCard;
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
+import com.ishita.tripcoordinatorplatform.model.AIMessageChange;
 import com.ishita.tripcoordinatorplatform.response.AIConversationTurnResponse;
 import com.ishita.tripcoordinatorplatform.response.BookingInformation;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,8 +41,11 @@ final class AnswerChecker {
     private final ChatTopic chatTopic;
     private final AIConversationTurnService turns;
     private final JsonMapper json;
+    private final AssistantChanges assistantChanges;
 
-    AnswerChecker(LookupHistory history, LookupRunner runner, ChatTopic chatTopic, AIConversationTurnService turns, JsonMapper json) {
+    AnswerChecker(LookupHistory history, LookupRunner runner, ChatTopic chatTopic, AIConversationTurnService turns, JsonMapper json,
+            AssistantChanges assistantChanges) {
+        this.assistantChanges = assistantChanges;
         this.history = history;
         this.runner = runner;
         this.chatTopic = chatTopic;
@@ -97,11 +108,12 @@ final class AnswerChecker {
             if (!history.offeredPlaces.isEmpty())
                 log.info("Ask AI explore cited requestId={} offered={} cited={}", history.claim.turn().requestId(),
                         history.offeredPlaces.size(), shownPlaces.size());
+            var changes = checkedChanges(reply);
             history.checkAccess();
             long persistenceStarted = System.nanoTime();
             try {
                 var result = turns.finish(history.tripId, history.id, history.actor, history.claim.turn().requestId(), answer, context,
-                        placeIds, windowId, startAt, visitMinutes(shownPlaces));
+                        placeIds, windowId, startAt, visitMinutes(shownPlaces), changes);
                 saved = true;
                 return result.withPlaces(shownPlaces, windowId, startAt, history.offeredTimeZone)
                         .withOptions(reply.options());
@@ -113,6 +125,42 @@ final class AnswerChecker {
             log.info("Ask AI stage=finalization requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
                     elapsed(started), saved ? "saved" : "failed");
         }
+    }
+
+    // Without a trip on the chat, a change belongs to the trip of the plan it names. A new place needs exactly one trip read this turn.
+    private Long tripFor(SuggestedChange change, Set<Long> readTrips) {
+        if (history.chatTripId() != null)
+            return history.chatTripId();
+        if (change.kind() != ChangeKind.ADD_PLACE)
+            return history.itemTrips.get(change.itemId());
+        if (readTrips.size() == 1)
+            return readTrips.iterator().next();
+        return null;
+    }
+
+    private List<AIMessageChange.Draft> checkedChanges(Reply reply) {
+        var asked = reply.suggestedChanges();
+        if (asked.isEmpty())
+            return List.of();
+        var readTrips = new HashSet<>(history.itemTrips.values());
+        var byTrip = new LinkedHashMap<Long, List<SuggestedChange>>();
+        var dropped = new TreeMap<String, Integer>();
+        for (var change : asked) {
+            Long trip = tripFor(change, readTrips);
+            if (trip == null)
+                dropped.merge("NO_TRIP", 1, Integer::sum);
+            else
+                byTrip.computeIfAbsent(trip, id -> new ArrayList<>()).add(change);
+        }
+        var kept = new ArrayList<AIMessageChange.Draft>();
+        byTrip.forEach((trip, forTrip) -> {
+            var checked = assistantChanges.check(trip, history.actor, forTrip, history);
+            kept.addAll(checked.kept());
+            checked.dropped().forEach((reason, count) -> dropped.merge(reason, count, Integer::sum));
+        });
+        log.info("Ask AI changes requestId={} suggested={} kept={} dropped={}", history.claim.turn().requestId(), asked.size(),
+                kept.size(), dropped);
+        return kept;
     }
 
     // The visit length each card was planned with, kept so a reopened "Plan this" fits the same free time.
@@ -156,6 +204,6 @@ final class AnswerChecker {
         if (history.pendingTrips != null)
             message += " The last trip search has more results; its next page is " + history.pendingTrips.nextPage() + " (zero-based).";
         return complete(
-                new Reply(message, FocusAction.KEEP, null, List.of(), List.of(), FocusAction.KEEP, null, List.of(), null, List.of(), List.of()));
+                new Reply(message, FocusAction.KEEP, null, List.of(), List.of(), FocusAction.KEEP, null, List.of(), null, List.of(), List.of(), List.of()));
     }
 }
