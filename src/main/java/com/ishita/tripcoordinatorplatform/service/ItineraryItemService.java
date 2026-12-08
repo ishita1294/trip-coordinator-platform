@@ -330,6 +330,10 @@ public class ItineraryItemService {
         return savedItem;
     }
 
+    static boolean isDocumentLinked(ItineraryItem item) {
+        return item.getReservation() != null && item.getReservation().getConfirmedExtraction() != null;
+    }
+
     ItineraryItem updateItineraryItemTimes(
             Long tripId,
             ItineraryItem item,
@@ -337,7 +341,7 @@ public class ItineraryItemService {
             LocalDateTime endDateTime
     ) {
 
-        if(item.getReservation()!=null && item.getReservation().getConfirmedExtraction()!=null)
+        if(isDocumentLinked(item))
             throw new CodedStatusException(
                     HttpStatus.CONFLICT, "DOCUMENT_LINKED",
                     "Document-linked itinerary timing requires the booking correction/amendment workflow.");
@@ -365,6 +369,7 @@ public class ItineraryItemService {
                         );
 
         participantRepository.deleteAll(participantRepository.findByItineraryItem_Id(itemId));
+        itineraryConflictService.deleteConflictsForItem(itemId);
         itineraryItemRepository.delete(existingItem);
     }
 

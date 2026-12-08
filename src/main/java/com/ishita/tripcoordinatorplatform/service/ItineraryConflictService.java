@@ -113,6 +113,11 @@ public class ItineraryConflictService {
     }
 
     @Transactional
+    public void deleteConflictsForItem(Long itemId) {
+        conflictRepository.deleteAll(conflictRepository.findByFirstItem_IdOrSecondItem_Id(itemId, itemId));
+    }
+
+    @Transactional
     public void reconcileConflictsForItem(Long tripId, Long itemId) {
 
         ItineraryItem currentItem = itineraryItemRepository
