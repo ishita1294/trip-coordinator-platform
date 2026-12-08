@@ -90,6 +90,7 @@ function ItineraryDetailModal({ item,
   const facts = bookingFacts(item);
   const manual = isManualItem(item);
   const othersToAdd = (members || []).filter(member => !item.participants?.some(person => person.memberId === member.id));
+  const goingText = othersToAdd.length === 0 ? 'Everyone' : item.participants?.map(person => person.name).join(', ');
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
@@ -115,6 +116,7 @@ function ItineraryDetailModal({ item,
         {placeName && attribution && <p className="explore-attribution">{attribution}</p>}
         <dl className="detail-list">
           <Fact label="When" value={whenText(item)} />
+          {isGroup && <Fact label="Going" value={goingText} />}
           {facts?.arrivalTime && <Fact label={facts.arrivalLabel} value={facts.arrivalTime} />}
           <Fact label="Meeting point" value={facts?.meetingPoint} />
           <Fact label="Drop-off" value={facts?.dropOff} />
