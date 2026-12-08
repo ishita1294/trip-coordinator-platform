@@ -33,6 +33,10 @@ export const submitMessage =
 });
 export const readMessagePlaces = (id, sequence, signal) => request(
   `${conversation(id)}/messages/${encodeURIComponent(sequence)}/places`, signal);
+export const confirmChange = (id, changeId, signal) => request(
+  `${conversation(id)}/changes/${encodeURIComponent(changeId)}/confirm`, signal, { method: 'POST' });
+export const skipChange = (id, changeId, signal) => request(
+  `${conversation(id)}/changes/${encodeURIComponent(changeId)}/skip`, signal, { method: 'POST' });
 export const readTurn = (id, requestId, signal) => request(
   `${conversation(id)}/turns/${encodeURIComponent(requestId)}`, signal);
 
@@ -44,6 +48,7 @@ const trip = id => `/api/trips/${encodeURIComponent(id)}`;
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const readDestinations = (tripId, signal) => request(`${trip(tripId)}/destinations`, signal);
+export const readItems = (tripId, signal) => request(`${trip(tripId)}/itinerary/items`, signal);
 export const readPlanContext = (tripId, windowId, startAt, signal) => request(
   `${trip(tripId)}/explore/assistant-plan-context?windowId=${encodeURIComponent(windowId)}`
     + (startAt ? `&startAt=${encodeURIComponent(startAt)}` : ''), signal, { method: 'POST' });

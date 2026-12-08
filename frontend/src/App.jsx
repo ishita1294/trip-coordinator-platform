@@ -112,6 +112,8 @@ function App({ currentUser }) {
 
   const [bellRefresh, setBellRefresh] = useState(0);
   const [planAdded, setPlanAdded] = useState(0);
+  const [itineraryReload, setItineraryReload] = useState(0);
+  const [planChanged, setPlanChanged] = useState(0);
   const [reviewRequest, setReviewRequest] = useState(null);
 
   function openFromNotification(notification) {
@@ -142,6 +144,8 @@ function App({ currentUser }) {
     </div>
   );
   const selectedTrip = membershipActor === currentUserId && trips.find((trip) => trip.id === selectedTripId);
+  // A place added from the Ask AI chat reloads the itinerary like an Explore add does.
+  const placeNames = usePlaceNamesStore(selectedTrip?.id ?? null, itineraryReload + planAdded);
   const [askRequest, setAskRequest] = useState(null);
   // Once opened, Ask AI stays mounted (hidden) so its place names and chat survive a tab switch.
   const [assistantOpened, setAssistantOpened] = useState(false);
@@ -150,7 +154,7 @@ function App({ currentUser }) {
     <section className="app-shell" hidden={activeTab !== 'assistant'} key={`assistant:${currentUserId}:${askRequest?.key ?? ''}`}>
       <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null}
         initialBookingId={askRequest?.reservationId ?? null} initialQuestion={askRequest?.question ?? null}
-        onPlanAdded={() => setPlanAdded(value => value + 1)} />
+        onPlanAdded={() => setPlanAdded(value => value + 1)} onPlanChanged={() => setPlanChanged(value => value + 1)} />
     </section>
   );
   function openAcceptedTrip(invite) {
@@ -160,7 +164,7 @@ function App({ currentUser }) {
   }
   const inviteLine = <InviteLine count={invites.length} onView={() => setInvitesOpen(true)} />;
   if (invitesOpen) {
-    return <>
+    return <PlaceNamesContext.Provider value={placeNames}>
       <div className="account-bar-top">{accountBar}</div>
       <main className="app-shell">
         <InvitesPage invites={invites} onChanged={() => setInviteReload(value => value + 1)}
@@ -168,11 +172,11 @@ function App({ currentUser }) {
           onAccepted={openAcceptedTrip} />
       </main>
       {assistantPanel}
-    </>;
+    </PlaceNamesContext.Provider>;
   }
   if (!selectedTrip) {
     const noTripsText = trips.length ? 'Choose a trip to continue.' : 'No trips found for this user.';
-    return <>
+    return <PlaceNamesContext.Provider value={placeNames}>
       <div className="account-bar-top">{accountBar}</div>
       <main className="app-shell">
         <button type="button" onClick={() => setActiveTab('assistant')}>Ask AI</button>
@@ -187,16 +191,16 @@ function App({ currentUser }) {
         {!tripsLoading && <CreateTrip onCreated={openCreatedTrip} />}
       </main>
       {assistantPanel}
-    </>;
+    </PlaceNamesContext.Provider>;
   }
-  return <>
+  return <PlaceNamesContext.Provider value={placeNames}>
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
       accountBar={accountBar} inviteLine={inviteLine} reviewDocumentId={reviewRequest?.tripId === selectedTrip.id ? reviewRequest.documentId : null}
       onReviewStarted={() => setReviewRequest(null)} onDocumentSettled={() => setBellRefresh(value => value + 1)}
-      planAdded={planAdded} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId} onLeft={showNoTrip}
+      reloadKey={itineraryReload + planAdded + planChanged} reloadItinerary={() => setItineraryReload(value => value + 1)} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId} onLeft={showNoTrip}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab} />
     {assistantPanel}
-  </>;
+  </PlaceNamesContext.Provider>;
 }
 
 export function questionAboutBooking(item) {
@@ -212,18 +216,13 @@ function rememberExploreDay(trip, actorId, date) {
 }
 
 function TripWorkspace({
-  trip, trips, actorId, accountBar, inviteLine, reviewDocumentId, onReviewStarted, onDocumentSettled, planAdded,
+  trip, trips, actorId, accountBar, inviteLine, reviewDocumentId, onReviewStarted, onDocumentSettled, reloadKey, reloadItinerary,
   onTripChange, onTripChanged, onTripCreated, onLeft, onAskAbout, activeTab, setActiveTab,
 }) {
   const tripId = trip.id;
   const memberId = trip.memberId;
   const [summary, setSummary] = useState({ items: 0, clashes: 0 });
-  const [itineraryReload, setItineraryReload] = useState(0);
   const [creating, setCreating] = useState(false);
-  const reloadItinerary = () => setItineraryReload(value => value + 1);
-  // A place added from the Ask AI chat reloads the itinerary like an Explore add does.
-  const reloadKey = itineraryReload + planAdded;
-  const placeNames = usePlaceNamesStore(tripId, reloadKey);
 
   function openExplore(date) {
     if (date) rememberExploreDay(trip, actorId, date);
@@ -255,7 +254,7 @@ function TripWorkspace({
   }
 
   return (
-    <PlaceNamesContext.Provider value={placeNames}>
+    <>
       <main className="app-shell">
         <header className="application-header">
           <div className="application-brand">Travel Intelligence</div>
@@ -311,7 +310,7 @@ function TripWorkspace({
           onOpenDocuments={() => setActiveTab('documents')} />
         </div>
       </main>
-    </PlaceNamesContext.Provider>
+    </>
   );
 }
 

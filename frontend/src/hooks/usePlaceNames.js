@@ -23,6 +23,7 @@ export function usePlaceNamesStore(tripId, reloadKey) {
 
   useEffect(() => {
     // React may run this effect again with the same inputs (strict mode, hot reload); each ask costs Google calls.
+    if (tripId == null) return;
     const key = `${tripId}:${reloadKey}`;
     if (askedFor.current === key) return;
     askedFor.current = key;

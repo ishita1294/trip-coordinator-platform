@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import * as api from '../api/assistantApi.js';
 import { formatTime, isAllDay } from '../utils/dateFormat.js';
 import { activityLabel } from './ActivityChoice.jsx';
+import AssistantChanges from './AssistantChanges.jsx';
 import PlacePlan from './PlacePlan.jsx';
 import PlanThese, { PickBox, usePicks } from './PlanThese.jsx';
 import { UNNAMED_STOP_LABEL } from '../utils/stopNames.js';
@@ -178,8 +179,8 @@ function pickedPlace(placeId, shown, message) {
   return shown.cards.find(card => card.place?.placeId === placeId)?.place ?? { placeId, visitMinutes: message.visitMinutes?.[placeId] };
 }
 
-function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, loading = false, onShowDetails = null,
-  onPlanAdded = null }) {
+function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId = null, details = {}, loading = false, onShowDetails = null,
+  onPlanAdded = null, onPlanChanged = null }) {
   const picks = usePicks();
   let content = message.content;
   let sources = [];
@@ -207,16 +208,19 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, details = {}, 
     {savedIds.length > 0 && !itineraryAnswer && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
       && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, picks, onPlanAdded,
         windowId: message.placesWindowId, startAt: message.placesStartAt, minutes: message.visitMinutes }} />}
+    {message.changes?.length > 0 && <AssistantChanges changes={message.changes} conversationId={conversationId}
+      placeName={placeId => labels.get(placeId) ?? 'this place'} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} />}
     {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone}
       windowId={shown.cards.length > 0 ? shown.windowId : message.placesWindowId}
       startAt={shown.cards.length > 0 ? shown.startAt : message.placesStartAt}
       places={picks.picked.map(id => pickedPlace(id, shown, message))} onAdded={onPlanAdded} />}</>;
 }
 
-export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null }) {
+export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null,
+  onPlanChanged = null }) {
   if (actorId == null) return <p>Sign in to use Ask AI.</p>;
   return <AssistantWorkspace key={`${actorId}:${conversationId ?? ''}`}
-    {...{ tripId, actorId, initialBookingId, conversationId, onPlanAdded }} />;
+    {...{ tripId, actorId, initialBookingId, conversationId, onPlanAdded, onPlanChanged }} />;
 }
 
 function readActive(key) {
@@ -226,7 +230,7 @@ function saveActive(key, id) {
   try { localStorage.setItem(key, JSON.stringify({ conversationId: id })); } catch { /* Chat still works without storage. */ }
 }
 
-function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId, onPlanAdded }) {
+function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId, onPlanAdded, onPlanChanged }) {
   const selectionKey = uiKey(actorId, 'assistant-active');
   const [selected, setSelected] = useState(() => {
     const saved = readActive(selectionKey);
@@ -243,7 +247,7 @@ function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId,
   }
   return <section className="travel-assistant" aria-label="AI travel assistant">
     {notice && <p className="assistant-notice" role="status">{notice}</p>}
-    <Conversation key={generation} {...{ tripId, actorId, onPlanAdded }} initialId={selected}
+    <Conversation key={generation} {...{ tripId, actorId, onPlanAdded, onPlanChanged }} initialId={selected}
       initialBookingId={generation === 0 ? startingBooking : null}
       onSelected={id => { saveActive(selectionKey, id); setSelected(id); }}
       onNewChat={() => newChat()}
@@ -293,7 +297,7 @@ export function forgetSavedChat({ actorId, tripId, conversationId }) {
   }
 }
 
-function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable, onPlanAdded }) {
+function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable, onPlanAdded, onPlanChanged }) {
   const activeId = useRef(initialId);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -505,9 +509,9 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
       {messages.map(message => <article key={message.sequence}
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
-        <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} details={placeDetails}
+        <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} conversationId={activeId.current} details={placeDetails}
           loading={namesPending(message)}
-          onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} /></article>)}
+          onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}
       {replyOptions && replyOptions.sequence === messages.at(-1)?.sequence && <div className="assistant-options">

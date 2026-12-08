@@ -51,3 +51,4 @@
   .assistant-composer button { justify-self: end; }
   .assistant-error { margin-left: 16px; margin-right: 16px; }
 }
+.assistant-change-actions { display: flex; gap: 8px; }
