@@ -53,6 +53,17 @@ public class TripProposal {
     @JoinColumn(name = "itinerary_item_id")
     private ItineraryItem itineraryItem;
 
+    @Column(columnDefinition = "text")
+    private String note;
+
+    @Column(name = "google_place_id")
+    private String googlePlaceId;
+
+    @ManyToOne
+    @OnDelete(action = OnDeleteAction.CASCADE)
+    @JoinColumn(name = "destination_id")
+    private Destination destination;
+
     public TripProposal() {
     }
 
@@ -138,6 +149,30 @@ public class TripProposal {
 
     public void setDecidedAt(Instant decidedAt) {
         this.decidedAt = decidedAt;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    public void setNote(String note) {
+        this.note = note;
+    }
+
+    public String getGooglePlaceId() {
+        return googlePlaceId;
+    }
+
+    public void setGooglePlaceId(String googlePlaceId) {
+        this.googlePlaceId = googlePlaceId;
+    }
+
+    public Destination getDestination() {
+        return destination;
+    }
+
+    public void setDestination(Destination destination) {
+        this.destination = destination;
     }
 
     public ItineraryItem getItineraryItem() {

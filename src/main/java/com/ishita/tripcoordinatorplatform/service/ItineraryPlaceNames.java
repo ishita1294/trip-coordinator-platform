@@ -6,8 +6,10 @@ import com.ishita.tripcoordinatorplatform.intelligence.google.GoogleRequestBudge
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlacesProvider;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemRepository;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
@@ -30,21 +32,32 @@ public class ItineraryPlaceNames {
 
     /** Item ID to name, for items that still carry the stop label; an item whose lookup fails is left out. */
     public Names forTrip(Long tripId) {
-        Map<String, String> byPlace = new HashMap<>();
+        Map<Long, String> placeByItem = new LinkedHashMap<>();
+        for (var item : items.findByItinerary_Trip_IdOrderByStartDateTime(tripId)) {
+            String placeId = stopPlaceId(item);
+            if (placeId != null) placeByItem.put(item.getId(), placeId);
+        }
+        Map<String, String> byPlace = namesFor(placeByItem.values());
         Map<Long, String> names = new LinkedHashMap<>();
+        placeByItem.forEach((itemId, placeId) -> {
+            if (byPlace.containsKey(placeId)) names.put(itemId, byPlace.get(placeId));
+        });
+        return new Names(names, ATTRIBUTION);
+    }
+
+    /** Place ID to name, each place looked up once; a place whose lookup fails is left out. */
+    public Map<String, String> namesFor(Collection<String> placeIds) {
+        Map<String, String> names = new HashMap<>();
         budget.begin("place-names");
         try {
-            for (var item : items.findByItinerary_Trip_IdOrderByStartDateTime(tripId)) {
-                String placeId = stopPlaceId(item);
-                if (placeId == null) continue;
-                if (!byPlace.containsKey(placeId)) byPlace.put(placeId, lookUp(placeId));
-                String name = byPlace.get(placeId);
-                if (name != null) names.put(item.getId(), name);
+            for (String placeId : new LinkedHashSet<>(placeIds)) {
+                String name = lookUp(placeId);
+                if (name != null) names.put(placeId, name);
             }
         } finally {
             budget.end();
         }
-        return new Names(names, ATTRIBUTION);
+        return names;
     }
 
     private static String stopPlaceId(ItineraryItem item) {

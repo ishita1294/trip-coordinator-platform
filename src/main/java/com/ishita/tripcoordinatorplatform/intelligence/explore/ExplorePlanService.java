@@ -379,7 +379,7 @@ public class ExplorePlanService {
 
     static final String USUAL_HOURS_NOTE = "Based on usual opening hours - check closer to the date.";
 
-    static String savedNote(List<String> warnings) {
+    public static String savedNote(List<String> warnings) {
         return warnings == null || warnings.isEmpty() ? null : String.join(" ", warnings);
     }
 
@@ -514,11 +514,16 @@ public class ExplorePlanService {
     /** Stored instead of Google's place name; the place ID is kept. */
     public static final String STOP_LABEL = "Explore stop";
 
-    static Activity newActivity(Visit visit) {
+    public static Activity newStopActivity(String placeId) {
         var activity = new Activity();
         activity.setName(STOP_LABEL);
+        activity.setGooglePlaceId(placeId);
+        return activity;
+    }
+
+    static Activity newActivity(Visit visit) {
+        var activity = newStopActivity(visit.placeId());
         activity.setEstimatedDurationMinutes(visit.visitMinutes());
-        activity.setGooglePlaceId(visit.placeId());
         activity.setDescription(withSavedNote(null, visit.warnings()));
         return activity;
     }

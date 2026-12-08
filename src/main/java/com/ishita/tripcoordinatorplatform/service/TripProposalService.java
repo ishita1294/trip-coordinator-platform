@@ -1,6 +1,10 @@
 package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
+import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanService;
+import com.ishita.tripcoordinatorplatform.model.Activity;
+import com.ishita.tripcoordinatorplatform.model.ActivityStatus;
+import com.ishita.tripcoordinatorplatform.model.Destination;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
 import com.ishita.tripcoordinatorplatform.model.ProposalVote;
@@ -11,6 +15,7 @@ import com.ishita.tripcoordinatorplatform.model.TripProposalStatus;
 import com.ishita.tripcoordinatorplatform.model.TripProposalVote;
 import com.ishita.tripcoordinatorplatform.model.TripType;
 import com.ishita.tripcoordinatorplatform.notification.ProposalNotices;
+import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripProposalRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripProposalVoteRepository;
@@ -28,6 +33,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -39,16 +45,23 @@ public class TripProposalService {
     private final TripProposalRepository proposals;
     private final TripProposalVoteRepository votes;
     private final ItineraryItemService itemService;
+    private final ActivityService activities;
+    private final DestinationRepository destinations;
     private final ProposalNotices notices;
+    private final ItineraryPlaceNames placeNames;
 
     public TripProposalService(TripAccessService access, TripMemberRepository members, TripProposalRepository proposals,
-                               TripProposalVoteRepository votes, ItineraryItemService itemService, ProposalNotices notices) {
+                               TripProposalVoteRepository votes, ItineraryItemService itemService, ActivityService activities,
+                               DestinationRepository destinations, ProposalNotices notices, ItineraryPlaceNames placeNames) {
         this.access = access;
         this.members = members;
         this.proposals = proposals;
         this.votes = votes;
         this.itemService = itemService;
+        this.activities = activities;
+        this.destinations = destinations;
         this.notices = notices;
+        this.placeNames = placeNames;
     }
 
     @Transactional(readOnly = true)
@@ -56,8 +69,12 @@ public class TripProposalService {
         TripMember me = access.requireMember(tripId, actorId);
         Map<Long, List<TripProposalVote>> votesByProposal = votes.findByProposal_Trip_Id(tripId).stream()
                 .collect(Collectors.groupingBy(vote -> vote.getProposal().getId()));
-        return proposals.findByTrip_IdOrderByCreatedAtDesc(tripId).stream()
-                .map(proposal -> describe(proposal, votesByProposal.getOrDefault(proposal.getId(), List.of()), me))
+        List<TripProposal> tripProposals = proposals.findByTrip_IdOrderByCreatedAtDesc(tripId);
+        Map<String, String> names = placeNames.namesFor(tripProposals.stream()
+                .filter(proposal -> proposal.getStatus() != TripProposalStatus.WITHDRAWN)
+                .map(TripProposal::getGooglePlaceId).filter(Objects::nonNull).toList());
+        return tripProposals.stream()
+                .map(proposal -> describe(proposal, votesByProposal.getOrDefault(proposal.getId(), List.of()), me, names))
                 .toList();
     }
 
@@ -79,7 +96,18 @@ public class TripProposalService {
         TripProposal proposal = new TripProposal();
         proposal.setTrip(trip);
         proposal.setProposedBy(me);
-        proposal.setTitle(request.title().strip());
+        if (request.placeId() == null) {
+            proposal.setTitle(request.title().strip());
+        } else {
+            Destination destination = destinations.findByIdAndTrip_Id(request.destinationId(), tripId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Choose one of this trip's destinations for the place"));
+            // Google's place name is never stored, so the sent title is replaced.
+            proposal.setTitle(ExplorePlanService.STOP_LABEL);
+            proposal.setGooglePlaceId(request.placeId());
+            proposal.setDestination(destination);
+            proposal.setNote(ExplorePlanService.savedNote(request.warnings()));
+        }
         proposal.setStartDateTime(request.startDateTime());
         proposal.setEndDateTime(request.endDateTime());
         proposal.setTimeZone(ItineraryItemService.checkedTimeZone(request.timeZone()));
@@ -133,6 +161,13 @@ public class TripProposalService {
         plan.setEndDateTime(proposal.getEndDateTime());
         plan.setTimeZone(proposal.getTimeZone());
         plan.setFlexibility(ItineraryItemFlexibility.FLEXIBLE);
+        if (proposal.getGooglePlaceId() != null) {
+            Activity activity = ExplorePlanService.newStopActivity(proposal.getGooglePlaceId());
+            activity.setDescription(proposal.getNote());
+            Activity saved = activities.createActivity(tripId, proposal.getDestination().getId(), activity);
+            saved.setStatus(ActivityStatus.PLANNED);
+            plan.setActivityId(saved.getId());
+        }
         ItineraryItem item = itemService.createItineraryItem(tripId, plan);
 
         proposal.setItineraryItem(item);
@@ -182,10 +217,11 @@ public class TripProposalService {
     }
 
     private TripProposalResponse describe(TripProposal proposal, TripMember me) {
-        return describe(proposal, votes.findByProposal_Id(proposal.getId()), me);
+        return describe(proposal, votes.findByProposal_Id(proposal.getId()), me, Map.of());
     }
 
-    private TripProposalResponse describe(TripProposal proposal, List<TripProposalVote> proposalVotes, TripMember me) {
+    private TripProposalResponse describe(TripProposal proposal, List<TripProposalVote> proposalVotes, TripMember me,
+                                            Map<String, String> names) {
         List<TripProposalResponse.Voter> voters = proposalVotes.stream()
                 .map(vote -> new TripProposalResponse.Voter(vote.getTripMember().getId(),
                         vote.getTripMember().getUser().getDisplayName(), vote.getVote()))
@@ -202,6 +238,7 @@ public class TripProposalService {
                 proposal.getStartDateTime(), proposal.getEndDateTime(), proposal.getTimeZone(), proposal.getDecideBy(),
                 proposal.getStatus(), needsDecision, proposer.getUser().getDisplayName(), proposer.getId().equals(me.getId()),
                 yes, voters.size() - yes, myVote, voters, proposal.getCreatedAt(), proposal.getDecidedAt(),
-                item == null ? null : item.getId());
+                item == null ? null : item.getId(), proposal.getGooglePlaceId(),
+                proposal.getGooglePlaceId() == null ? null : names.get(proposal.getGooglePlaceId()));
     }
 }

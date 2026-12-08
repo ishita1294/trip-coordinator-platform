@@ -26,7 +26,9 @@ public record TripProposalResponse(
         List<Voter> votes,
         Instant createdAt,
         Instant decidedAt,
-        Long itineraryItemId
+        Long itineraryItemId,
+        String placeId,
+        String placeName
 ) {
     public record Voter(Long tripMemberId, String name, ProposalVote vote) {
     }
