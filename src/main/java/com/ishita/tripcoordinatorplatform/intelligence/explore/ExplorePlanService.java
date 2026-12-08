@@ -521,20 +521,31 @@ public class ExplorePlanService {
         return activity;
     }
 
+    public static Activity newStopActivity(String placeId, Integer visitMinutes) {
+        var activity = newStopActivity(placeId);
+        activity.setEstimatedDurationMinutes(visitMinutes);
+        return activity;
+    }
+
     static Activity newActivity(Visit visit) {
-        var activity = newStopActivity(visit.placeId());
-        activity.setEstimatedDurationMinutes(visit.visitMinutes());
+        var activity = newStopActivity(visit.placeId(), visit.visitMinutes());
         activity.setDescription(withSavedNote(null, visit.warnings()));
         return activity;
     }
 
     static CreateItineraryItemRequest newItem(Visit visit, Long activityId, Long memberId) {
+        return newStopItem(activityId, LocalDateTime.ofInstant(visit.startsAt(), ZoneId.of(visit.timeZone())),
+                LocalDateTime.ofInstant(visit.endsAt(), ZoneId.of(visit.timeZone())), visit.timeZone(), memberId);
+    }
+
+    public static CreateItineraryItemRequest newStopItem(Long activityId, LocalDateTime start, LocalDateTime end, String timeZone,
+            Long memberId) {
         var item = new CreateItineraryItemRequest();
         item.setTitle(STOP_LABEL);
         item.setActivityId(activityId);
-        item.setStartDateTime(LocalDateTime.ofInstant(visit.startsAt(), ZoneId.of(visit.timeZone())));
-        item.setEndDateTime(LocalDateTime.ofInstant(visit.endsAt(), ZoneId.of(visit.timeZone())));
-        item.setTimeZone(visit.timeZone());
+        item.setStartDateTime(start);
+        item.setEndDateTime(end);
+        item.setTimeZone(timeZone);
         // A place from a recommendation is a plan, not a booking, so it can still move.
         item.setFlexibility(ItineraryItemFlexibility.FLEXIBLE);
         item.setParticipantIds(List.of(memberId));
