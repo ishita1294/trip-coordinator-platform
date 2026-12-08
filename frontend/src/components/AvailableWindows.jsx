@@ -58,7 +58,7 @@ export function expectedEndsToApply(endEstimates, expectedEndInputs, opportuniti
 // Day, window, expected end of the previous activity and its timezone. The schedule itself stays in ExploreTab;
 // the exploration-hours panel is passed in as children because it sits in the middle.
 export default function AvailableWindows({
-  openEnded, userId, ownHours, schedule, days, selectedDay, opportunity, context, contextLoading, windowPreview, endEstimates,
+  openEnded, userId, schedule, days, selectedDay, opportunity, context, contextLoading, windowPreview, endEstimates,
   timeZoneClarifications, selectable, inspectable, load, onSelectWindow, onEdited, onError, onClarifyZone, onRememberZone,
   onSetHoursZone, children,
 }) {
@@ -149,12 +149,10 @@ export default function AvailableWindows({
       ) && (
         <p className="explore-muted">
           Choose and save this day's exploration timezone before checking routes. Your device location does not set it.
-          {schedule.hours && ownHours ? (
+          {schedule.hours && (
             <button type="button" onClick={onSetHoursZone}>
               Set exploration timezone
             </button>
-          ) : (
-            ' The selected traveler can update their exploration hours.'
           )}
         </p>
       )}

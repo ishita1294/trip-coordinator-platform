@@ -39,7 +39,7 @@ export function useOriginSearch(trip, opportunity, startPoint, guards, on) {
   const { savedEndpointChoice } = trip;
   const { explicitOrigin, observation, latitude, longitude, originName } = startPoint;
   const { names } = usePlaceNames();
-  const { selectedWindow, requestVersion, previewRequest, membersTrip } = guards;
+  const { selectedWindow, requestVersion, previewRequest, tripStarted } = guards;
   const [endpointChoice, setEndpointChoice] = useState(null);
   const [endpointChoiceStatus, setEndpointChoiceStatus] = useState('IDLE');
   const [savedUnknownAnswer, setSavedUnknownAnswer] = useState(null);
@@ -111,8 +111,7 @@ export function useOriginSearch(trip, opportunity, startPoint, guards, on) {
     originRequest.current?.abort();
     originRequest.current = null;
     originLookupKind.current = 'MANUAL';
-    if (!userId || membersTrip.current !== tripId) {
-      setOriginStatus('Select a traveler from this trip before searching for a starting place.');
+    if (tripStarted.current !== tripId) {
       setOriginLoading(false);
       return;
     }

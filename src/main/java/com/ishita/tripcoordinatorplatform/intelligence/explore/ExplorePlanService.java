@@ -153,12 +153,12 @@ public class ExplorePlanService {
         transaction.setTimeout(15);
     }
 
-    // The acting editor and the traveller whose free time is used can differ.
     private void authorize(Long trip, Long actor, Request plan) {
         if (plan == null || plan.context() == null || plan.context().userId() == null)
             throw invalid("Select a traveler and free window.");
-        access.requireEditor(trip, actor);
-        var traveler = access.requireMember(trip, plan.context().userId());
+        var traveler = access.requireEditor(trip, actor);
+        if (!actor.equals(plan.context().userId()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Explore only plans your own free time");
         if (traveler.getTrip().getTripType() == TripType.SOLO && traveler.getRole() != TripMemberRole.OWNER)
             throw invalid("A solo itinerary uses its owner as participant. Select that traveler.");
     }

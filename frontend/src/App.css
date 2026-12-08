@@ -576,7 +576,6 @@ h3 {
 .explore-other-options { font-size: 0.85rem; margin: 2px 0 6px; }
 .explore-clash-box { border: 1px solid #e0b8b0; border-radius: 6px; padding: 4px 12px 8px; margin: 10px 0; }
 .explore-clash-box h4 { margin: 8px 0 4px; color: #9a3b2e; }
-.explore-traveler { max-width: 340px; }
 .explore button { min-height: 42px; border: 1px solid #d4dbe4; border-radius: 6px; background: #fff; padding: 9px 16px; cursor: pointer; }
 .explore button:hover:not(:disabled) { border-color: #386a8d; background: #edf1f5; }
 .explore button:disabled { opacity: 0.6; cursor: default; }

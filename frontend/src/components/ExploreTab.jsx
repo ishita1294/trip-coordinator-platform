@@ -6,7 +6,6 @@ import { loadPreferences } from '../api/recommendationsApi.js';
 
 import { useMeetingLookup } from '../hooks/useMeetingLookup.js';
 import { useOriginSearch } from '../hooks/useOriginSearch.js';
-import { useTripTravellers } from '../hooks/useTripTravellers.js';
 
 import ActivityChoice from './ActivityChoice.jsx';
 import AvailableWindows from './AvailableWindows.jsx';
@@ -394,7 +393,7 @@ export function addedMessage(nextWindow) {
   return nextWindow ? base : `${base} Choose a window to keep exploring.`;
 }
 
-export default function ExploreTab({ tripId, initialMembers, membersObservedAt, actorId, onItineraryChanged, isGroup }) {
+export default function ExploreTab({ tripId, actorId, onItineraryChanged, isGroup }) {
   const { names } = usePlaceNames();
   const [endEstimates, setEndEstimates] = useState({});
   const [startTimeSupported, setStartTimeSupported] = useState(false);
@@ -417,7 +416,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const dayExplicit = useRef(false),
     calendarSelection = useRef(null);
   const autoSelected = useRef(false);
-  const travelerRef = useRef(null);
+  const tripStarted = useRef(null);
+  const userId = String(actorId);
   const [startPoint, setStartPointState] = useState(NO_START_POINT);
   const { explicitOrigin, observation, originName, latitude, longitude, selectedPlaceTimezone } = startPoint;
   function setStartPoint(change) {
@@ -447,11 +447,10 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const scheduleInputs = useRef(null);
   const scheduleRevision = useRef(null);
   const comparisonRequest = useRef(null);
-  const { members, userId, setUserId, membersTrip } = useTripTravellers(tripId, actorId, initialMembers, membersObservedAt, {
-    onStart: startTrip,
-    onLoaded: chooseTraveller,
-    onError: message => setError(message),
-  });
+  useEffect(() => {
+    startTrip();
+    tripStarted.current = tripId;
+  }, [tripId, actorId]);
   const [zone, setZone] = useState('');
   const [timeZoneClarifications, setTimeZoneClarifications] = useState({});
   const [mode, setMode] = useState('WALK');
@@ -505,7 +504,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     },
     opportunity,
     startPoint,
-    { selectedWindow, requestVersion, previewRequest, membersTrip },
+    { selectedWindow, requestVersion, previewRequest, tripStarted },
     {
       error: setError,
       invalidate: invalidateRecommendations,
@@ -565,7 +564,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
 
   function startTrip() {
     const newContext = restoration.current?.key !== uiSessionKey || restoration.current?.tripId !== tripId;
-    if (!newContext) return false;
+    if (!newContext) return;
     restoration.current = { key: uiSessionKey, tripId, saved: readUiSession(uiSessionKey), ready: false };
     invalidateRecommendations();
     clearArrivalContext();
@@ -575,22 +574,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     setOnwardMode('');
     setPreference('ANYTHING');
     setIntent('');
-    return true;
-  }
-  function chooseTraveller(data, newContext) {
-    const saved = restoration.current.saved;
-    const valid = id => data.some(member => String(member.user.id) === String(id));
-    const previous = travelerRef.current;
-    let selected = '';
-    if (!newContext && valid(previous)) selected = previous;
-    else if (saved?.version === 1 && valid(saved.userId)) selected = String(saved.userId);
-    else if (data.length === 1) selected = String(data[0].user.id);
-    if (!newContext && previous !== selected) {
-      invalidateRecommendations();
-      clearArrivalContext();
-    }
-    if (!selected) restoration.current.ready = true;
-    return selected;
   }
   useEffect(
     () => () => {
@@ -601,7 +584,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     [tripId, actorId]
   );
   useEffect(() => {
-    if (!restoration.current?.ready || restoration.current.key !== uiSessionKey || membersTrip.current !== tripId) return;
+    if (!restoration.current?.ready || restoration.current.key !== uiSessionKey || tripStarted.current !== tripId) return;
     writeUiSession(uiSessionKey, {
       version: 1,
       userId,
@@ -819,7 +802,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     }, delay + 10);
     return () => clearTimeout(timer);
   }, [tripId, userId, workflow, commitment?.itineraryItemId, commitment?.startsAt]);
-  travelerRef.current = userId;
   scheduleInputs.current = { timeZoneClarifications, endEstimates };
   async function loadOpportunities(includeContext = false, suppliedEstimates = null, passiveSelection = false) {
     const { timeZoneClarifications, endEstimates } = scheduleInputs.current;
@@ -919,7 +901,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     }
   }
   useEffect(() => {
-    if (!userId || membersTrip.current !== tripId) return;
+    if (tripStarted.current !== tripId) return;
     loadOpportunities(true);
     const refresh = () => {
       if (document.visibilityState === 'visible' && !scheduleRequest.current) loadOpportunities(true, null, true);
@@ -951,7 +933,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   const savedHoursZone = hoursStatus.zone;
   async function hoursSaved(hours, version) {
     const savingTrip = tripId,
-      savingTraveler = userId,
       savingDay = selectedDay;
     const savedWindow = selectedWindow.current,
       savedOpportunity = opportunity,
@@ -962,7 +943,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
         )
       );
     const current = () =>
-      membersTrip.current === savingTrip && travelerRef.current === savingTraveler && calendarSelection.current.day === savingDay;
+      tripStarted.current === savingTrip && calendarSelection.current.day === savingDay;
     setSchedule(previous => (previous ? { ...previous, hours, hoursVersion: version } : previous));
     if (selectedDay) dayExplicit.current = true;
     clearSelectedWindow();
@@ -2062,7 +2043,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
   function reasonFindIsOff() {
     if (!endpointDraft && endingNotReady) return endpointRequirement;
     if (commitmentNotReady) return 'Confirm the next activity’s meeting point before finding places.';
-    if (!userId) return 'Choose who is exploring first.';
     if (!openEnded && (!opportunity || !selectableWindow(opportunity))) return 'Choose a free-time window first.';
     if (!originSelected) return 'Choose a starting place, or use your current location.';
     if (!validRequestedStart) return requestedStartError;
@@ -2079,7 +2059,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     busy ||
     contextLoading ||
     locating ||
-    !userId ||
     !originSelected ||
     (!openEnded && (!opportunity || !selectableWindow(opportunity)));
   const chooseSort = choice => { setSortBy(choice); saveSortChoice(choice); };
@@ -2306,7 +2285,6 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
     sameMeeting: sameMeetingPicker,
     deviceLocation: observation?.source === 'DEVICE',
     busy,
-    hasTraveller: Boolean(userId),
     locating,
     hasBias: Boolean(currentSearchBias()),
     attribution,
@@ -2346,31 +2324,11 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
       <form onSubmit={explore}>
         <section className="explore-card" aria-labelledby="opportunities-title">
           <h3 id="opportunities-title">{STEP.time}. Your available time</h3>
-          <label className="explore-field explore-traveler">
-            Traveler
-            <select
-              required
-              value={userId}
-              onChange={event => {
-                changeInput(setUserId, event.target.value);
-                clearArrivalContext();
-                setStartPoint({ observation: null, latitude: '', longitude: '' });
-              }}
-            >
-              <option value="">Select a trip member</option>
-              {members.map(member => (
-                <option key={member.id} value={member.user.id}>
-                  {member.user.name || `Member ${member.id}`}
-                </option>
-              ))}
-            </select>
-          </label>
           <AvailableWindows
             key={`${tripId}|${actorId}|${userId}`}
             openEnded={openEnded}
             userId={userId}
-            ownHours={String(actorId) === userId}
-            schedule={schedule}
+                        schedule={schedule}
             days={tripDays}
             selectedDay={selectedDay}
             opportunity={opportunity}
@@ -2389,23 +2347,21 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             onRememberZone={rememberItemZone}
             onSetHoursZone={() => setHoursOpen({ zone: null })}
           >
-            {String(actorId) === userId && (
-              <ExplorationHours
-                key={`${tripId}|${actorId}|${userId}`}
-                tripId={tripId}
-                userId={userId}
-                selectedDay={selectedDay}
-                zone={openEnded ? null : selectedPlaceTimezone?.zone}
-                windowZone={opportunity?.timeZone}
-                savedHours={schedule?.hours}
-                savedVersion={schedule?.hoursVersion}
-                open={hoursOpen}
-                onEdited={invalidateRecommendations}
-                onSaveStart={() => setError('')}
-                onSaved={hoursSaved}
-                onStatus={setHoursStatus}
-              />
-            )}
+            <ExplorationHours
+              key={`${tripId}|${actorId}|${userId}`}
+              tripId={tripId}
+              userId={userId}
+              selectedDay={selectedDay}
+              zone={openEnded ? null : selectedPlaceTimezone?.zone}
+              windowZone={opportunity?.timeZone}
+              savedHours={schedule?.hours}
+              savedVersion={schedule?.hoursVersion}
+              open={hoursOpen}
+              onEdited={invalidateRecommendations}
+              onSaveStart={() => setError('')}
+              onSaved={hoursSaved}
+              onStatus={setHoursStatus}
+            />
           </AvailableWindows>
         </section>
         {!openEnded && endpointEvidence?.reservationId && (
@@ -2457,7 +2413,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                   savedHoursZone &&
                   savedHoursZone !== selectedPlaceTimezone.zone &&
                   ' This differs from your exploration timezone; your explicit setting has not been changed.'}
-                {!openEnded && schedule?.hours && String(actorId) === userId && (
+                {!openEnded && schedule?.hours && (
                   <button type="button" onClick={() => setHoursOpen({ zone: selectedPlaceTimezone.zone || null })}>
                     {selectedPlaceTimezone.zone ? 'Use selected place timezone…' : 'Choose exploration timezone'}
                   </button>
@@ -2761,10 +2717,8 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
                           ? 'No upcoming commitment found for this calendar day in the current schedule.'
                           : contextStatus === 'NO_FUTURE_COMMITMENT'
                             ? 'No next scheduled commitment. Choose “Explore without a time limit” to explore without a deadline.'
-                            : userId
-                              ? 'Select an available window to see its next commitment. ' +
-                                'Activities outside your exploration hours remain in your schedule.'
-                              : 'Select your traveler to load the next assigned commitment before searching.'}
+                            : 'Select an available window to see its next commitment. ' +
+                              'Activities outside your exploration hours remain in your schedule.'}
             </p>
           )}
           {!openEnded && opportunity?.after && !windowCommitment(opportunity) && (
@@ -2779,12 +2733,12 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
               . It does not extend your saved exploration hours.
             </p>
           )}
-          {!openEnded && userId && !contextLoading && !opportunity && (
+          {!openEnded && !contextLoading && !opportunity && (
             <button type="button" onClick={() => loadOpportunities(true, null, true)}>
               {availabilityFailed || !scheduleContext ? 'Retry availability' : 'Refresh availability'}
             </button>
           )}
-          {userId && !contextLoading && context?.status === 'DESTINATION_LOOKUP_UNAVAILABLE' && windowCommitment(opportunity) && (
+          {!contextLoading && context?.status === 'DESTINATION_LOOKUP_UNAVAILABLE' && windowCommitment(opportunity) && (
             <button type="button" onClick={() => loadContext(windowCommitment(opportunity).itineraryItemId)}>
               Retry commitment lookup
             </button>
@@ -2880,11 +2834,9 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
             </details>
           )}
 
-          {userId && (
-            <button type="button" onClick={() => loadOpportunities()}>
-              Refresh schedule
-            </button>
-          )}
+          <button type="button" onClick={() => loadOpportunities()}>
+            Refresh schedule
+          </button>
           {schedule && (
             <details>
               <summary>Schedule evidence</summary>
@@ -2931,7 +2883,7 @@ export default function ExploreTab({ tripId, initialMembers, membersObservedAt, 
           <div className="explore-card explore-empty">
             <h3>Your next free-time idea starts here</h3>
             <p>
-              Choose a starting location and traveler, then search. Choose bounded schedule checks or open-ended discovery. No search has
+              Choose a starting location, then search. Choose bounded schedule checks or open-ended discovery. No search has
               run yet.
             </p>
           </div>

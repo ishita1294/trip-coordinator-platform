@@ -78,7 +78,7 @@ function App({ currentUser }) {
           if (!response.ok) throw new Error('Unable to load trip memberships.');
           const members = await response.json();
           const membership = members.find((member) => member.user.id === currentUserId);
-          return membership ? { ...trip, memberId: membership.id, exploreMembers: members, exploreMembersObservedAt: Date.now() } : null;
+          return membership ? { ...trip, memberId: membership.id, exploreMembers: members } : null;
         }));
         if (controller.signal.aborted) return;
         const userTrips = memberships.filter(Boolean);
@@ -303,7 +303,7 @@ function TripWorkspace({
 
         {activeTab === 'explore' &&
           <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
-            tripId={tripId} initialMembers={trip.exploreMembers} membersObservedAt={trip.exploreMembersObservedAt}
+            tripId={tripId}
             onItineraryChanged={reloadItinerary} isGroup={trip.tripType === 'GROUP'} />}
 
         <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={reloadKey} onSummary={setSummary}

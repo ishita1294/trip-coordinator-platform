@@ -1,7 +1,7 @@
 import { NO_BIAS_HINT } from '../utils/searchBias.js';
 
 function SearchBox({ view, actions }) {
-  const { query, endpointDraft, sameMeeting, endpointSaving, loading, busy, hasTraveller, hasBias, purpose } = view;
+  const { query, endpointDraft, sameMeeting, endpointSaving, loading, busy, hasBias, purpose } = view;
   const forLocation = endpointDraft || sameMeeting;
   const findLabel = forLocation
     ? loading && !endpointSaving ? 'Finding location…' : 'Find location'
@@ -28,7 +28,7 @@ function SearchBox({ view, actions }) {
       <button
         type="button"
         onClick={actions.find}
-        disabled={busy || !hasTraveller || query.trim().length < 2 || loading || endpointSaving}
+        disabled={busy || query.trim().length < 2 || loading || endpointSaving}
       >
         {findLabel}
       </button>
@@ -87,7 +87,7 @@ function PlaceChoices({ view, actions }) {
 }
 
 function PlaceList({ view, actions }) {
-  const { endpointDraft, purpose, deviceLocation, busy, locating, hasTraveller, status, loading, choices, manualOpen } = view;
+  const { endpointDraft, purpose, deviceLocation, busy, locating, status, loading, choices, manualOpen } = view;
   return (
     <>
       {endpointDraft && <SearchBox view={view} actions={actions} />}
@@ -96,7 +96,6 @@ function PlaceList({ view, actions }) {
           {locating ? 'Getting your location…' : deviceLocation ? 'Refresh my current location' : 'Use my current location'}
         </button>
       )}
-      {!hasTraveller && <p role="status">Select a traveler from this trip before searching for a starting place.</p>}
       {status && <p role="status">{status}</p>}
       {((!endpointDraft && loading) || choices.length > 0) && <PlaceChoices view={view} actions={actions} />}
       {choices.some(place => place.id !== 'current-starting-point') && <Attribution choices={choices} attribution={view.attribution} />}

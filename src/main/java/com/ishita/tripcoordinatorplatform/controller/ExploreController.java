@@ -36,8 +36,8 @@ public class ExploreController {
         long actorResolved = System.nanoTime();
         try {
             access.requireMembership(tripId, actorId);
-            if (travelerId == null || travelerId <= 0) throw new IllegalArgumentException("Select a trip traveler");
-            if (!actorId.equals(travelerId)) access.requireMembership(tripId, travelerId);
+            if (!actorId.equals(travelerId))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Explore only plans your own free time");
             return actorId;
         } finally {
             // No actor IDs, JWTs or trip/location content. Includes denied membership checks.
