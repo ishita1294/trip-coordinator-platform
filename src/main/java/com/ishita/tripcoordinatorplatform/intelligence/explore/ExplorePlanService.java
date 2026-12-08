@@ -379,10 +379,8 @@ public class ExplorePlanService {
 
     static final String USUAL_HOURS_NOTE = "Based on usual opening hours - check closer to the date.";
 
-    static final String NOTE_LABEL = "Check before you go: ";
-
     static String savedNote(List<String> warnings) {
-        return warnings == null || warnings.isEmpty() ? null : NOTE_LABEL + String.join(" ", warnings);
+        return warnings == null || warnings.isEmpty() ? null : String.join(" ", warnings);
     }
 
     /** A note already there is not added twice, so applying a plan twice does not repeat it. */
