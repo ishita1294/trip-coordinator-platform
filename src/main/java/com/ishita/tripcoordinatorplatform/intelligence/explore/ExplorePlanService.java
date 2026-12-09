@@ -232,7 +232,7 @@ public class ExplorePlanService {
                     var resolution = commitments.resolveScheduled(snapshot.commitmentsWithId(boundary.itineraryItemId()),
                             new CommitmentContext(input.userId(), null, selection,
                                     ExploreRequestValidator.timeZoneClarifications(input)), requested, now.plusSeconds(40));
-                    if (!resolution.status().equals("READY") || resolution.next() == null || resolution.next().destination() == null)
+                    if (!resolution.status().equals("READY") || resolution.next() == null)
                         return blocked(snapshot.schedule().revision(),
                                 "Clarify the next commitment's destination, timezone and required arrival.");
                     next = resolution.next();
@@ -272,9 +272,11 @@ public class ExplorePlanService {
                     onward,
                         deadline);
                 permit.succeeded();
+                boolean endsAtNextPlan = onward == null && next != null && next.hasLocation();
+                Long secondsToDeadline = endsAtNextPlan ? null : Math.max(0, Duration.between(at, deadline).getSeconds());
                 return new Preview(token, snapshot.schedule().revision(), expiry, status, List.copyOf(reasons), start, visits,
                         onward, deadline,
-                        onward == null && next != null ? null : Math.max(0, Duration.between(at, deadline).getSeconds()), suggested,
+                        secondsToDeadline, suggested,
                         planned.planReasons(), planned.clashes());
             } finally {
                 budget.end();

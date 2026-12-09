@@ -252,6 +252,9 @@ public class ExploreRestPlanning {
                     resolved.requiredArrivalAt(), 0L, p.legs,
                     List.of("Travel leaves no time to reach the next commitment by its required arrival."),
                     p.revision());
+        if (!resolved.hasLocation())
+            return result("UNVERIFIED", p.request, p.restArrival(), null, resolved.requiredArrivalAt(), null, p.legs,
+                    List.of(CommitmentResolver.NO_LOCATION_WARNING), p.revision());
         var onward = departures.latestDeparture(p.from, resolved.destination(), p.onwardMode, p.arrival, resolved.requiredArrivalAt(),
                 Instant.now().plusSeconds(30));
         if (onward.isEmpty() || !onward.get().timingVerified() || !onward.get().route().warnings().isEmpty())

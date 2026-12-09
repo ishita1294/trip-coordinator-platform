@@ -9,6 +9,11 @@ public record Commitment(Long itineraryItemId, String title, Instant startsAt, I
         Coordinates destination, String timeZone, String timezoneSource, String arrivalPolicy,
         int arrivalLeadMinutes, String destinationSource, LocalDateTime scheduledLocalStart, String meetingPlaceName,
         String meetingPlaceCity) {
+    /** A plan typed by hand has no location, so there is nothing to travel to. */
+    public boolean hasLocation() {
+        return destination != null;
+    }
+
     public Commitment withMeetingPlace(String name, String city) {
         return new Commitment(itineraryItemId, title, startsAt, requiredArrivalAt, destination, timeZone, timezoneSource,
                 arrivalPolicy, arrivalLeadMinutes, destinationSource, scheduledLocalStart, name, city);

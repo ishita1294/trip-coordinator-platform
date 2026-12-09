@@ -41,6 +41,12 @@ public class FeasibilityEngine {
     public VisitFeasibility assess(PlaceCandidate place, LocationObservation location, boolean fresh, TravelMode mode,
             TravelMode onwardMode,
             Commitment commitment, Integer minimumMinutes, Instant now, Instant requestDeadline, Instant visitCutoff) {
+        // No travel to check: the visit just has to end by the plan's start or the window's end, whichever is first.
+        if (!commitment.hasLocation()) {
+            var latestEnd = visitCutoff == null || commitment.requiredArrivalAt().isBefore(visitCutoff)
+                    ? commitment.requiredArrivalAt() : visitCutoff;
+            return assessWithoutNextCommitment(place, location, fresh, mode, minimumMinutes, now, latestEnd, requestDeadline);
+        }
         var assessment = new Assessment();
         if (!fresh)
             assessment.reasons.add(new Reason("LOCATION_STALE_OR_IMPRECISE", "Update your location before relying on these routes."));
@@ -59,9 +65,6 @@ public class FeasibilityEngine {
                     assessment.violation = true;
                     assessment.reasons.add(new Reason("ARRIVAL_DEADLINE_MISSED",
                             "Reaching this place would already miss the commitment arrival deadline."));
-                } else if (commitment.destination() == null) {
-                    assessment.reasons.add(new Reason("COMMITMENT_DESTINATION_UNKNOWN",
-                            "Select the actual commitment meeting/entry destination to calculate the return route."));
                 } else {
                     assessReturnAndWindow(assessment, place, commitment, onwardMode, minimumMinutes, requestDeadline, visitCutoff);
                 }

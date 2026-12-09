@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,7 @@ import static org.springframework.util.StringUtils.hasText;
 @Service
 public class CommitmentResolver {
     private static final Logger LOG = LoggerFactory.getLogger(CommitmentResolver.class);
+    public static final String NO_LOCATION_WARNING = "Travel to the next plan could not be checked because it has no location.";
     private static final String LOOKUP_UNAVAILABLE_MESSAGE = "Couldn't look up places right now \u2014 please try again in a minute.";
     /** These names are sent to the API and used by the screen. */
     public enum Status {
@@ -105,8 +107,12 @@ public class CommitmentResolver {
             if (r.next == null || commitment.requiredArrivalAt().isBefore(r.next.requiredArrivalAt()))
                 r.next = commitment;
         }
-        return new Resolution(r.next, (r.next == null ? Status.NO_FUTURE_COMMITMENT : Status.READY).name(),
-                r.next == null ? List.of("You have no fixed plans coming up.") : List.of(), List.of());
+        if (r.next == null)
+            return new Resolution(null, Status.NO_FUTURE_COMMITMENT.name(), List.of("You have no fixed plans coming up."), List.of());
+        List<String> warnings = List.of();
+        if (r.withoutLocation.contains(r.next.itineraryItemId()))
+            warnings = List.of(NO_LOCATION_WARNING);
+        return new Resolution(r.next, Status.READY.name(), warnings, List.of());
     }
 
     private record Step(boolean proceed, Resolution stop, Commitment commitment) {
@@ -135,6 +141,7 @@ public class CommitmentResolver {
         final Instant requestDeadline;
         final boolean lookupAllowed;
         Commitment next;
+        final Set<Long> withoutLocation = new HashSet<>();
         int lookups;
         CommitmentReader.Scheduled item;
         boolean selected;
@@ -295,6 +302,10 @@ public class CommitmentResolver {
                 r.resolved != null && r.fromSavedPlace ? r.resolved.city() : null);
         if (!commitment.startsAt().isAfter(r.now))
             return Step.SKIP;
+        if (r.point == null && hasNoPlace(item)) {
+            r.withoutLocation.add(item.id());
+            return Step.found(commitment);
+        }
         if (r.point == null)
             return Step.stop(new Resolution(commitment, Status.DESTINATION_RESOLUTION_NEEDED.name(),
                     List.of("We could not find where to meet for " + ItemWording.titleWithTime(item.title(), item.start())
@@ -355,6 +366,11 @@ public class CommitmentResolver {
         if (item.start() == null)
             return Instant.MAX;
         return item.start().toInstant(ZoneOffset.MAX).minusSeconds(lead(item, context) * 60L);
+    }
+
+    private static boolean hasNoPlace(CommitmentReader.Scheduled item) {
+        return item.reservationId() == null && !hasText(item.placeName()) && !hasText(item.address())
+                && !hasText(item.googlePlaceId());
     }
 
     private static boolean isSelected(CommitmentReader.Scheduled item, CommitmentContext context) {

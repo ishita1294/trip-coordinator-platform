@@ -282,7 +282,7 @@ public class ExploreLookups {
                             start.status().equals("INFEASIBLE") ? "NO_DISCRETIONARY_TIME" : "PROVISIONAL", start.warnings(), start,
                             request.journeyModes());
                 Long seconds = 0L;
-                if (resolution != null) {
+                if (resolution != null && resolution.next().hasLocation()) {
                     final var next = resolution.next();
                     var route = feasibility.directRoute(request.location().coordinates(), next.destination(),
                             request.effectiveOnwardMode(request.mode()), start.explorationAt());

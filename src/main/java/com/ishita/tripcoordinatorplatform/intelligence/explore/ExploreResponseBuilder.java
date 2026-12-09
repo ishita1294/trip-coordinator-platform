@@ -80,9 +80,6 @@ public class ExploreResponseBuilder {
         var ranking = googleBudget.timed("aiRanking", () -> rankWithNotes(progress.assessed, request, setup.tripId(), setup.rec()));
         if (ranking.status().equals("AI_UNAVAILABLE_DETERMINISTIC_ORDER"))
             setup.warnings().add("AI ranking is unavailable; deterministic relevance/reputation/diversity order is shown.");
-        var next = setup.resolution().next();
-        if (!setup.openEnded() && next != null && next.destination() == null)
-            setup.warnings().add("The next commitment destination is unresolved. Select its actual meeting/entry coordinates.");
         var paging = paging(setup, progress);
         addPagingWarnings(setup, progress, paging);
         var openRanking = setup.openEnded()
