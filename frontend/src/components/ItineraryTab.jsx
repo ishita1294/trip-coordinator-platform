@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
 import {
-  addPerson, createItem, deleteItem, explainItemError, leavePlan, loadFreeTime, loadSuggestedZone, updateItem,
+  addPerson, createItem, deleteItem, explainItemError, leavePlan,
+  loadFreeTime, loadFreeTogether, loadSuggestedZone, updateItem,
 } from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
@@ -25,8 +26,12 @@ async function fetchItinerary(trip) {
   const conflictsData = await conflictsResponse.json();
   const userId = travellerId(trip);
   const noFreeTime = { windows: [], hours: null };
-  const freeTime = userId == null ? noFreeTime : await loadFreeTime(trip.id, userId).catch(() => noFreeTime);
+  const [freeTime, together] = await Promise.all([
+    userId == null ? noFreeTime : loadFreeTime(trip.id, userId).catch(() => noFreeTime),
+    trip.tripType === 'GROUP' ? loadFreeTogether(trip.id).catch(() => []) : [],
+  ]);
   return {
+    together,
     items: Array.isArray(itemsData) ? itemsData : [],
     conflicts: Array.isArray(conflictsData) ? conflictsData : [],
     windows: freeTime.windows,
@@ -44,7 +49,7 @@ function clashNotice(savedItem, conflicts) {
 }
 
 export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpenExplore, onAskAbout, onViewDocument, onOpenDocuments }) {
-  const [data, setData] = useState({ items: [], conflicts: [], windows: [], hours: null });
+  const [data, setData] = useState({ items: [], conflicts: [], windows: [], hours: null, together: [] });
   const [suggestedZone, setSuggestedZone] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -180,6 +185,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
             )}
             <div className="timeline">
               <ItineraryTimeline days={days} placeNames={placeNames.names} namesLoading={placeNames.loading}
+                together={data.together}
                 conflictedItemIds={conflictedItemIds}
                 memberCount={isGroup ? trip.exploreMembers?.length : null} currentMemberId={trip.memberId}
                 highlightedItemIds={highlightedItemIds} selectedItemId={selectedItem?.id} onSelectItem={openItem}

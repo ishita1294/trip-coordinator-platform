@@ -1,18 +1,82 @@
 import ItineraryCard from './ItineraryCard.jsx';
 import { formatDay, formatTime, dateKey } from '../utils/dateFormat.js';
 import { dayZoneNote, overlapWarning } from '../utils/itineraryDays.js';
+import { zoneTimeLabel } from '../utils/timeZones.js';
 
-function freeLabel(window) {
-  const crossesMidnight = dateKey(window.localEarliestStart) !== dateKey(window.localLatestEnd);
-  const endTime = formatTime(window.localLatestEnd);
-  const end = crossesMidnight ? `${formatDay(window.localLatestEnd)}, ${endTime}` : endTime;
-  return `Free ${formatTime(window.localEarliestStart)} – ${end}`;
+function timeRange(start, end) {
+  const crossesMidnight = dateKey(start) !== dateKey(end);
+  const endLabel = crossesMidnight ? `${formatDay(end)}, ${formatTime(end)}` : formatTime(end);
+  return `${formatTime(start)} – ${endLabel}`;
 }
 
-function FreeTime({ window, onFindThingsToDo }) {
+const CANT_TELL = {
+  TIME_ZONE: name => `${name} has a plan without a confirmed time zone`,
+  MIXED_TIME_ZONES: name => `${name} has plans in more than one time zone that day`,
+  UNASSIGNED_PLAN: () => 'a group plan has nobody assigned yet',
+  MISSING_DETAILS: name => `${name} has a plan with details missing`,
+};
+
+function sharedLabel(window, memberCount, zone) {
+  const range = timeRange(window.localStart, window.localEnd);
+  const times = zone ? `${range} ${zone}` : range;
+  if (!window.busy.length) return `${times} · Everyone’s free`;
+  const names = new Intl.ListFormat('en-GB').format(window.busy);
+  const verb = window.busy.length === 1 ? 'is' : 'are';
+  return `${window.freeCount} of ${memberCount} free ${times} · ${names} ${verb} busy`;
+}
+
+function cantTellLines(day) {
+  const lines = day.cantTell.map(({ name, reason }) => `Can’t tell yet: ${CANT_TELL[reason](name)}`);
+  return [...new Set(lines)];
+}
+
+const upToMinute = localDateTime => localDateTime.slice(0, 16);
+
+function sameTimes(freeWindow, sharedWindow) {
+  return upToMinute(freeWindow.localEarliestStart) === upToMinute(sharedWindow.localStart)
+    && upToMinute(freeWindow.localLatestEnd) === upToMinute(sharedWindow.localEnd);
+}
+
+function findMatchingFreeRow(rows, window, zone) {
+  // Matching clock times only mean the same moment when both are in the day's zone.
+  if (zone || window.busy.length) return -1;
+  return rows.findIndex(row => row.kind === 'free' && sameTimes(row.window, window));
+}
+
+function withSharedRows(day, togetherDay) {
+  if (!togetherDay) return day.entries;
+  const sameZone = togetherDay.timeZone === day.timeZone;
+  const zone = sameZone ? '' : zoneTimeLabel(togetherDay.timeZone, new Date(`${day.date}T12:00:00Z`));
+  const rows = [...day.entries];
+  for (const window of togetherDay.windows) {
+    const match = findMatchingFreeRow(rows, window, zone);
+    if (match >= 0) {
+      rows[match] = { ...rows[match], everyoneFree: true };
+    } else {
+      rows.push({
+        kind: 'shared',
+        at: window.localStart,
+        label: sharedLabel(window, togetherDay.memberCount, zone),
+      });
+    }
+  }
+  return rows.sort((first, second) => String(first.at).localeCompare(String(second.at)));
+}
+
+function togetherNotes(togetherDay) {
+  if (togetherDay.cantTell.length) return cantTellLines(togetherDay);
+  return togetherDay.windows.length ? [] : ['No free time together'];
+}
+
+function TogetherLine({ text }) {
+  return <div className="itinerary-free"><span>{text}</span></div>;
+}
+
+function FreeTime({ window, everyoneFree, onFindThingsToDo }) {
+  const range = timeRange(window.localEarliestStart, window.localLatestEnd);
   return (
     <div className="itinerary-free">
-      <span>{freeLabel(window)}</span>
+      <span>{everyoneFree ? `${range} · Everyone’s free` : `Free ${range}`}</span>
       <button type="button" className="link-button" onClick={() => onFindThingsToDo(dateKey(window.localEarliestStart), window)}>
         Find things to do
       </button>
@@ -21,12 +85,32 @@ function FreeTime({ window, onFindThingsToDo }) {
 }
 
 export default function ItineraryTimeline({
-  days, placeNames = {}, namesLoading, conflictedItemIds, memberCount, currentMemberId, highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay,
+  days, together, placeNames = {}, namesLoading, conflictedItemIds, memberCount, currentMemberId,
+  highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay,
 }) {
   return days.map(day => {
     const itemCount = day.entries.filter(entry => entry.kind === 'item').length;
     const zoneNote = dayZoneNote(day);
+    const togetherDay = together.find(entry => entry.date === day.date);
     const dayItems = day.entries.filter(entry => entry.kind === 'item').map(entry => entry.item);
+    const rows = withSharedRows(day, togetherDay);
+    const renderRow = entry => {
+      if (entry.kind === 'shared') return <TogetherLine key={`shared-${entry.at}`} text={entry.label} />;
+      if (entry.kind === 'free') {
+        return <FreeTime
+          key={`free-${entry.window.id || entry.at}`}
+          window={entry.window}
+          everyoneFree={entry.everyoneFree}
+          onFindThingsToDo={onFindThingsToDo} />;
+      }
+      return <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]}
+        namesLoading={namesLoading} dayCity={day.city}
+        memberCount={memberCount} currentMemberId={currentMemberId}
+        hasOpenConflict={conflictedItemIds.has(entry.item.id)}
+        isSelected={selectedItemId === entry.item.id} isHighlighted={highlightedItemIds.has(entry.item.id)}
+        warning={overlapWarning(entry.item, dayItems)}
+        onClick={() => onSelectItem(entry.item)} />;
+    };
     return (
       <section className="itinerary-day" key={day.date || 'unscheduled'} aria-label={day.date ? formatDay(day.date) : 'Unscheduled'}>
         <div className="itinerary-day-heading">
@@ -37,26 +121,16 @@ export default function ItineraryTimeline({
             <button type="button" className="link-button" onClick={() => onAddToDay(day.date, null)}>Add to this day</button>
           )}
         </div>
-        {itemCount === 0 ? (
+        {itemCount === 0 && (
           <div className="itinerary-day-empty">
             <p>Nothing planned yet</p>
             {day.date && onFindThingsToDo && (
               <button type="button" className="link-button" onClick={() => onFindThingsToDo(day.date, null)}>Find things to do</button>
             )}
           </div>
-        ) : (
-          <div className="itinerary-day-items">
-            {day.entries.map(entry => entry.kind === 'free'
-              ? <FreeTime key={`free-${entry.window.id || entry.at}`} window={entry.window} onFindThingsToDo={onFindThingsToDo} />
-              : <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]}
-                  namesLoading={namesLoading} dayCity={day.city}
-                  memberCount={memberCount} currentMemberId={currentMemberId}
-                  hasOpenConflict={conflictedItemIds.has(entry.item.id)}
-                  isSelected={selectedItemId === entry.item.id} isHighlighted={highlightedItemIds.has(entry.item.id)}
-                  warning={overlapWarning(entry.item, dayItems)}
-                  onClick={() => onSelectItem(entry.item)} />)}
-          </div>
         )}
+        {rows.length > 0 && <div className="itinerary-day-items">{rows.map(renderRow)}</div>}
+        {togetherDay && togetherNotes(togetherDay).map(note => <TogetherLine key={note} text={note} />)}
       </section>
     );
   });

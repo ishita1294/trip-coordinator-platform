@@ -69,6 +69,13 @@ export async function loadFreeTime(tripId, userId) {
   return { windows: Array.isArray(schedule?.opportunities) ? schedule.opportunities : [], hours: schedule?.hours || null };
 }
 
+export async function loadFreeTogether(tripId) {
+  const response = await apiFetch(`/api/trips/${tripId}/free-together`);
+  if (!response.ok) return [];
+  const days = await response.json();
+  return Array.isArray(days) ? days : [];
+}
+
 /** The current Google names of the Explore stops (item ID to name); a failed lookup just means no names are shown. */
 export async function loadPlaceNames(tripId) {
   const none = { names: {}, attribution: '' };
