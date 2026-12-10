@@ -46,6 +46,10 @@ public class FreeTogetherService {
     public record Day(LocalDate date, String timeZone, int memberCount, List<Window> windows, List<Unknown> cantTell) {
     }
 
+    /** The days, with the member schedules they were worked out from, keyed by user ID. */
+    public record FreeDaysWithSchedules(List<Day> days, Map<Long, FreeTimeOpportunities.Snapshot> schedules) {
+    }
+
     private record Slot(Instant start, Instant end) {
         boolean longEnough() {
             return Duration.between(start, end).toMinutes() >= 30;
@@ -56,8 +60,8 @@ public class FreeTogetherService {
         }
     }
 
-    private record Member(String name, ExplorationHours hours, List<CommitmentReader.Scheduled> plans,
-                          List<LocalDate> tripDates, Map<LocalDate, List<Opportunity>> days) {
+    private record Member(Long userId, FreeTimeOpportunities.Snapshot snapshot, String name, ExplorationHours hours,
+                          List<CommitmentReader.Scheduled> plans, List<LocalDate> tripDates, Map<LocalDate, List<Opportunity>> days) {
         List<Opportunity> on(LocalDate date) {
             return days.getOrDefault(date, List.of());
         }
@@ -98,6 +102,10 @@ public class FreeTogetherService {
     }
 
     public List<Day> forTrip(Long actorId, Long tripId, Instant now) {
+        return read(actorId, tripId, now).days();
+    }
+
+    public FreeDaysWithSchedules read(Long actorId, Long tripId, Instant now) {
         if (access.requireMember(tripId, actorId).getTrip().getTripType() != TripType.GROUP) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Free time together is only for group trips");
         }
@@ -109,18 +117,20 @@ public class FreeTogetherService {
         var dates = group.stream().flatMap(member -> member.tripDates().stream())
                 .collect(Collectors.toCollection(TreeSet::new));
         String tripZone = mostCommonZone(group.stream().flatMap(Member::zones));
-        return dates.stream()
+        var days = dates.stream()
                 .map(date -> buildDay(date, group, tripZone, now))
                 .filter(Objects::nonNull)
                 .toList();
+        return new FreeDaysWithSchedules(days, group.stream().collect(Collectors.toMap(Member::userId, Member::snapshot,
+                (first, second) -> first, LinkedHashMap::new)));
     }
 
     private Member readMember(Long tripId, TripMember member, Instant now) {
         var snapshot = freeTime.snapshot(tripId, member.getUser().getId(), Map.of(), Map.of(), now);
         var schedule = snapshot.schedule();
         var tripDates = schedule.tripStart().datesUntil(schedule.tripEnd().plusDays(1)).toList();
-        return new Member(member.getUser().getDisplayName(), schedule.hours(), snapshot.commitments(), tripDates,
-                schedule.opportunities().stream().collect(Collectors.groupingBy(Opportunity::localDate)));
+        return new Member(member.getUser().getId(), snapshot, member.getUser().getDisplayName(), schedule.hours(),
+                snapshot.commitments(), tripDates, schedule.opportunities().stream().collect(Collectors.groupingBy(Opportunity::localDate)));
     }
 
     private static Day buildDay(LocalDate date, List<Member> group, String tripZone, Instant now) {

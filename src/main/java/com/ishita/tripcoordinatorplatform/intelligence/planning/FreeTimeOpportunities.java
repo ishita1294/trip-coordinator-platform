@@ -87,6 +87,11 @@ public class FreeTimeOpportunities {
             return byCode;
         }
 
+        public Opportunity withBefore(Boundary newBefore) {
+            return new Opportunity(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, newBefore, after, suggestedOrigin,
+                    status, localEarliestStart, localLatestEnd, originBoundary, overnight, constrainingCommitment, notes);
+        }
+
         Opportunity withStatus(String newStatus) {
             return new Opportunity(id, localDate, timeZone, earliestStart, latestEnd, calendarMinutes, before, after, suggestedOrigin,
                     newStatus, localEarliestStart, localLatestEnd, originBoundary, overnight, constrainingCommitment, notes);
