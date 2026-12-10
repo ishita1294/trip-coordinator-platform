@@ -190,12 +190,19 @@ public final class RecommendationContext {
 
     private AvoidedTypes avoidedTypes = AvoidedTypes.NONE;
     private boolean avoidNotApplied;
+    private boolean avoidRead;
 
     void rememberAvoided(AvoidedTypes read, List<String> avoidText) {
         if (avoidText == null || avoidText.isEmpty()) return;
         if (read == null) avoidNotApplied = true;
-        else avoidedTypes = read;
+        else {
+            avoidedTypes = read;
+            avoidRead = true;
+        }
     }
+
+    /** False too when the search never got as far as reading the avoid list. */
+    public boolean avoidFullyApplied() { return avoidRead && !avoidedTypes.partlyUnmatched(); }
 
     public AvoidedTypes avoidedTypes() { return avoidedTypes; }
 

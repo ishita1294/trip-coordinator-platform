@@ -43,6 +43,14 @@ public class RecommendationService {
         return new RecommendationContext(effective, hidden, planned, usePreferences && hasAny(effective));
     }
 
+    /** A place any one of them has hidden stays hidden for the group. */
+    public RecommendationContext contextForGroup(Long tripId, List<Long> userIds, TravellerPreferences combined) {
+        Set<String> hidden = userIds.stream().flatMap(userId -> feedback.placesToHide(tripId, userId).stream())
+                .collect(Collectors.toSet());
+        Set<String> planned = new HashSet<>(activities.placeIdsOnTrip(tripId));
+        return new RecommendationContext(combined, hidden, planned, hasAny(combined));
+    }
+
     static boolean hasAny(TravellerPreferences prefs) {
         return notEmpty(prefs.interests()) || notEmpty(prefs.cuisines()) || prefs.diet() != null || prefs.pace() != null
                 || prefs.budget() != null || prefs.maxWalkingMinutes() != null || notEmpty(prefs.travelModes())
