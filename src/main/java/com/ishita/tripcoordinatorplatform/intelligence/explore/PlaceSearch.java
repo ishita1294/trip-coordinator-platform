@@ -107,7 +107,8 @@ public class PlaceSearch {
     record SearchSetup(Long tripId, Instant now, Instant deadline, RecommendationContext rec, ExploreRequest request,
             boolean fresh, FreeTimeOpportunities.Opportunity window, CommitmentResolver.Resolution resolution, boolean openEnded,
             ExplorationStartPlanner.Plan startPlan, Instant departure, List<String> warnings, int searchRadius, int widerRadius,
-            ExploreRequest.Continuation continuation, String scheduleRevision, Map<Long, String> clarifications) {
+            ExploreRequest.Continuation continuation, String scheduleRevision, Map<Long, String> clarifications,
+            ExploreService.SuppliedSchedule supplied) {
         Instant windowEnd() {
             return window != null ? window.latestEnd() : null;
         }
@@ -126,6 +127,7 @@ public class PlaceSearch {
         int initialCount;
         int excluded, checked, kindSearchChecked, notesSearchChecked;
         boolean stopped;
+        boolean widerSearchMissed;
         String stopReason;
 
         SearchProgress(SearchSetup setup) {
@@ -371,22 +373,26 @@ public class PlaceSearch {
     }
 
     private boolean searchWiderArea(SearchSetup setup, SearchProgress progress) {
-        if (!progress.widened && !progress.stopped && setup.widerRadius() > setup.searchRadius() && googleBudget.remaining() >= 6
-                && Instant.now().isBefore(setup.deadline())) {
-            try {
-                var found = discoverPlaces(setup, progress, "widerDiscovery", setup.widerRadius());
-                progress.poolIds = found.stream().map(PlaceCandidate::id).toList();
-                progress.widened = true;
-                progress.coverageRadius = setup.widerRadius();
-                return true;
-            } catch (ProviderUnavailableException failure) {
-                // The provider's wording is for the log only.
-                LOG.warn("Wider place discovery failed (radius {} m, code {}): {}", setup.widerRadius(), failure.code(),
-                        failure.getMessage());
-                setup.warnings().add("Couldn't search a wider area right now — please try again in a minute.");
-            }
+        if (progress.widened || progress.stopped || setup.widerRadius() <= setup.searchRadius())
+            return false;
+        if (googleBudget.remaining() < 6 || !Instant.now().isBefore(setup.deadline())) {
+            progress.widerSearchMissed = true;
+            return false;
         }
-        return false;
+        try {
+            var found = discoverPlaces(setup, progress, "widerDiscovery", setup.widerRadius());
+            progress.poolIds = found.stream().map(PlaceCandidate::id).toList();
+            progress.widened = true;
+            progress.coverageRadius = setup.widerRadius();
+            return true;
+        } catch (ProviderUnavailableException failure) {
+            // The provider's wording is for the log only.
+            LOG.warn("Wider place discovery failed (radius {} m, code {}): {}", setup.widerRadius(), failure.code(),
+                    failure.getMessage());
+            setup.warnings().add("Couldn't search a wider area right now — please try again in a minute.");
+            progress.widerSearchMissed = true;
+            return false;
+        }
     }
 
     private List<PlaceCandidate> discover(SearchSetup setup, int configuredRadius) {

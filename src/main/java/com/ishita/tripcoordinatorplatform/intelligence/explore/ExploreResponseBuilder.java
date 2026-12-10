@@ -134,8 +134,8 @@ public class ExploreResponseBuilder {
 
     private void checkScheduleUnchanged(SearchSetup setup) {
         if (!googleBudget
-                .timed("scheduleRevalidation",
-                        () -> lookups.revalidateSchedule(setup.tripId(), setup.request(), setup.clarifications(), Instant.now()))
+                .timed("scheduleRevalidation", () -> setup.supplied() != null ? setup.supplied().reread().get().schedule()
+                        : lookups.revalidateSchedule(setup.tripId(), setup.request(), setup.clarifications(), Instant.now()))
                 .revision().equals(setup.scheduleRevision()))
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "The itinerary changed while evaluating this opportunity. Refresh opportunities.");
@@ -145,7 +145,7 @@ public class ExploreResponseBuilder {
         return new ExploreResponse.Discovery(progress.coverageRadius, progress.discovered.size(), List.copyOf(progress.evaluated),
                 paging.remaining(),
                 paging.canWiden(), setup.widerRadius(), List.copyOf(progress.decisions), paging.nextPage(), paging.status(),
-                googleBudget.usage());
+                googleBudget.usage(), progress.widerSearchMissed);
     }
 
     private ExploreResponse openEndedResponse(SearchSetup setup, SearchProgress progress, Paging paging,

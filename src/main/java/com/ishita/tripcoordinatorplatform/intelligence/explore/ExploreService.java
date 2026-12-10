@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -62,6 +63,20 @@ public class ExploreService {
 
     /** {@code usePreferences=false} ignores preferences; hidden and planned places stay out. */
     public ExploreResponse explore(Long tripId, ExploreRequest request, Long actorId, boolean usePreferences) {
+        return explore(tripId, request, actorId, () -> recommendations.contextFor(tripId, actorId, usePreferences), null);
+    }
+
+    /** A schedule built by the caller, and how to build it again to check it hasn't changed during the search. */
+    public record SuppliedSchedule(FreeTimeOpportunities.Snapshot snapshot, Supplier<FreeTimeOpportunities.Snapshot> reread) {}
+
+    /** Searches a group's shared free time with their combined preferences instead of the actor's own. */
+    public ExploreResponse exploreForGroup(Long tripId, ExploreRequest request, Long actorId, RecommendationContext preferences,
+            SuppliedSchedule supplied) {
+        return explore(tripId, request, actorId, () -> preferences, supplied);
+    }
+
+    private ExploreResponse explore(Long tripId, ExploreRequest request, Long actorId, Supplier<RecommendationContext> preferences,
+            SuppliedSchedule supplied) {
         ExploreRequestValidator.validate(request);
         Instant now = Instant.now();
         if (request.location() != null && request.location().observedAt().isAfter(now.plusSeconds(60))) {
@@ -71,11 +86,8 @@ public class ExploreService {
         try (var permit = requestGuard.begin(tripId, actorId, request, fresh, now)) {
             googleBudget.begin(request.originPlaceId() == null ? "discovery" : "discovery-origin", actorId);
             try {
-                var rec = recommendations.contextFor(tripId, actorId, usePreferences);
-                var response = search(tripId, request, fresh, now, rec);
-                boolean providerUnavailable = FeasibilityEngine.routingUnavailable(response.contextStatus(), response.openEnded(),
-                        response.conditional());
-                if (!providerUnavailable)
+                var response = search(tripId, request, fresh, now, preferences.get(), supplied);
+                if (!response.routingUnavailable())
                     permit.succeeded();
                 return response;
             } finally {
@@ -85,11 +97,12 @@ public class ExploreService {
     }
 
     private ExploreResponse search(Long tripId, ExploreRequest input, boolean fresh, Instant now,
-            RecommendationContext rec) {
+            RecommendationContext rec, SuppliedSchedule supplied) {
         Instant deadline = now.plusSeconds(45);
         var commitmentContext = ExploreRequestValidator.commitmentContext(input);
         var snapshot = googleBudget.timed("scheduleRead",
-                () -> lookups.scheduleSnapshot(tripId, input, commitmentContext.timeZoneClarifications(), now));
+                () -> supplied != null ? supplied.snapshot()
+                        : lookups.scheduleSnapshot(tripId, input, commitmentContext.timeZoneClarifications(), now));
         var schedule = snapshot.schedule();
         var selectedWindow = input.opportunity() == null ? null : opportunities.require(snapshot.schedule(), input.opportunity());
         ExploreRequestValidator.checkSelectedWindow(input, selectedWindow);
@@ -136,7 +149,8 @@ public class ExploreService {
         int searchRadius = openEnded ? radius * 2 : (int) Math.max(300, Math.min(radius * 2, spare * 60 / 3));
         int widerRadius = widerRadius(request, openEnded, searchRadius, spare);
         var setup = new SearchSetup(tripId, now, deadline, rec, request, fresh, window, resolution, openEnded, startPlan, departure,
-                warnings, searchRadius, widerRadius, continuation, schedule.revision(), commitmentContext.timeZoneClarifications());
+                warnings, searchRadius, widerRadius, continuation, schedule.revision(), commitmentContext.timeZoneClarifications(),
+                supplied);
         var progress = new SearchProgress(setup);
         placeSearch.discoverFirstPool(setup, progress);
         placeSearch.searchPools(setup, progress);

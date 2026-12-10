@@ -399,7 +399,7 @@ public class FeasibilityEngine {
                 List.copyOf(reasons), outbound.explanation(), outbound.explanationKind());
     }
 
-    private static final Set<String> INFORMATION_ONLY = Set.of("ADMISSION_UNVERIFIED", "NO_ONWARD_COMMITMENT", "OPENS_LATER");
+    public static final Set<String> INFORMATION_ONLY = Set.of("ADMISSION_UNVERIFIED", "NO_ONWARD_COMMITMENT", "OPENS_LATER");
 
     static boolean onlyInformation(List<Reason> reasons) {
         return reasons.stream().allMatch(reason -> INFORMATION_ONLY.contains(reason.code()));
