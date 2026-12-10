@@ -213,10 +213,8 @@ public class CommitmentReader {
     }
 
     private static String placeName(ResultSet row, boolean flight, Long reservationId) throws SQLException {
-        if (reservationId == null) {
-            String activityName = row.getString("activity_name");
-            return activityName != null ? activityName : row.getString("title");
-        }
+        // A plan typed by hand has no place name: its title isn't somewhere to look up.
+        if (reservationId == null) return row.getString("activity_name");
         String airportCode = row.getString("departure_airport_code");
         if (flight && airportCode != null) return airportCode + " airport";
         String meetingPointName = row.getString("location_name");

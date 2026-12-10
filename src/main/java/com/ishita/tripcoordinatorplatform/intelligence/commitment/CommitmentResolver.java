@@ -483,8 +483,9 @@ public class CommitmentResolver {
             return false;
         if (hasText(item.locality()) && overlap(item.locality(), place.address()) < 1)
             return false;
-        boolean venueMatch = normalized(item.placeName()).equals(normalized(place.name()))
-                || namedVenue(item.placeName(), place.name());
+        // A plan typed by hand has only its title to compare a picked place with.
+        String name = item.placeName() != null ? item.placeName() : item.title();
+        boolean venueMatch = normalized(name).equals(normalized(place.name())) || namedVenue(name, place.name());
         // A venue listing often omits the entrance address or postcode, so this is relaxed only when the item's locality
         // (or its address area) independently confirms the area.
         String[] addressParts = !hasText(item.address()) ? new String[0] : item.address().split(",");
@@ -499,7 +500,7 @@ public class CommitmentResolver {
             if (!actual.containsAll(numbers))
                 return false;
         }
-        return (point != null || overlap(item.placeName(), place.name()) >= 0.5 || namedVenue(item.placeName(), place.name())
+        return (point != null || overlap(name, place.name()) >= 0.5 || namedVenue(name, place.name())
                 || (hasText(item.address()) && overlap(item.address(), place.address()) >= 0.6));
     }
 
