@@ -1,4 +1,4 @@
-const PREFERENCES = {
+export const PREFERENCES = {
   CULTURE: 'Museums / Culture',
   FOOD: 'Food / Coffee',
   SHOPPING: 'Shopping',

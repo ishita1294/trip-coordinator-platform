@@ -45,6 +45,7 @@ import { NO_TRANSIT_TIMETABLE, minutesPhrase, routeMinutes, transitTimetablesMis
 import { problemMessage } from '../utils/problemMessage.js';
 import { forgetStart, loadRememberedStartOnce, readRememberedStart, rememberStart, startContextOf } from '../utils/rememberedStart.js';
 import { searchBiasPoint } from '../utils/searchBias.js';
+import { attribution } from '../utils/attribution.jsx';
 import { readUiSession, writeUiSession, uiKey, windowSelectionContext, matchesWindowSelectionContext } from '../utils/uiSession.js';
 import { windowTooShort } from '../utils/windowLength.js';
 import { kindWords, spreadByKind } from '../utils/spreadByKind.js';
@@ -2079,20 +2080,6 @@ export default function ExploreTab({ tripId, actorId, onItineraryChanged, isGrou
     !['OPEN_ENDED', 'WINDOW_WITHOUT_NEXT_COMMITMENT', 'READY', 'ARRIVAL_DEADLINE_PASSED', 'NO_FUTURE_COMMITMENT'].includes(contextStatus);
   const showComparisonError = result && !expired && !resolutionNeeded && compareIds.length > 0;
   const modeLabels = { WALK: 'Walking', DRIVE: 'Driving', TRANSIT: 'Transit' };
-  function attribution(items) {
-    return items.map((item, index) => (
-      <span key={index}>
-        {index > 0 && ' · '}
-        {link(item.uri) ? (
-          <a href={link(item.uri)} target="_blank" rel="noreferrer">
-            {item.name}
-          </a>
-        ) : (
-          item.name
-        )}
-      </span>
-    ));
-  }
   function hidePlace(placeId) {
     const card = rememberHiddenCard(result, placeId);
     if (card) hiddenCards.current.set(placeId, card);

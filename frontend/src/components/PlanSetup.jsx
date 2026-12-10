@@ -93,13 +93,13 @@ export function useDestination(tripId) {
   return { destinations, destinationId, setDestinationId, choosing, pick };
 }
 
-export function DestinationChoice({ destination, busy, onCheck }) {
+export function DestinationChoice({ destination, busy, action = 'Check plan', onCheck }) {
   const { destinations, destinationId, setDestinationId } = destination;
   return <p>
     <label>Destination <select value={destinationId} onChange={event => setDestinationId(event.target.value)}>
       <option value="">Choose…</option>
       {destinations.map(found => <option key={found.id} value={found.id}>{found.name}</option>)}
     </select></label>
-    <button type="button" disabled={!destinationId || !!busy} onClick={() => onCheck(destinationId)}>Check plan</button>
+    <button type="button" disabled={!destinationId || !!busy} onClick={() => onCheck(destinationId)}>{action}</button>
   </p>;
 }
