@@ -146,7 +146,7 @@ public final class AssistantExplore {
         }
         var status = ExploreStatus.FOUND;
         if (places.isEmpty())
-            status = ExploreStatus.NOTHING_FITS;
+            status = response.searchCutShort() ? ExploreStatus.SEARCH_UNFINISHED : ExploreStatus.NOTHING_FITS;
         return new ExploreOutcome(status, window.id(), window.timeZone(), List.of(), places, warnings(response, cards), cards,
                 leftOut(response), startedFromHotel, startPlaceId, window);
     }

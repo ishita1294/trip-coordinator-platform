@@ -146,6 +146,8 @@ public class AssistantExploreSearch {
         try {
             var search = call.activity() == null ? request.get() : request.get().withPreference(call.activity());
             var response = explore.explore(tripId, search.withEvaluatedPlaceIds(alreadyShown(conversationId, chosen.id())), actorId, true);
+            if (response.arrivalDeadlinePassed())
+                return new Failure(Error.NO_FREE_TIME, "There is no free time left: it is time to head to the next plan.");
             var dropped = new TreeMap<String, Integer>();
             var outcome = AssistantExplore.result(response, AssistantExplore.window(chosen), startPlaceId, dropped, hotel != null);
             logCounts(response, call.startAt(), dropped, outcome.places().size());

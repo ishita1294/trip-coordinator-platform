@@ -49,6 +49,8 @@ public final class AssistantModelContract {
             in one sentence and ask which window they want. Search once per turn. When a code reports no free
             time, no start point or a limit, say so plainly; for a missing start point, say in the reply that you could not find a
             starting point for that free time.
+            When explorePlaces returns SEARCH_UNFINISHED, say the search couldn't finish and, when its warnings give the reason,
+            pass that on, including anything the traveller can add. Never say that nothing fits.
             When explorePlaces says startedFromHotel, mention in a few words that the places are near the traveller's hotel.
             Write a place only as {place:ID} with an id from this turn's explorePlaces or readItinerary result, and list those ids in
             suggestedPlaceIds (empty when there are none). Leave out place names, addresses and links.

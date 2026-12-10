@@ -63,7 +63,7 @@ public final class ReadOnlyAssistantTool {
 
     public sealed interface Result permits Discovery, Information, Failure, Trips, ExploreOutcome, ItineraryRead {}
 
-    public enum ExploreStatus { CHOOSE_WINDOW, FOUND, NOTHING_FITS }
+    public enum ExploreStatus { CHOOSE_WINDOW, FOUND, NOTHING_FITS, SEARCH_UNFINISHED }
 
     public record ExploreWindow(String id, LocalDate date, String timeZone, LocalDateTime localStart, LocalDateTime localEnd,
             Long minutes) {}
