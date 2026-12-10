@@ -126,13 +126,14 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   }
 
   async function removeItem(item) {
-    if (!window.confirm(`Remove “${cleanTitle(item.title)}” from your itinerary?`)) return;
+    const name = placeNames.names[item.id] || cleanTitle(item.title);
+    if (!window.confirm(`Remove “${name}” from your itinerary?`)) return;
     try {
       await deleteItem(trip.id, item.id);
       setSelectedItem(null);
       await reload();
       placeNames.refresh();
-      setNotice(`Removed “${cleanTitle(item.title)}”.`);
+      setNotice(`Removed “${name}”.`);
     } catch (failure) {
       setNotice(explainItemError(failure, { trip }));
     }
@@ -191,12 +192,13 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
           {openConflicts.length > 0 && (
             <section className="content-section">
               <h2>Clashes to fix</h2>
-              <ConflictTable conflicts={openConflicts} selectedConflictId={selectedConflict?.id} onConflictSelect={setSelectedConflict} />
+              <ConflictTable conflicts={openConflicts} selectedConflictId={selectedConflict?.id} onConflictSelect={setSelectedConflict}
+                placeNames={placeNames.names} />
             </section>
           )}
 
           {selectedItem && (
-            <ItineraryDetailModal item={selectedItem} placeName={placeNames.names[selectedItem.id]}
+            <ItineraryDetailModal item={selectedItem} placeName={placeNames.names[selectedItem.id]} placeNames={placeNames.names}
               namesLoading={placeNames.loading}
               attribution={placeNames.attribution} conflicts={selectedItemConflicts} {...resolution}
               onSuggestResolutions={resolution.suggestResolutions} onApplyResolution={resolution.applyConflictResolution}

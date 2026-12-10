@@ -64,6 +64,7 @@ function SuggestedResolutions({ conflict, item, otherTitle, suggestions, applyin
 
 function ItineraryDetailModal({ item,
                                 placeName,
+                                placeNames = {},
                                 namesLoading,
                                 attribution,
                                 conflicts,
@@ -155,7 +156,9 @@ function ItineraryDetailModal({ item,
           <div className="modal-conflicts">
             <h3>Conflicts with</h3>
             {conflicts.map(conflict => {
-              const otherTitle = (conflict.firstItemId === item.id ? conflict.secondItemTitle : conflict.firstItemTitle) || 'Untitled item';
+              const firstIsThis = conflict.firstItemId === item.id;
+              const otherId = firstIsThis ? conflict.secondItemId : conflict.firstItemId;
+              const otherTitle = placeNames[otherId] || (firstIsThis ? conflict.secondItemTitle : conflict.firstItemTitle) || 'Untitled item';
               const suggestions = resolutionSuggestions[conflict.id] || [];
               const showingSuggestions = visibleSuggestionConflictId === conflict.id && suggestions.length > 0;
               return (

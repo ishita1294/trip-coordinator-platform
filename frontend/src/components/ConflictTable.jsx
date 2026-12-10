@@ -4,7 +4,7 @@ function formatLabel(value) {
   return String(value || 'Unknown').replaceAll('_', ' ');
 }
 
-function ConflictTable({ conflicts, selectedConflictId, onConflictSelect }) {
+function ConflictTable({ conflicts, selectedConflictId, onConflictSelect, placeNames = {} }) {
   if (conflicts.length === 0) {
     return <p className="empty-message">No open conflicts found.</p>;
   }
@@ -29,8 +29,8 @@ function ConflictTable({ conflicts, selectedConflictId, onConflictSelect }) {
         >
           <span>{conflict.memberName || 'Unknown member'}</span>
           <span>{conflictTypeLabel(conflict.type)}</span>
-          <span>{conflict.firstItemTitle || 'Untitled item'}</span>
-          <span>{conflict.secondItemTitle || 'Untitled item'}</span>
+          <span>{placeNames[conflict.firstItemId] || conflict.firstItemTitle || 'Untitled item'}</span>
+          <span>{placeNames[conflict.secondItemId] || conflict.secondItemTitle || 'Untitled item'}</span>
           <span>{formatLabel(conflict.status)}</span>
         </button>
       ))}
