@@ -131,6 +131,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/trips/{id:[0-9]+}/explore",
                                 "/trips/{id:[0-9]+}/explore/bootstrap",
+                                "/trips/{id:[0-9]+}/explore/group",
                                 "/trips/{id:[0-9]+}/explore/context",
                                 "/trips/{id:[0-9]+}/explore/opportunities",
                                 "/trips/{id:[0-9]+}/explore/rest-plan",

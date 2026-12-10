@@ -9,6 +9,8 @@ import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceDestination;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
 import com.ishita.tripcoordinatorplatform.service.AssistantExploreSearch;
 import com.ishita.tripcoordinatorplatform.service.CodedStatusException;
+import com.ishita.tripcoordinatorplatform.service.GroupExploreService;
+import jakarta.validation.Valid;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,6 +22,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.web.server.ResponseStatusException;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.*;
 import org.springframework.http.*;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 
@@ -52,9 +55,10 @@ public class ExploreController {
     private final AssistantExploreSearch assistantSearch;
     private final ExploreRestPlanning restPlanning;
     private final ExplorePlanService plans;
+    private final GroupExploreService groupExplore;
     public ExploreController(ExploreService explore, ExploreLookups lookups, FreeTimeOpportunities opportunities,
             ExploreScenarios scenarios, AssistantExploreSearch assistantSearch, ExploreRestPlanning restPlanning,
-            ExplorePlanService plans, CurrentUser currentUser, TripAccessService access) {
+            ExplorePlanService plans, GroupExploreService groupExplore, CurrentUser currentUser, TripAccessService access) {
         this.currentUser = currentUser;
         this.access = access;
         this.explore = explore;
@@ -64,6 +68,7 @@ public class ExploreController {
         this.assistantSearch = assistantSearch;
         this.restPlanning = restPlanning;
         this.plans = plans;
+        this.groupExplore = groupExplore;
     }
     @PostMapping("/assistant-plan-context")
     public ResponseEntity<ExploreRequest> assistantPlanContext(@PathVariable Long tripId, @RequestParam String windowId,
@@ -175,12 +180,18 @@ public class ExploreController {
         var answer = explore.explore(tripId, request, actor, usePreferences);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(answer);
     }
+    @PostMapping("/group")
+    public ResponseEntity<GroupExploreService.Result> group(@PathVariable Long tripId,
+            @Valid @RequestBody GroupExploreService.Request request) {
+        var found = groupExplore.search(tripId, currentUser.require().getId(), request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(found);
+    }
     @ExceptionHandler({IllegalArgumentException.class, DateTimeException.class})
     public ResponseEntity<ProblemDetail> invalid(RuntimeException exception) {
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(
                 ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage()));
     }
-    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class})
     public ResponseEntity<ProblemDetail> malformed() {
         return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(
                 ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid EXPLORE request values"));
