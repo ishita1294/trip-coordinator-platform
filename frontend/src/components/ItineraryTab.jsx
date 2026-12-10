@@ -186,6 +186,7 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
             <div className="timeline">
               <ItineraryTimeline days={days} placeNames={placeNames.names} namesLoading={placeNames.loading}
                 together={data.together}
+                tripId={trip.id} userId={travellerId(trip)} onTimesChanged={reload}
                 conflictedItemIds={conflictedItemIds}
                 memberCount={isGroup ? trip.exploreMembers?.length : null} currentMemberId={trip.memberId}
                 highlightedItemIds={highlightedItemIds} selectedItemId={selectedItem?.id} onSelectItem={openItem}

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import FindForEveryone from './FindForEveryone.jsx';
 import ItineraryCard from './ItineraryCard.jsx';
 import { formatDay, formatTime, dateKey } from '../utils/dateFormat.js';
 import { dayZoneNote, overlapWarning } from '../utils/itineraryDays.js';
@@ -51,12 +53,14 @@ function withSharedRows(day, togetherDay) {
   for (const window of togetherDay.windows) {
     const match = findMatchingFreeRow(rows, window, zone);
     if (match >= 0) {
-      rows[match] = { ...rows[match], everyoneFree: true };
+      rows[match] = { ...rows[match], shared: window };
     } else {
       rows.push({
         kind: 'shared',
         at: window.localStart,
+        until: window.localEnd,
         label: sharedLabel(window, togetherDay.memberCount, zone),
+        shared: window.busy.length ? null : window,
       });
     }
   }
@@ -68,11 +72,11 @@ function togetherNotes(togetherDay) {
   return togetherDay.windows.length ? [] : ['No free time together'];
 }
 
-function TogetherLine({ text }) {
-  return <div className="itinerary-free"><span>{text}</span></div>;
+function TogetherLine({ text, children }) {
+  return <div className="itinerary-free"><span>{text}</span>{children}</div>;
 }
 
-function FreeTime({ window, everyoneFree, onFindThingsToDo }) {
+function FreeTime({ window, everyoneFree, onFindThingsToDo, children }) {
   const range = timeRange(window.localEarliestStart, window.localLatestEnd);
   return (
     <div className="itinerary-free">
@@ -80,28 +84,41 @@ function FreeTime({ window, everyoneFree, onFindThingsToDo }) {
       <button type="button" className="link-button" onClick={() => onFindThingsToDo(dateKey(window.localEarliestStart), window)}>
         Find things to do
       </button>
+      {children}
     </div>
   );
 }
 
 export default function ItineraryTimeline({
   days, together, placeNames = {}, namesLoading, conflictedItemIds, memberCount, currentMemberId,
-  highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay,
+  highlightedItemIds, selectedItemId, onSelectItem, onFindThingsToDo, onAddToDay, tripId, userId, onTimesChanged,
 }) {
+  const [changedDate, setChangedDate] = useState(null);
+  function timesChanged(date) {
+    setChangedDate(date);
+    onTimesChanged();
+  }
+  const timesChecked = date => setChangedDate(current => (current === date ? null : current));
   return days.map(day => {
     const itemCount = day.entries.filter(entry => entry.kind === 'item').length;
     const zoneNote = dayZoneNote(day);
     const togetherDay = together.find(entry => entry.date === day.date);
     const dayItems = day.entries.filter(entry => entry.kind === 'item').map(entry => entry.item);
     const rows = withSharedRows(day, togetherDay);
+    const searchFor = shared => shared && (
+      <FindForEveryone tripId={tripId} userId={userId} date={day.date} window={shared}
+        onTimesChanged={timesChanged} onTimesChecked={timesChecked} />
+    );
     const renderRow = entry => {
-      if (entry.kind === 'shared') return <TogetherLine key={`shared-${entry.at}`} text={entry.label} />;
+      if (entry.kind === 'shared') {
+        return <TogetherLine key={`shared-${entry.at}-${entry.until}`} text={entry.label}>{searchFor(entry.shared)}</TogetherLine>;
+      }
       if (entry.kind === 'free') {
         return <FreeTime
-          key={`free-${entry.window.id || entry.at}`}
+          key={`free-${entry.window.id || entry.at}-${entry.window.localLatestEnd}`}
           window={entry.window}
-          everyoneFree={entry.everyoneFree}
-          onFindThingsToDo={onFindThingsToDo} />;
+          everyoneFree={!!entry.shared}
+          onFindThingsToDo={onFindThingsToDo}>{searchFor(entry.shared)}</FreeTime>;
       }
       return <ItineraryCard key={entry.item.id} item={entry.item} placeName={placeNames[entry.item.id]}
         namesLoading={namesLoading} dayCity={day.city}
@@ -131,6 +148,7 @@ export default function ItineraryTimeline({
         )}
         {rows.length > 0 && <div className="itinerary-day-items">{rows.map(renderRow)}</div>}
         {togetherDay && togetherNotes(togetherDay).map(note => <TogetherLine key={note} text={note} />)}
+        {changedDate === day.date && <p role="status">Those free times have changed. These are the latest ones.</p>}
       </section>
     );
   });
