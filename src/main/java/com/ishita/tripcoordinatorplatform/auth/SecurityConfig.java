@@ -148,7 +148,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/invites",
                                 "/me/invites/{invite:[0-9]+}/accept", "/me/invites/{invite:[0-9]+}/decline").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/trips/{id:[0-9]+}/invites/{invite:[0-9]+}").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/proposals").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/proposals",
+                                "/trips/{id:[0-9]+}/free-together").authenticated()
                         .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/proposals",
                                 "/trips/{id:[0-9]+}/proposals/{proposal:[0-9]+}/withdraw",
                                 "/trips/{id:[0-9]+}/proposals/{proposal:[0-9]+}/agree",
