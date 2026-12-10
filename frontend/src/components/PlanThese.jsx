@@ -26,7 +26,7 @@ export function PickBox({ placeId, name, picks }) {
 }
 
 // Previews the ticked places as one plan, in tick order, and adds them together.
-export default function PlanThese({ tripId, windowId, startAt = null, timeZone, places, onAdded }) {
+export default function PlanThese({ tripId, windowId, startAt = null, startPlaceId = null, timeZone, places, onAdded }) {
   const destination = useDestination(tripId);
   const [preview, setPreview] = useState(null);
   const [submission, setSubmission] = useState(null);
@@ -43,7 +43,7 @@ export default function PlanThese({ tripId, windowId, startAt = null, timeZone, 
     setPreview(null);
     setSubmission(null);
     try {
-      const context = await readContext(tripId, windowId, startAt);
+      const context = await readContext(tripId, windowId, startAt, startPlaceId);
       const stops = places.map(place => ({ placeId: place.placeId, destinationId: Number(destinationId),
         visitMinutes: visitMinutesFor(place, context) }));
       const plan = { context, stops };

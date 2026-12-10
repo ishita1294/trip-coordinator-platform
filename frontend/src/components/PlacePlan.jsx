@@ -5,7 +5,7 @@ import {
   addPlan, DestinationChoice, previewChecked, previewEdit, readContext, STALE_NOTICE, submissionFor, useDestination, visitMinutesFor,
 } from './PlanSetup.jsx';
 
-export default function PlacePlan({ tripId, windowId, startAt = null, timeZone, place, onAdded }) {
+export default function PlacePlan({ tripId, windowId, startAt = null, startPlaceId = null, timeZone, place, onAdded }) {
   const destination = useDestination(tripId);
   const [preview, setPreview] = useState(null);
   const [submission, setSubmission] = useState(null);
@@ -19,7 +19,7 @@ export default function PlacePlan({ tripId, windowId, startAt = null, timeZone, 
     setPreview(null);
     setSubmission(null);
     try {
-      const context = await readContext(tripId, windowId, startAt);
+      const context = await readContext(tripId, windowId, startAt, startPlaceId);
       // A card from a reopened chat has no saved times: its start comes from the live plan.
       const stop = { placeId: place.placeId, destinationId: Number(destinationId), visitMinutes: visitMinutesFor(place, context) };
       if (startsAt) stop.visitAt = new Date(roundUpToFive(Date.parse(startsAt))).toISOString();

@@ -111,8 +111,22 @@ function zoneLabel(value, zone) {
   }
 }
 
+// Place names from the cards and details loaded in this chat.
+function namesInChat(placeCards, placeDetails) {
+  const names = new Map();
+  for (const shown of Object.values(placeCards)) {
+    for (const card of shown.cards) {
+      if (card.place?.placeId && card.name) names.set(card.place.placeId, card.name);
+    }
+  }
+  for (const [placeId, found] of Object.entries(placeDetails)) {
+    if (found.status === 'ready' && !names.has(placeId)) names.set(placeId, found.place.name);
+  }
+  return names;
+}
+
 function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
-  const { timeZone, windowId, startAt } = shown;
+  const { timeZone, windowId, startAt, startPlaceId } = shown;
   const cards = shown.cards.filter(card => card?.place?.placeId && typeof card.name === 'string');
   if (!cards.length) return null;
   const zoneText = zoneLabel(cards[0].place.visitStartsAt, timeZone);
@@ -132,8 +146,8 @@ function PlaceCards({ shown, tripId, picks, onPlanAdded }) {
         : <span>Times unavailable: the time zone is unknown</span>}
       {zoneText && <span>{openText(place)}</span>}
       {tripId != null && windowId && zoneText
-        && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} timeZone={timeZone} place={place}
-          onAdded={onPlanAdded} />}
+        && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} startPlaceId={startPlaceId} timeZone={timeZone}
+          place={place} onAdded={onPlanAdded} />}
     </li>)}</ul>
     <Credits attributions={cards.flatMap(card => card.attributions || [])} />
   </section>;
@@ -147,7 +161,8 @@ function Credits({ attributions }) {
       ? <a href={source.uri} target="_blank" rel="noreferrer">{source.name}</a> : source.name}</span>)}</p>;
 }
 
-function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, startAt, minutes, picks, onPlanAdded }) {
+function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId, windowId, startAt, startPlaceId, minutes, picks,
+  onPlanAdded }) {
   return <section className="assistant-places" aria-label="Suggested places">
     <p className="assistant-places-label">Google places</p>
     <ul>{placeIds.map(placeId => {
@@ -163,9 +178,9 @@ function SavedPlaces({ placeIds, labels, details, loading, onShowDetails, tripId
           && <a href={place.mapsUri} target="_blank" rel="noreferrer">Open in Google Maps</a>}
         {place && <Credits attributions={place.attributions || []} />}
         {found?.status === 'failed' && <span role="alert">Details could not be loaded.</span>}
-        {tripId != null && windowId && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} timeZone={null}
-          place={{ placeId, visitMinutes: minutes?.[placeId] }}
-          onAdded={onPlanAdded} />}
+        {tripId != null && windowId
+          && <PlacePlan tripId={tripId} windowId={windowId} startAt={startAt} startPlaceId={startPlaceId} timeZone={null}
+            place={{ placeId, visitMinutes: minutes?.[placeId] }} onAdded={onPlanAdded} />}
         {!place && !loading && onShowDetails
           && <button type="button" disabled={found?.status === 'loading'} onClick={() => onShowDetails(placeId)}>
           {found?.status === 'loading' ? 'Loading…' : 'Show details'}</button>}
@@ -180,7 +195,7 @@ function pickedPlace(placeId, shown, message) {
 }
 
 function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId = null, details = {}, loading = false, onShowDetails = null,
-  onPlanAdded = null, onPlanChanged = null }) {
+  onPlanAdded = null, onPlanChanged = null, conversationNames = null }) {
   const picks = usePicks();
   let content = message.content;
   let sources = [];
@@ -195,6 +210,10 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId
         : ref.includes('original document') ? 'Original document' : 'Saved booking'))];
     }
   }
+  // Live cards carry the window they were found for; a reopened message has it saved with the answer.
+  const placesWindow = shown.cards.length > 0
+    ? { windowId: shown.windowId, startAt: shown.startAt, startPlaceId: shown.startPlaceId }
+    : { windowId: message.placesWindowId, startAt: message.placesStartAt, startPlaceId: message.placesStartPlaceId };
   const savedIds = message.role === 'ASSISTANT' && shown.cards.length === 0 ? message.placeIds || [] : [];
   // A schedule answer has no Explore window, so its unnamed stops are labelled like the itinerary's.
   const itineraryAnswer = !message.placesWindowId && shown.cards.length === 0;
@@ -207,12 +226,11 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId
       && <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />}
     {savedIds.length > 0 && !itineraryAnswer && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
       && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, picks, onPlanAdded,
-        windowId: message.placesWindowId, startAt: message.placesStartAt, minutes: message.visitMinutes }} />}
+        ...placesWindow, minutes: message.visitMinutes }} />}
     {message.changes?.length > 0 && <AssistantChanges changes={message.changes} conversationId={conversationId}
-      placeName={placeId => labels.get(placeId) ?? 'this place'} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} />}
-    {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone}
-      windowId={shown.cards.length > 0 ? shown.windowId : message.placesWindowId}
-      startAt={shown.cards.length > 0 ? shown.startAt : message.placesStartAt}
+      placeName={placeId => conversationNames?.get(placeId) ?? labels.get(placeId) ?? 'this place'}
+      onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} />}
+    {picks.picked.length >= 2 && <PlanThese tripId={tripId} timeZone={shown.timeZone} {...placesWindow}
       places={picks.picked.map(id => pickedPlace(id, shown, message))} onAdded={onPlanAdded} />}</>;
 }
 
@@ -340,6 +358,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
       setPlaceCards(previous => ({
         ...previous, [result.assistantMessage.sequence]: {
           cards: result.places, timeZone: result.placesTimeZone, windowId: result.placesWindowId, startAt: result.placesStartAt,
+          startPlaceId: result.placesStartPlaceId,
         },
       }));
     }
@@ -500,6 +519,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     onNewChat();
   }
 
+  const conversationNames = namesInChat(placeCards, placeDetails);
+
   return <div className="assistant-chat">
     <header><div><p className="assistant-caption">Ask about your bookings, or find places for your free time.</p></div>
       <button type="button" className="assistant-new" onClick={startNewChat}>New chat</button></header>
@@ -510,7 +531,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
         <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} conversationId={activeId.current} details={placeDetails}
-          loading={namesPending(message)}
+          conversationNames={conversationNames} loading={namesPending(message)}
           onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
         <span className="assistant-speaker">You · sending</span><div className="assistant-message-text">{optimisticText}</div></article>}

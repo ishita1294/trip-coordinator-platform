@@ -49,9 +49,10 @@ const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/
 
 export const readDestinations = (tripId, signal) => request(`${trip(tripId)}/destinations`, signal);
 export const readItems = (tripId, signal) => request(`${trip(tripId)}/itinerary/items`, signal);
-export const readPlanContext = (tripId, windowId, startAt, signal) => request(
+export const readPlanContext = (tripId, windowId, startAt, startPlaceId, signal) => request(
   `${trip(tripId)}/explore/assistant-plan-context?windowId=${encodeURIComponent(windowId)}`
-    + (startAt ? `&startAt=${encodeURIComponent(startAt)}` : ''), signal, { method: 'POST' });
+    + (startAt ? `&startAt=${encodeURIComponent(startAt)}` : '')
+    + (startPlaceId ? `&startPlaceId=${encodeURIComponent(startPlaceId)}` : ''), signal, { method: 'POST' });
 export const previewPlan = (tripId, plan, signal) => request(`${trip(tripId)}/explore/plan/preview`, signal, post(plan));
 export const applyPlan = (tripId, submission, signal) => request(`${trip(tripId)}/explore/plan/apply`, signal, post(submission));
 
