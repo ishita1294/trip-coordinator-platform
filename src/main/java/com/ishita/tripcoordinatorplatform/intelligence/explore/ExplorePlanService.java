@@ -356,6 +356,9 @@ public class ExplorePlanService {
 
     /** The visit as the plan will check it (start up, end down to 5-minute marks, not past closing); empty when too short or shut. */
     public static Optional<PlanTimes> planTimes(PlaceCandidate place, Instant start, Instant end) {
+        // With no route there or back, a conditional visit has no times to plan.
+        if (start == null || end == null)
+            return Optional.empty();
         Instant begins = VisitTimes.roundUpToFiveMinutes(start);
         Instant ends = VisitTimes.roundDownToFiveMinutes(end);
         var hours = place.hours();
