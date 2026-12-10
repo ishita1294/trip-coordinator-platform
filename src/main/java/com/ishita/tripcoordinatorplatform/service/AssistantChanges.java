@@ -1,6 +1,7 @@
 package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.assistant.AssistantModelContract.SuggestedChange;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreWindow;
 import com.ishita.tripcoordinatorplatform.auth.CoreTripOperations;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanService;
@@ -8,6 +9,7 @@ import com.ishita.tripcoordinatorplatform.model.ActivityStatus;
 import com.ishita.tripcoordinatorplatform.model.AIMessageChange;
 import com.ishita.tripcoordinatorplatform.model.AIMessageChange.Kind;
 import com.ishita.tripcoordinatorplatform.model.AIMessageChange.Status;
+import com.ishita.tripcoordinatorplatform.model.Destination;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.model.Trip;
 import com.ishita.tripcoordinatorplatform.repository.AIMessageChangeRepository;
@@ -18,10 +20,14 @@ import com.ishita.tripcoordinatorplatform.response.AIConversationResponse.Change
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -44,11 +50,12 @@ public class AssistantChanges {
     private final ItineraryItemParticipantService participants;
     private final ActivityService activities;
     private final CoreTripOperations operations;
+    private final ShownPlaceWindows shownWindows;
 
     public AssistantChanges(AIConversationService conversations, AIMessageChangeRepository changes,
             TripAccessService access, TripRepository trips, DestinationRepository destinations, ItineraryItemRepository items,
             ItineraryItemService itemService, ItineraryItemParticipantService participants, ActivityService activities,
-            CoreTripOperations operations) {
+            CoreTripOperations operations, ShownPlaceWindows shownWindows) {
         this.conversations = conversations;
         this.changes = changes;
         this.access = access;
@@ -59,6 +66,7 @@ public class AssistantChanges {
         this.participants = participants;
         this.activities = activities;
         this.operations = operations;
+        this.shownWindows = shownWindows;
     }
 
     public record Checked(List<AIMessageChange.Draft> kept, Map<String, Integer> dropped) {}
@@ -82,13 +90,30 @@ public class AssistantChanges {
     private AIMessageChange.Draft draft(Trip trip, Long actor, SuggestedChange change, LookupHistory history) {
         var kind = Kind.valueOf(change.kind().name());
         if (kind == Kind.ADD_PLACE) {
-            if (change.placeId() == null || !history.offeredPlaces.containsKey(change.placeId()) || history.offeredTimeZone == null)
-                throw refuse("PLACE_NOT_OFFERED", "That place was not suggested in this answer.");
-            var start = time(change.startAt());
-            var end = time(change.endAt());
+            var windows = windowsOf(trip.getId(), actor, change.placeId(), history);
+            if (windows.isEmpty())
+                throw refuse("PLACE_NOT_OFFERED", "That place was not suggested in this conversation.");
+            // time() refuses text that is neither an HH:mm time nor a full date and time.
+            if (parseClock(change.startAt()) == null)
+                time(change.startAt());
+            if (parseClock(change.endAt()) == null)
+                time(change.endAt());
+            if (needsDay(windows, change))
+                throw refuse("AMBIGUOUS_DAY", "A time without a date does not say which day's free time to use.");
+            Placed placed = null;
+            for (var candidate : windows) {
+                placed = placeInWindow(candidate, change.startAt(), change.endAt()).orElse(null);
+                if (placed != null)
+                    break;
+            }
+            if (placed == null)
+                throw refuse("OUTSIDE_WINDOW", "The time must be inside the free time the place was suggested for.");
+            var start = placed.start();
+            var end = placed.end();
+            var window = placed.window();
             requireTimes(trip, start, end);
             Long destinationId = destinationFor(trip.getId(), start.toLocalDate());
-            return new AIMessageChange.Draft(trip.getId(), kind, null, change.placeId(), destinationId, start, end, history.offeredTimeZone);
+            return new AIMessageChange.Draft(trip.getId(), kind, null, change.placeId(), destinationId, start, end, window.timeZone());
         }
         var entry = change.itemId() == null ? null : history.itineraryItems.get(change.itemId());
         if (entry == null)
@@ -102,16 +127,27 @@ public class AssistantChanges {
         return new AIMessageChange.Draft(trip.getId(), kind, entry.itemId(), null, null, start, end, entry.timeZone());
     }
 
-    // The window's destination is the one the day falls in; a trip with a single destination always uses it.
-    private Long destinationFor(Long tripId, LocalDate day) {
-        var all = destinations.findByTrip_Id(tripId);
-        var covering = all.stream().filter(d -> !day.isBefore(d.getArrivalDate())
-                && (d.getDepartureDate() == null || !day.isAfter(d.getDepartureDate()))).toList();
-        var usable = covering.isEmpty() && all.size() == 1 ? all : covering;
-        if (usable.isEmpty())
-            throw refuse("NO_DESTINATION", "No destination of this trip covers that day.");
-        return usable.getFirst().getId();
+    // A time with no date is ambiguous when the place was offered for windows on different days.
+    private static boolean needsDay(List<ExploreWindow> windows, SuggestedChange change) {
+        boolean severalDays = windows.stream().map(w -> w.localStart().toLocalDate()).distinct().count() > 1;
+        return severalDays && (parseClock(change.startAt()) != null || parseClock(change.endAt()) != null);
     }
+
+    // A place offered this turn has its window kept; one from an earlier message is looked up from that message.
+    private List<ExploreWindow> windowsOf(Long tripId, Long actor, String placeId, LookupHistory history) {
+        if (placeId == null)
+            return List.of();
+        if (history.offeredWindow != null && history.offeredPlaces.containsKey(placeId))
+            return List.of(history.offeredWindow);
+        return shownWindows.windowsFor(tripId, actor, history.id, placeId);
+    }
+
+    private Long destinationFor(Long tripId, LocalDate day) {
+        return DestinationDays.covering(destinations.findByTrip_Id(tripId), day).map(Destination::getId)
+                .orElseThrow(() -> refuse("NO_DESTINATION", "No destination of this trip covers that day."));
+    }
+
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
 
     private static LocalDateTime time(String text) {
         if (text == null)
@@ -121,6 +157,37 @@ public class AssistantChanges {
         } catch (DateTimeParseException invalid) {
             throw refuse("BAD_TIME", "The time is not a valid date and time.");
         }
+    }
+
+    // Null when the text is not an HH:mm time.
+    private static LocalTime parseClock(String text) {
+        if (text == null)
+            return null;
+        try {
+            return LocalTime.parse(text, CLOCK);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    private record Placed(ExploreWindow window, LocalDateTime start, LocalDateTime end) {}
+
+    // A bare clock time uses the window's day; an end before the start rolls to the next day.
+    private static Optional<Placed> placeInWindow(ExploreWindow window, String startText, String endText) {
+        var start = resolve(startText, window.localStart().toLocalDate());
+        if (parseClock(startText) != null && start.isBefore(window.localStart()))
+            start = start.plusDays(1);
+        var end = resolve(endText, start.toLocalDate());
+        if (!end.isAfter(start) && parseClock(endText) != null)
+            end = end.plusDays(1);
+        if (start.isBefore(window.localStart()) || end.isAfter(window.localEnd()))
+            return Optional.empty();
+        return Optional.of(new Placed(window, start, end));
+    }
+
+    private static LocalDateTime resolve(String text, LocalDate day) {
+        var at = parseClock(text);
+        return at == null ? time(text) : day.atTime(at);
     }
 
     private static void requireTimes(Trip trip, LocalDateTime start, LocalDateTime end) {

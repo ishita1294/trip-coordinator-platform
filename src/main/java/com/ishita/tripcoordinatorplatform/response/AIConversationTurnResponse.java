@@ -9,7 +9,8 @@ import java.util.UUID;
 // places are Google content, so only the live reply carries them.
 public record AIConversationTurnResponse(UUID requestId, Status status, AIConversationResponse.Message userMessage,
         AIConversationResponse.Message assistantMessage, String errorCode, Instant createdAt, Instant completedAt,
-        List<ExploreCard> places, String placesWindowId, String placesStartAt, String placesTimeZone, List<String> options) {
+        List<ExploreCard> places, String placesWindowId, String placesStartAt, String placesStartPlaceId, String placesTimeZone,
+        List<String> options) {
     public AIConversationTurnResponse {
         places = List.copyOf(places);
         options = List.copyOf(options);
@@ -18,11 +19,12 @@ public record AIConversationTurnResponse(UUID requestId, Status status, AIConver
     // Options aren't persisted.
     public AIConversationTurnResponse withOptions(List<String> choices) {
         return new AIConversationTurnResponse(requestId, status, userMessage, assistantMessage, errorCode, createdAt, completedAt, places,
-                placesWindowId, placesStartAt, placesTimeZone, choices);
+                placesWindowId, placesStartAt, placesStartPlaceId, placesTimeZone, choices);
     }
 
-    public AIConversationTurnResponse withPlaces(List<ExploreCard> cards, String windowId, String startAt, String timeZone) {
+    public AIConversationTurnResponse withPlaces(List<ExploreCard> cards, String windowId, String startAt, String startPlaceId,
+            String timeZone) {
         return new AIConversationTurnResponse(requestId, status, userMessage, assistantMessage, errorCode, createdAt, completedAt, cards,
-                windowId, startAt, timeZone, options);
+                windowId, startAt, startPlaceId, timeZone, options);
     }
 }

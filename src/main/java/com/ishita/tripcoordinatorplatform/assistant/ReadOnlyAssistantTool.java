@@ -20,6 +20,9 @@ import java.util.Map;
 public final class ReadOnlyAssistantTool {
     public static final int MAX_WINDOW_ID_LENGTH = 200;
 
+    public static final int MIN_START_FROM_LENGTH = 2;
+    public static final int MAX_START_FROM_LENGTH = 120;
+
     public static final int MAX_ITINERARY_ITEMS = 60;
 
     private ReadOnlyAssistantTool() {}
@@ -27,12 +30,17 @@ public final class ReadOnlyAssistantTool {
     public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch, ReadItinerary {}
 
     // startAt is a 24-hour "HH:mm" local to the window; the search checks it. A null activity means no filter.
-    public record ExploreSearch(String windowId, String startAt, ExplorePreference activity) implements Call {
+    public record ExploreSearch(String windowId, String startAt, ExplorePreference activity, String startFrom) implements Call {
         public ExploreSearch {
             if (windowId != null && (windowId.isBlank() || windowId.length() > MAX_WINDOW_ID_LENGTH))
                 throw new IllegalArgumentException("Invalid free-time window ID");
             if (startAt != null && (startAt.isBlank() || startAt.length() > 10))
                 throw new IllegalArgumentException("Invalid start time");
+            if (startFrom != null) {
+                startFrom = startFrom.trim();
+                if (startFrom.length() < MIN_START_FROM_LENGTH || startFrom.length() > MAX_START_FROM_LENGTH)
+                    throw new IllegalArgumentException("Invalid starting point");
+            }
         }
     }
 
@@ -70,7 +78,9 @@ public final class ReadOnlyAssistantTool {
 
     public record ExploreOutcome(ExploreStatus status, String windowId, String timeZone, List<ExploreWindow> windows,
             List<ExplorePlace> places, List<String> warnings, @JsonIgnore List<ExploreCard> cards,
-            Map<String, Integer> leftOut, boolean startedFromHotel) implements Result {
+            Map<String, Integer> leftOut, boolean startedFromHotel,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String startPlaceId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ExploreWindow window) implements Result {
         public ExploreOutcome {
             windows = List.copyOf(windows);
             places = List.copyOf(places);
@@ -115,7 +125,8 @@ public final class ReadOnlyAssistantTool {
 
     public record Information(BookingInformation value, Long tripId) implements Result {}
 
-    public enum Error { INVALID_ARGUMENT, NOT_FOUND, FORBIDDEN, CONFLICT, UNAVAILABLE, NO_FREE_TIME, NO_START_POINT, LIMIT_REACHED }
+    public enum Error { INVALID_ARGUMENT, NOT_FOUND, FORBIDDEN, CONFLICT, UNAVAILABLE, NO_FREE_TIME, NO_START_POINT, START_NOT_FOUND,
+            LIMIT_REACHED }
 
     public record Failure(Error code, String message) implements Result {}
 }

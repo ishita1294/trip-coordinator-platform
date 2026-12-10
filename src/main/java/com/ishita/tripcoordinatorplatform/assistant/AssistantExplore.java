@@ -49,9 +49,16 @@ public final class AssistantExplore {
     private AssistantExplore() {}
 
     public static Optional<ExploreRequest> request(Long actorId, FreeTimeOpportunities.Opportunity window, String scheduleRevision,
-            TravellerPreferences preferences, Instant now, ExploreRequest.StartContext startContext, Reservation hotel) {
-        Coordinates start = startPoint(window);
-        String placeId = start == null ? addedPlaceId(window) : null;
+            TravellerPreferences preferences, Instant now, ExploreRequest.StartContext startContext, Reservation hotel,
+            String startPlaceId) {
+        // A start the traveller named replaces whatever the itinerary would give.
+        Coordinates start = null;
+        String placeId = startPlaceId;
+        if (placeId == null) {
+            start = startPoint(window);
+            if (start == null)
+                placeId = addedPlaceId(window);
+        }
         if (start == null && placeId == null && hotel != null) {
             var saved = hotel.getStructuredLocation();
             if (saved != null && saved.getLatitude() != null && saved.getLongitude() != null)
@@ -100,8 +107,8 @@ public final class AssistantExplore {
     }
 
     // `dropped` gets a count for each reason a returned visit was left out, for the search's log line.
-    public static ExploreOutcome result(ExploreResponse response, String windowId, String timeZone, Map<String, Integer> dropped,
-            boolean startedFromHotel) {
+    public static ExploreOutcome result(ExploreResponse response, ExploreWindow window, String startPlaceId,
+            Map<String, Integer> dropped, boolean startedFromHotel) {
         var visits = new ArrayList<>(response.feasible());
         visits.addAll(response.conditional());
         var places = new ArrayList<ExplorePlace>();
@@ -140,8 +147,8 @@ public final class AssistantExplore {
         var status = ExploreStatus.FOUND;
         if (places.isEmpty())
             status = ExploreStatus.NOTHING_FITS;
-        return new ExploreOutcome(status, windowId, timeZone, List.of(), places, warnings(response, cards), cards, leftOut(response),
-                startedFromHotel);
+        return new ExploreOutcome(status, window.id(), window.timeZone(), List.of(), places, warnings(response, cards), cards,
+                leftOut(response), startedFromHotel, startPlaceId, window);
     }
 
     // A long window is not filled: the visit is cut to the usual length when the place is still open for all of it.

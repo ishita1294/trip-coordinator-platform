@@ -15,5 +15,9 @@ public interface AIMessagePlaceRepository extends Repository<AIMessagePlace, Lon
             + "and p.message.placesWindowId = :windowId order by p.message.id desc, p.position asc")
     List<String> placeIdsShownFor(@Param("conversationId") UUID conversationId, @Param("windowId") String windowId);
 
+    @Query("select distinct p.message.placesWindowId from AIMessagePlace p where p.message.conversation.id = :conversationId "
+            + "and p.placeId = :placeId and p.message.placesWindowId is not null")
+    List<String> windowIdsShown(@Param("conversationId") UUID conversationId, @Param("placeId") String placeId);
+
     List<AIMessagePlace> findByMessage_IdInOrderByMessage_IdAscPositionAsc(Collection<Long> messageIds);
 }

@@ -72,6 +72,11 @@ final class LookupRunner {
         };
         try {
             return result = tools.execute(history.tripId, history.id, call);
+        } catch (RuntimeException failure) {
+            // Not the message: it can hold user text or place names.
+            log.warn("Ask AI stage={} operation={} requestId={} failure={}", revalidation ? "revalidation_read" : "tool",
+                    operation, history.claim.turn().requestId(), failure.getClass().getSimpleName());
+            throw failure;
         } finally {
             log.info("Ask AI stage={} operation={} requestId={} durationMs={} outcome={}", revalidation ? "revalidation_read" : "tool",
                     operation, history.claim.turn().requestId(), elapsed(started),
@@ -160,6 +165,7 @@ final class LookupRunner {
             return outcome.status() != ExploreStatus.CHOOSE_WINDOW;
         if (!(result instanceof Failure failure))
             return false;
-        return failure.code() == ReadOnlyAssistantTool.Error.UNAVAILABLE || failure.code() == ReadOnlyAssistantTool.Error.CONFLICT;
+        return failure.code() == ReadOnlyAssistantTool.Error.UNAVAILABLE || failure.code() == ReadOnlyAssistantTool.Error.CONFLICT
+                || failure.code() == ReadOnlyAssistantTool.Error.START_NOT_FOUND;
     }
 }

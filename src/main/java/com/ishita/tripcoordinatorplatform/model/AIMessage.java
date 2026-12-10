@@ -17,13 +17,12 @@ public class AIMessage {
     @Column(nullable=false,updatable=false) private Instant createdAt;
     @Column(name="places_window_id",updatable=false,length=200) private String placesWindowId;
     @Column(name="places_start_at",updatable=false,length=5) private String placesStartAt;
+    @Column(name="places_start_place_id",updatable=false) private String placesStartPlaceId;
     protected AIMessage() {}
-    public AIMessage(AIConversation conversation,long sequence,Role role,String content){
-        this(conversation,sequence,role,content,null,null);
-    }
-    public AIMessage(AIConversation conversation,long sequence,Role role,String content,String placesWindowId,String placesStartAt){
+    public AIMessage(AIConversation conversation,long sequence,Role role,String content,String placesWindowId,String placesStartAt,
+            String placesStartPlaceId){
         this.conversation=conversation;this.sequence=sequence;this.role=role;this.content=content;createdAt=Instant.now();
-        this.placesWindowId=placesWindowId;this.placesStartAt=placesStartAt;
+        this.placesWindowId=placesWindowId;this.placesStartAt=placesStartAt;this.placesStartPlaceId=placesStartPlaceId;
     }
     public Long getId(){return id;}
     public long getSequence(){return sequence;}
@@ -32,4 +31,5 @@ public class AIMessage {
     public Instant getCreatedAt(){return createdAt;}
     public String getPlacesWindowId(){return placesWindowId;}
     public String getPlacesStartAt(){return placesStartAt;}
+    public String getPlacesStartPlaceId(){return placesStartPlaceId;}
 }

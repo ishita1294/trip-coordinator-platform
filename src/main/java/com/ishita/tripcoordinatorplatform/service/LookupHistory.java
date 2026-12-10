@@ -11,6 +11,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Discov
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreCard;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreWindow;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Information;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ItineraryRead;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
@@ -52,7 +53,7 @@ final class LookupHistory {
     final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
     // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
     final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
-    // Place ids of Explore stops read from the itinerary this turn; they have no card and no name here.
+    // Place ids of Explore stops from the itinerary this turn and any start the traveller named; they have no card or name here.
     final Set<String> itineraryPlaces = new LinkedHashSet<>();
     // Items readItinerary returned this turn, by id; a suggested change may only name one of these.
     final Map<Long, ReadOnlyAssistantTool.ItineraryEntry> itineraryItems = new LinkedHashMap<>();
@@ -62,6 +63,10 @@ final class LookupHistory {
     String offeredWindowId;
     String offeredStartAt;
     String offeredTimeZone;
+    // The window the offered places were searched for; a change adding one must fit inside it.
+    ExploreWindow offeredWindow;
+    // The start place a startFrom search used, kept with the saved places so "Plan this" starts from the same place.
+    String offeredStartPlaceId;
     boolean exploreSearched;
     // The step shown while the model works on after the last lookup.
     AssistantProgress.Stage afterLookup = AssistantProgress.Stage.CHECKING;
@@ -153,9 +158,16 @@ final class LookupHistory {
                     itineraryPlaces.add(item.placeId());
             }
         } else if (result instanceof ExploreOutcome outcome) {
-            offeredWindowId = outcome.windowId();
-            offeredStartAt = outcome.windowId() != null && call instanceof ExploreSearch search ? search.startAt() : null;
-            offeredTimeZone = outcome.timeZone();
+            if (outcome.startPlaceId() != null)
+                itineraryPlaces.add(outcome.startPlaceId());
+            // A window list is not a search: it must not wipe the window the offered places were found for.
+            if (outcome.windowId() != null) {
+                offeredWindowId = outcome.windowId();
+                offeredStartAt = call instanceof ExploreSearch search ? search.startAt() : null;
+                offeredTimeZone = outcome.timeZone();
+                offeredWindow = outcome.window();
+                offeredStartPlaceId = outcome.startPlaceId();
+            }
             var shown = new HashSet<String>();
             outcome.places().forEach(place -> shown.add(place.placeId()));
             for (var card : outcome.cards())

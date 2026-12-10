@@ -102,9 +102,13 @@ final class AnswerChecker {
                 answer += "\n\nSources: " + String.join("; ", citations) + ".";
             var placeIds = citedPlaceIds(reply, answer);
             checkPlaceReferences(placeIds, answer);
-            var shownPlaces = placeIds.stream().filter(history.offeredPlaces::containsKey).map(history.offeredPlaces::get).toList();
+            // Cited places with no card are saved without a window, so their names survive a reopen.
+            var cited = placeIds.stream().filter(id -> !id.equals(history.offeredStartPlaceId)).toList();
+            var offeredIds = cited.stream().filter(history.offeredPlaces::containsKey).toList();
+            var shownPlaces = offeredIds.stream().map(history.offeredPlaces::get).toList();
             var windowId = shownPlaces.isEmpty() ? null : history.offeredWindowId;
             var startAt = shownPlaces.isEmpty() ? null : history.offeredStartAt;
+            var startPlaceId = shownPlaces.isEmpty() ? null : history.offeredStartPlaceId;
             if (!history.offeredPlaces.isEmpty())
                 log.info("Ask AI explore cited requestId={} offered={} cited={}", history.claim.turn().requestId(),
                         history.offeredPlaces.size(), shownPlaces.size());
@@ -113,9 +117,9 @@ final class AnswerChecker {
             long persistenceStarted = System.nanoTime();
             try {
                 var result = turns.finish(history.tripId, history.id, history.actor, history.claim.turn().requestId(), answer, context,
-                        placeIds, windowId, startAt, visitMinutes(shownPlaces), changes);
+                        offeredIds.isEmpty() ? cited : offeredIds, windowId, startAt, visitMinutes(shownPlaces), changes, startPlaceId);
                 saved = true;
-                return result.withPlaces(shownPlaces, windowId, startAt, history.offeredTimeZone)
+                return result.withPlaces(shownPlaces, windowId, startAt, startPlaceId, history.offeredTimeZone)
                         .withOptions(reply.options());
             } finally {
                 log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
