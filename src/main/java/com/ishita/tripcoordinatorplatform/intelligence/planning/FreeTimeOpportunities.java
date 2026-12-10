@@ -57,8 +57,9 @@ public class FreeTimeOpportunities {
         /** Codes screens use instead of reading the reason wording. */
         public static final String RESOLVE_TIMEZONE = "RESOLVE_TIMEZONE";
         public static final String REST_TIME = "REST_TIME";
+        public static final String UNASSIGNED_PLAN = "UNASSIGNED_PLAN";
 
-        /** One sentence about the window; the code is set only for sentences a screen shows in a place of its own. */
+        /** One sentence about the window; code is set only if other code checks for it. */
         public record Reason(String code, String text) {
             static Reason plain(String text) {
                 return new Reason(null, text);
@@ -168,17 +169,27 @@ public class FreeTimeOpportunities {
         return new Snapshot(new Schedule(schedule.tripId(), schedule.userId(), schedule.tripStart(), schedule.tripEnd(),
                 revision(schedule.revision() + unassigned), now,
                 schedule.opportunities().stream().map(o -> {
-                    var relevant = unassigned.stream()
-                            .filter(i -> o.earliestStart() == null || o.latestEnd() == null || i.start() == null
-                                    || (i.start().toInstant(ZoneOffset.MAX).isBefore(o.latestEnd())
-                                            && (i.end() == null || i.end().toInstant(ZoneOffset.MIN).isAfter(o.earliestStart()))))
-                            .toList();
+                    var relevant = unassigned.stream().filter(i -> mayOverlap(i, o)).toList();
                     return relevant.isEmpty() ? o
                             : o.withStatus("CLARIFICATION_REQUIRED")
-                                    .withNote(Opportunity.Reason.plain(overlapReason(relevant)));
+                                    .withNote(new Opportunity.Reason(Opportunity.UNASSIGNED_PLAN,
+                                            overlapReason(relevant)));
                 }).toList(),
                 appendAll(schedule.warnings(), unassignedWarnings(unassigned)),
                 schedule.hours(), schedule.hoursVersion()), assigned, clarifications);
+    }
+
+    private static boolean mayOverlap(CommitmentReader.Unassigned item, Opportunity window) {
+        if (item.start() == null)
+            return true;
+        if (window.earliestStart() == null || window.latestEnd() == null) {
+            LocalDate firstDay = item.start().toLocalDate();
+            LocalDate lastDay = item.end() == null ? firstDay : item.end().toLocalDate();
+            return !firstDay.isAfter(window.localLatestEnd().toLocalDate()) && !lastDay.isBefore(window.localDate());
+        }
+        // The item has no zone, so it is compared at the widest offsets it could have.
+        return item.start().toInstant(ZoneOffset.MAX).isBefore(window.latestEnd())
+                && (item.end() == null || item.end().toInstant(ZoneOffset.MIN).isAfter(window.earliestStart()));
     }
 
     public static Schedule derive(Long tripId, Long userId, LocalDate tripStart, LocalDate tripEnd, List<CommitmentReader.Scheduled> facts,
