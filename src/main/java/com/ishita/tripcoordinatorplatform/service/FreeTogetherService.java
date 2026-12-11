@@ -25,8 +25,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -105,7 +107,16 @@ public class FreeTogetherService {
         return read(actorId, tripId, now).days();
     }
 
+    /** Like forTrip, but only these members have to be free. */
+    public List<Day> forMembers(Long actorId, Long tripId, Set<Long> userIds, Instant now) {
+        return read(actorId, tripId, userIds::contains, now).days();
+    }
+
     public FreeDaysWithSchedules read(Long actorId, Long tripId, Instant now) {
+        return read(actorId, tripId, userId -> true, now);
+    }
+
+    private FreeDaysWithSchedules read(Long actorId, Long tripId, Predicate<Long> hasToBeFree, Instant now) {
         if (access.requireMember(tripId, actorId).getTrip().getTripType() != TripType.GROUP) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Free time together is only for group trips");
         }
@@ -113,12 +124,13 @@ public class FreeTogetherService {
                 .sorted(Comparator.comparing(TripMember::getId))
                 .map(member -> readMember(tripId, member, now))
                 .toList();
+        List<Member> needed = group.stream().filter(member -> hasToBeFree.test(member.userId())).toList();
         // Use all trip dates: a fully booked day has no free windows but should still be listed.
         var dates = group.stream().flatMap(member -> member.tripDates().stream())
                 .collect(Collectors.toCollection(TreeSet::new));
         String tripZone = mostCommonZone(group.stream().flatMap(Member::zones));
         var days = dates.stream()
-                .map(date -> buildDay(date, group, tripZone, now))
+                .map(date -> buildDay(date, group, needed, tripZone, now))
                 .filter(Objects::nonNull)
                 .toList();
         return new FreeDaysWithSchedules(days, group.stream().collect(Collectors.toMap(Member::userId, Member::snapshot,
@@ -133,34 +145,35 @@ public class FreeTogetherService {
                 snapshot.commitments(), tripDates, schedule.opportunities().stream().collect(Collectors.groupingBy(Opportunity::localDate)));
     }
 
-    private static Day buildDay(LocalDate date, List<Member> group, String tripZone, Instant now) {
-        String dayZone = mostCommonZone(group.stream()
+    private static Day buildDay(LocalDate date, List<Member> everyone, List<Member> needed, String tripZone, Instant now) {
+        // The zone comes from everyone, since the members who have to be free may not have one saved.
+        String dayZone = mostCommonZone(everyone.stream()
                 .filter(member -> member.hasZoneOn(date))
                 .flatMap(member -> member.on(date).stream())
                 .map(Opportunity::timeZone));
         String zone = dayZone != null ? dayZone : tripZone;
-        if (zone != null && isOver(date, group, ZoneId.of(zone), now)) {
+        if (zone != null && isOver(date, needed, ZoneId.of(zone), now)) {
             return null;
         }
-        var cantTell = group.stream().flatMap(member -> cantTell(member, date, zone).stream()).toList();
+        var cantTell = needed.stream().flatMap(member -> cantTell(member, date, zone).stream()).toList();
         if (!cantTell.isEmpty()) {
-            return new Day(date, zone, group.size(), List.of(), cantTell);
+            return new Day(date, zone, needed.size(), List.of(), cantTell);
         }
         // Nobody has a plan or a saved zone anywhere on the trip, so there are no times to compare.
         if (zone == null) {
             return null;
         }
-        var free = group.stream().map(member -> slots(member, date, ZoneId.of(zone), now)).toList();
+        var free = needed.stream().map(member -> slots(member, date, ZoneId.of(zone), now)).toList();
         List<Slot> overlapping = free.stream().reduce(FreeTogetherService::overlap).orElseThrow();
         List<Slot> shared = overlapping.stream().filter(Slot::longEnough).toList();
         // With two people, a partial window would just be one person on their own.
-        if (shared.isEmpty() && group.size() == 2) {
-            return new Day(date, zone, group.size(), List.of(), List.of());
+        if (shared.isEmpty() && needed.size() == 2) {
+            return new Day(date, zone, needed.size(), List.of(), List.of());
         }
         List<Window> windows = shared.isEmpty()
-                ? bestPartial(group, free, ZoneId.of(zone))
-                : shared.stream().map(slot -> toWindow(slot, ZoneId.of(zone), group.size(), List.of())).toList();
-        return new Day(date, zone, group.size(), windows, List.of());
+                ? bestPartial(needed, free, ZoneId.of(zone))
+                : shared.stream().map(slot -> toWindow(slot, ZoneId.of(zone), needed.size(), List.of())).toList();
+        return new Day(date, zone, needed.size(), windows, List.of());
     }
 
     private static boolean isOver(LocalDate date, List<Member> group, ZoneId zone, Instant now) {

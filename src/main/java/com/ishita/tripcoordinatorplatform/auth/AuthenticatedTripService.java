@@ -2,6 +2,7 @@ package com.ishita.tripcoordinatorplatform.auth;
 
 import com.ishita.tripcoordinatorplatform.model.*;
 import com.ishita.tripcoordinatorplatform.repository.*;
+import com.ishita.tripcoordinatorplatform.service.TripPollService;
 import com.ishita.tripcoordinatorplatform.service.TripProposalService;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import jakarta.validation.constraints.*;
@@ -34,16 +35,19 @@ public class AuthenticatedTripService {
     private final ItineraryRepository itineraries;
     private final TripAccessService access;
     private final TripProposalService proposalService;
+    private final TripPollService pollService;
 
     public AuthenticatedTripService(CurrentUser current, TripRepository trips,
                                     TripMemberRepository members, ItineraryRepository itineraries,
-                                    TripAccessService access, TripProposalService proposalService) {
+                                    TripAccessService access, TripProposalService proposalService,
+                                    TripPollService pollService) {
         this.current = current;
         this.trips = trips;
         this.members = members;
         this.itineraries = itineraries;
         this.access = access;
         this.proposalService = proposalService;
+        this.pollService = pollService;
     }
     public List<Trip> list() { return trips.findForMember(current.require().getId()); }
     public Trip read(Long id) { return access.requireMember(id, current.require().getId()).getTrip(); }
@@ -90,6 +94,7 @@ public class AuthenticatedTripService {
         itineraries.findByTrip_Id(id).ifPresent(itineraries::delete);
         itineraries.flush();
         proposalService.deleteForTrip(id);
+        pollService.deleteForTrip(id);
         members.deleteAll(members.findByTrip_Id(id));members.flush();trips.deleteById(id);trips.flush();
     }
 }

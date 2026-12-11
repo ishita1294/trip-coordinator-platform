@@ -31,6 +31,7 @@ public class TripMemberService {
     private final AIConversationService conversations;
     private final MemberNotices notices;
     private final TripProposalService proposalService;
+    private final TripPollService pollService;
 
     public TripMemberService(
             TripMemberRepository tripMemberRepository,
@@ -42,7 +43,8 @@ public class TripMemberService {
             ItineraryItemRepository items,
             AIConversationService conversations,
             MemberNotices notices,
-            TripProposalService proposalService
+            TripProposalService proposalService,
+            TripPollService pollService
     ) {
         this.currentUser = currentUser;
         this.access = access;
@@ -54,6 +56,7 @@ public class TripMemberService {
         this.conversations = conversations;
         this.notices = notices;
         this.proposalService = proposalService;
+        this.pollService = pollService;
     }
 
     // Every membership change locks the trip before reading the acting user's or target user's membership.
@@ -120,8 +123,11 @@ public class TripMemberService {
             if (onlyOne) items.delete(item);
         }
         proposalService.removeMember(tripMember);
+        List<TripPoll> tiedPolls = pollService.removeMember(tripMember);
         conversations.deleteForTripMember(tripMember.getTrip().getId(), tripMember.getUser().getId());
         tripMemberRepository.delete(tripMember);
+        // Only now, so a plan added by the recount leaves them out.
+        tiedPolls.forEach(pollService::recount);
     }
 
     @Transactional
