@@ -156,6 +156,13 @@ public class SecurityConfig {
                                 "/trips/{id:[0-9]+}/proposals/{proposal:[0-9]+}/agree",
                                 "/trips/{id:[0-9]+}/proposals/{proposal:[0-9]+}/decline").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/trips/{id:[0-9]+}/proposals/{proposal:[0-9]+}/vote").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/trips/{id:[0-9]+}/polls",
+                                "/trips/{id:[0-9]+}/polls/{poll:[0-9]+}").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/trips/{id:[0-9]+}/polls",
+                                "/trips/{id:[0-9]+}/polls/{poll:[0-9]+}/close",
+                                "/trips/{id:[0-9]+}/polls/{poll:[0-9]+}/pick",
+                                "/trips/{id:[0-9]+}/polls/{poll:[0-9]+}/join").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/trips/{id:[0-9]+}/polls/{poll:[0-9]+}/vote").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/trips/{id:[0-9]+}/itinerary",
                                 "/trips/{id:[0-9]+}/itinerary/items",
