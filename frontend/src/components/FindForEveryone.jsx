@@ -1,25 +1,33 @@
-import { useState } from 'react';
-import { findMeetingPlaces, findPlacesForEveryone } from '../api/groupExploreApi.js';
+import { useEffect, useState } from 'react';
+import { findMeetingPlaces, findPlacesForEveryone, meetingSearchBias } from '../api/groupExploreApi.js';
 import { proposePlan } from '../api/proposalsApi.js';
-import { formatTime } from '../utils/dateFormat.js';
+import { createPoll } from '../api/pollsApi.js';
+import { formatDayTimeWithZone, formatTime, zoneAbbreviation } from '../utils/dateFormat.js';
+import { localDateTime, localInstant } from '../utils/exploreTime.js';
 import { aboutTravel } from '../utils/planPreview.js';
 import { attribution } from '../utils/attribution.jsx';
 import { activityLabel, PREFERENCES } from './ActivityChoice.jsx';
 import PlacePicker from './PlacePicker.jsx';
 import { DestinationChoice, useDestination } from './PlanSetup.jsx';
 
-function MeetingPoint({ tripId, userId, onChoose }) {
+function MeetingPoint({ tripId, userId, date, onChoose }) {
+  const [bias, setBias] = useState(null);
   const [query, setQuery] = useState('');
   const [choices, setChoices] = useState([]);
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    // Without it the search still works, just less locally.
+    meetingSearchBias(tripId, userId, date).then(setBias, () => {});
+  }, [tripId, userId, date]);
 
   async function find() {
     setLoading(true);
     setStatus('');
     setChoices([]);
     try {
-      const found = await findMeetingPlaces(tripId, userId, query.trim());
+      const found = await findMeetingPlaces(tripId, userId, query.trim(), bias);
       setChoices(found);
       if (!found.length) setStatus('No matching places found. Try a more specific name or address.');
     } catch (failure) {
@@ -32,7 +40,7 @@ function MeetingPoint({ tripId, userId, onChoose }) {
   return <>
     <p>Where will you all meet? Pick a meeting point to search from.</p>
     <PlacePicker meeting
-      view={{ query, choices, status, loading, attribution, sameMeeting: true, manualOpen: true }}
+      view={{ query, choices, status, loading, attribution, sameMeeting: true, manualOpen: true, hasBias: !!bias }}
       actions={{ changeQuery: setQuery, find, confirmMeeting: onChoose }} />
   </>;
 }
@@ -74,7 +82,87 @@ function Propose({ tripId, place, timeZone, proposed, onProposed }) {
   </>;
 }
 
-function Places({ tripId, places, timeZone, proposedIds, onProposed }) {
+function startInstant(local, zone) {
+  try {
+    return new Date(localInstant(local, zone));
+  } catch {
+    // The clocks skip or repeat this time. Like the server, read it with the offset from before the change.
+    const wall = Date.parse(`${local}Z`);
+    const dayBefore = new Date(wall - 24 * 60 * 60 * 1000);
+    return new Date(wall - (Date.parse(`${localDateTime(dayBefore, zone)}Z`) - dayBefore.getTime()));
+  }
+}
+
+function SendPoll({ tripId, places, timeZone, windowStart, onSent }) {
+  const destination = useDestination(tripId);
+  const [decideBy, setDecideBy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const startsAt = startInstant(windowStart.slice(0, 16), timeZone);
+  const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const latest = localDateTime(startsAt, viewerZone).slice(0, 16);
+
+  async function send(chosenDestinationId) {
+    setError('');
+    if (!decideBy) {
+      setError('Choose a time to decide by.');
+      return;
+    }
+    if (new Date(decideBy) >= startsAt) {
+      setError(`The decide-by time has to be before ${formatDayTimeWithZone(startsAt)}.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const destinationId = chosenDestinationId || places[0].destinationId || await destination.pick();
+      if (!destinationId) return;
+      await createPoll(tripId, {
+        windowStart,
+        timeZone,
+        decideBy: new Date(decideBy).toISOString(),
+        destinationId,
+        options: places.map(place => ({
+          placeId: place.placeId,
+          startDateTime: place.startsAt,
+          endDateTime: place.endsAt,
+          warnings: place.warnings,
+        })),
+      });
+      onSent();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <label className="explore-field">
+      Decide by ({zoneAbbreviation(decideBy || startsAt)}) <span>Before {formatDayTimeWithZone(startsAt)}</span>
+      <input type="datetime-local" max={latest} value={decideBy} onChange={event => setDecideBy(event.target.value)} />
+    </label>
+    {destination.choosing
+      ? <DestinationChoice destination={destination} busy={busy} action="Send as a poll" onCheck={send} />
+      : <button type="button" disabled={busy} onClick={() => send()}>Send as a poll</button>}
+    {error && <p role="alert">{error}</p>}
+  </>;
+}
+
+function Places({ tripId, places, timeZone, windowStart, proposedIds, onProposed }) {
+  const [tickedIds, setTickedIds] = useState([]);
+  const [pollSent, setPollSent] = useState(false);
+  const ticked = places.filter(place => tickedIds.includes(place.placeId));
+
+  function tick(placeId) {
+    setPollSent(false);
+    setTickedIds(current => current.includes(placeId) ? current.filter(id => id !== placeId) : [...current, placeId]);
+  }
+
+  function sent() {
+    setTickedIds([]);
+    setPollSent(true);
+  }
+
   // Several places often credit the same source.
   const sources = new Map(places.flatMap(place => place.attributions).map(source => [source.name, source]));
   return <>
@@ -88,10 +176,20 @@ function Places({ tripId, places, timeZone, proposedIds, onProposed }) {
         </p>
         {[...place.dietChecks, ...place.warnings].map(check => <p key={check} className="explore-availability">{check}</p>)}
         {place.mapsUri && <p><a href={place.mapsUri} target="_blank" rel="noreferrer">View on Google Maps ↗</a></p>}
+        <label className="everyone-tick">
+          <input type="checkbox" checked={tickedIds.includes(place.placeId)}
+            disabled={ticked.length === 3 && !tickedIds.includes(place.placeId)} onChange={() => tick(place.placeId)} />
+          Add to poll
+        </label>
         <Propose tripId={tripId} place={place} timeZone={timeZone}
           proposed={proposedIds.includes(place.placeId)} onProposed={onProposed} />
       </li>)}
     </ul>
+    {places.length > 1 && ticked.length < 2 && !pollSent &&
+      <p className="explore-muted">Tick 2 or 3 places to send them as a poll.</p>}
+    {ticked.length >= 2 &&
+      <SendPoll tripId={tripId} places={ticked} timeZone={timeZone} windowStart={windowStart} onSent={sent} />}
+    {pollSent && <p role="status">Poll sent to the group. Open the Group tab to see the votes.</p>}
     <p className="explore-google" translate="no">Google Maps</p>
     <p className="explore-attribution">{attribution([...sources.values()])}</p>
   </>;
@@ -164,11 +262,11 @@ export default function FindForEveryone({ tripId, userId, date, window, onTimesC
       {searching && <p role="status">Finding places for everyone…</p>}
       {error && <p role="alert">{error}</p>}
       {result?.status === 'NEEDS_MEETING_POINT'
-        && <MeetingPoint tripId={tripId} userId={userId} onChoose={chooseMeetingPoint} />}
+        && <MeetingPoint tripId={tripId} userId={userId} date={date} onChoose={chooseMeetingPoint} />}
       {result?.status === 'NOTHING_FITS' && <p role="status">Nothing fits that time for everyone.</p>}
       {result?.notes.map(note => <p key={note} role="status">{note}</p>)}
       {result?.status === 'FOUND' && <Places tripId={tripId} places={result.places} timeZone={result.timeZone}
-        proposedIds={proposedIds} onProposed={id => setProposedIds(current => [...current, id])} />}
+        windowStart={window.localStart} proposedIds={proposedIds} onProposed={id => setProposedIds(current => [...current, id])} />}
     </div>}
   </>;
 }
