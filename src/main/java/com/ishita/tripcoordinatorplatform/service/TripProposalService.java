@@ -2,11 +2,8 @@ package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanService;
-import com.ishita.tripcoordinatorplatform.model.Activity;
-import com.ishita.tripcoordinatorplatform.model.ActivityStatus;
 import com.ishita.tripcoordinatorplatform.model.Destination;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
-import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
 import com.ishita.tripcoordinatorplatform.model.ProposalVote;
 import com.ishita.tripcoordinatorplatform.model.Trip;
 import com.ishita.tripcoordinatorplatform.model.TripMember;
@@ -19,7 +16,6 @@ import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripProposalRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripProposalVoteRepository;
-import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
 import com.ishita.tripcoordinatorplatform.request.CreateTripProposalRequest;
 import com.ishita.tripcoordinatorplatform.response.TripProposalResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -44,21 +40,19 @@ public class TripProposalService {
     private final TripMemberRepository members;
     private final TripProposalRepository proposals;
     private final TripProposalVoteRepository votes;
-    private final ItineraryItemService itemService;
-    private final ActivityService activities;
+    private final SharedPlanService sharedPlans;
     private final DestinationRepository destinations;
     private final ProposalNotices notices;
     private final ItineraryPlaceNames placeNames;
 
     public TripProposalService(TripAccessService access, TripMemberRepository members, TripProposalRepository proposals,
-                               TripProposalVoteRepository votes, ItineraryItemService itemService, ActivityService activities,
+                               TripProposalVoteRepository votes, SharedPlanService sharedPlans,
                                DestinationRepository destinations, ProposalNotices notices, ItineraryPlaceNames placeNames) {
         this.access = access;
         this.members = members;
         this.proposals = proposals;
         this.votes = votes;
-        this.itemService = itemService;
-        this.activities = activities;
+        this.sharedPlans = sharedPlans;
         this.destinations = destinations;
         this.notices = notices;
         this.placeNames = placeNames;
@@ -154,21 +148,10 @@ public class TripProposalService {
         TripMember owner = access.requireOwner(tripId, actorId);
         TripProposal proposal = lockOpen(tripId, proposalId);
 
-        // No participants given: on a group trip the plan is created for every member.
-        CreateItineraryItemRequest plan = new CreateItineraryItemRequest();
-        plan.setTitle(proposal.getTitle());
-        plan.setStartDateTime(proposal.getStartDateTime());
-        plan.setEndDateTime(proposal.getEndDateTime());
-        plan.setTimeZone(proposal.getTimeZone());
-        plan.setFlexibility(ItineraryItemFlexibility.FLEXIBLE);
-        if (proposal.getGooglePlaceId() != null) {
-            Activity activity = ExplorePlanService.newStopActivity(proposal.getGooglePlaceId());
-            activity.setDescription(proposal.getNote());
-            Activity saved = activities.createActivity(tripId, proposal.getDestination().getId(), activity);
-            saved.setStatus(ActivityStatus.PLANNED);
-            plan.setActivityId(saved.getId());
-        }
-        ItineraryItem item = itemService.createItineraryItem(tripId, plan);
+        Destination destination = proposal.getDestination();
+        ItineraryItem item = sharedPlans.add(tripId, new SharedPlanService.SharedPlan(proposal.getTitle(),
+                proposal.getStartDateTime(), proposal.getEndDateTime(), proposal.getTimeZone(), proposal.getGooglePlaceId(),
+                destination == null ? null : destination.getId(), proposal.getNote(), null));
 
         proposal.setItineraryItem(item);
         close(proposal, TripProposalStatus.AGREED);
