@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { readMembers, removeMember, leaveTrip, saveMyName, readInvites, sendInvite, cancelInvite } from '../api/membersApi.js';
 import { readProposals } from '../api/proposalsApi.js';
+import { readPolls } from '../api/pollsApi.js';
 import ProposedPlans from './ProposedPlans.jsx';
+import Polls from './Polls.jsx';
 
 function initials(name) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('');
@@ -19,7 +21,7 @@ function Avatar({ user }) {
   </span>;
 }
 
-export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged }) {
+export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged, reloadKey }) {
   const [members, setMembers] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
   const [invites, setInvites] = useState([]);
@@ -30,13 +32,17 @@ export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged }
   const [inviteError, setInviteError] = useState('');
   const [name, setName] = useState('');
   const [proposals, setProposals] = useState([]);
+  const [polls, setPolls] = useState([]);
 
   async function load() {
     const loaded = await readMembers(tripId);
     const owner = loaded.some(member => member.user.id === actorId && member.role === 'OWNER');
     setMembers(loaded);
     setIsOwner(owner);
-    if (loaded.length > 1) setProposals(await readProposals(tripId));
+    if (loaded.length > 1) {
+      setProposals(await readProposals(tripId));
+      setPolls(await readPolls(tripId));
+    }
     if (owner) {
       setInvites((await readInvites(tripId)).filter(invite => invite.status === 'PENDING' || invite.status === 'DECLINED'));
     }
@@ -50,7 +56,7 @@ export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged }
 
   useEffect(() => {
     load().catch(failure => setError(failure.message));
-  }, [tripId]);
+  }, [tripId, reloadKey]);
 
   async function run(action) {
     setBusy(true);
@@ -149,6 +155,9 @@ export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged }
         </li>)}
       </ul>
     </div>
+
+    {members.length > 1 &&
+      <Polls tripId={tripId} polls={polls} onChanged={load} onItineraryChanged={onItineraryChanged} />}
 
     {members.length > 1 &&
       <ProposedPlans tripId={tripId} proposals={proposals} isOwner={isOwner} onChanged={load} onItineraryChanged={onItineraryChanged} />}

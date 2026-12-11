@@ -814,6 +814,8 @@ h3 {
 .itinerary-free > span:first-child { margin-right: auto; }
 .everyone-search { flex-basis: 100%; display: grid; justify-items: start; gap: 8px; color: var(--text); font-size: 15px; }
 .everyone-places { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.everyone-tick { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.everyone-tick input { min-height: 0; }
 .item-arrival { color: #345b78; font-weight: 500; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .item-form { display: grid; gap: 12px; }
@@ -935,6 +937,14 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .group-tab .proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .group-tab .proposal-actions .selected { background: var(--accent); border-color: var(--accent); color: #fff; }
 .group-tab .proposal-flag { margin-left: 8px; color: #8a5a0b; font-size: 0.85rem; }
+.group-tab .people-list .poll { display: block; }
+.group-tab .people-list .poll.past-poll { display: flex; align-items: flex-start; }
+.group-tab .poll p { margin: 2px 0; }
+.group-tab .poll .people-list { margin: 8px 0; }
+.group-tab .poll summary { display: flex; gap: 12px; cursor: pointer; }
+.group-tab .poll summary .people-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.group-tab .people-list li.poll-winner { background: #e8f5ec; box-shadow: inset 3px 0 0 #386849; }
+.group-tab .poll-winner-label { margin-left: 8px; color: #386849; font-size: 0.85rem; font-weight: 600; }
 .group-tab .proposal-form { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 8px; }
 .group-tab .proposal-form label { display: grid; gap: 4px; font-size: 0.85rem; grid-column: span 2; min-width: 0; }
 .group-tab .proposal-form .proposal-what, .group-tab .proposal-form .proposal-buttons { grid-column: 1 / -1; }

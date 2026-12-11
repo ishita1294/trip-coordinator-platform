@@ -2,7 +2,8 @@
  * The one place that turns dates and times into the wording travellers see.
  * Days read "Thu 12 Nov", times use the 24-hour clock and read "09:00" or "20:00", and both together read
  * "Thu 12 Nov, 20:00".
- * Seconds, ISO strings and zone codes are never shown, so every screen looks the same.
+ * Seconds and ISO strings are never shown, so every screen looks the same. A zone code is only added by
+ * formatDayTimeWithZone, for deadlines shown in the viewer's own zone.
  *
  * Two kinds of value are understood:
  *  - a local value without a zone ("2026-11-12T09:00" or "2026-11-12"): shown exactly as written, never shifted;
@@ -61,6 +62,16 @@ export function formatDayTime(value, { zone, fallback = 'Unknown' } = {}) {
   const parts = partsOf(value, zone);
   if (!parts) return fallback;
   return parts.hour == null ? dayText(parts) : `${dayText(parts)}, ${timeText(parts)}`;
+}
+
+// The viewer's own zone at that moment, e.g. "IST".
+export function zoneAbbreviation(moment) {
+  return new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(new Date(moment))
+    .find(part => part.type === 'timeZoneName').value;
+}
+
+export function formatDayTimeWithZone(moment) {
+  return `${formatDayTime(new Date(moment).toISOString())} ${zoneAbbreviation(moment)}`;
 }
 
 export function dateKey(value, zone) {
