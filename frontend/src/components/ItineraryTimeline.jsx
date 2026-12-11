@@ -129,7 +129,8 @@ export default function ItineraryTimeline({
         onClick={() => onSelectItem(entry.item)} />;
     };
     return (
-      <section className="itinerary-day" key={day.date || 'unscheduled'} aria-label={day.date ? formatDay(day.date) : 'Unscheduled'}>
+      <section className="itinerary-day" key={day.date || 'unscheduled'} id={day.date ? `day-${day.date}` : undefined}
+        aria-label={day.date ? formatDay(day.date) : 'Unscheduled'}>
         <div className="itinerary-day-heading">
           <h3>{day.date ? formatDay(day.date) : 'Unscheduled'}</h3>
           {zoneNote && <span className="itinerary-day-zone">{zoneNote}</span>}

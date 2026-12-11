@@ -6,6 +6,7 @@ import {
 } from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
+import { STOP_LABEL } from '../utils/stopNames.js';
 import ConflictTable from './ConflictTable.jsx';
 import ItineraryDetailModal from './ItineraryDetailModal.jsx';
 import ItineraryItemForm from './ItineraryItemForm.jsx';
@@ -39,16 +40,25 @@ async function fetchItinerary(trip) {
   };
 }
 
-function clashNotice(savedItem, conflicts) {
+// Empty for an Explore stop whose place name isn't loaded.
+function shownName(names, id, title) {
+  return names[id] || (title && title !== STOP_LABEL ? cleanTitle(title) : '');
+}
+
+function clashNotice(savedItem, conflicts, names) {
   const clash = conflicts.find(conflict => conflict.status === 'OPEN'
     && (conflict.firstItemId === savedItem?.id || conflict.secondItemId === savedItem?.id));
   if (!clash) return '';
-  const other = clash.firstItemId === savedItem.id ? clash.secondItemTitle : clash.firstItemTitle;
-  const name = cleanTitle(other || 'another item');
-  return `Saved - but it overlaps with “${name}”. Open the item and choose “Suggest resolutions”, or keep both.`;
+  const name = clash.firstItemId === savedItem.id
+    ? shownName(names, clash.secondItemId, clash.secondItemTitle)
+    : shownName(names, clash.firstItemId, clash.firstItemTitle);
+  const other = name ? `“${name}”` : 'another plan';
+  return `Saved - but it overlaps with ${other}. Open the item and choose “Suggest resolutions”, or keep both.`;
 }
 
-export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpenExplore, onAskAbout, onViewDocument, onOpenDocuments }) {
+export default function ItineraryTab({
+  trip, hidden, reloadKey, onSummary, onOpenExplore, onAskAbout, onViewDocument, onOpenDocuments, showDay, onDayShown,
+}) {
   const [data, setData] = useState({ items: [], conflicts: [], windows: [], hours: null, together: [] });
   const [suggestedZone, setSuggestedZone] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -79,6 +89,11 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   const resolution = useConflictResolution({ tripId: trip.id, memberId: trip.memberId, reloadItinerary: reload,
     updateSelectedItem: updated => setSelectedItem(current => (current?.id === updated.id ? updated : current)) });
   useEffect(() => { reload(); }, [reloadKey]);
+  useEffect(() => {
+    if (!showDay || isLoading || hidden) return;
+    document.getElementById(`day-${showDay}`)?.scrollIntoView?.();
+    onDayShown();
+  }, [showDay, isLoading, hidden]);
   const shownNames = Object.keys(placeNames.names).length > 0;
 
   const openConflicts = useMemo(() => data.conflicts.filter(conflict => conflict.status === 'OPEN'), [data.conflicts]);
@@ -119,8 +134,9 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
       const saved = form.item ? await updateItem(trip.id, form.item.id, values) : await createItem(trip.id, values);
       const loaded = await reload();
       if (!form.item) placeNames.refresh();
-      const saidSaved = `Saved “${cleanTitle(saved.title)}” on ${formatDay(saved.startDateTime)}.`;
-      setNotice(clashNotice(saved, loaded?.conflicts || []) || saidSaved);
+      const name = shownName(placeNames.names, saved.id, saved.title);
+      const saidSaved = `Saved${name ? ` “${name}”` : ''} on ${formatDay(saved.startDateTime)}.`;
+      setNotice(clashNotice(saved, loaded?.conflicts || [], placeNames.names) || saidSaved);
       setForm(null);
       setSelectedItem(null);
     } catch (failure) {
@@ -131,14 +147,14 @@ export default function ItineraryTab({ trip, hidden, reloadKey, onSummary, onOpe
   }
 
   async function removeItem(item) {
-    const name = placeNames.names[item.id] || cleanTitle(item.title);
-    if (!window.confirm(`Remove “${name}” from your itinerary?`)) return;
+    const name = shownName(placeNames.names, item.id, item.title);
+    if (!window.confirm(`Remove ${name ? `“${name}”` : 'this plan'} from your itinerary?`)) return;
     try {
       await deleteItem(trip.id, item.id);
       setSelectedItem(null);
       await reload();
       placeNames.refresh();
-      setNotice(`Removed “${name}”.`);
+      setNotice(name ? `Removed “${name}”.` : 'Removed the plan.');
     } catch (failure) {
       setNotice(explainItemError(failure, { trip }));
     }
