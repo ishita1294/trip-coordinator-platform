@@ -59,7 +59,8 @@ public class TripProposal {
     @Column(name = "google_place_id")
     private String googlePlaceId;
 
-    @ManyToOne
+    // Lazy: a destination loaded while its trip is being deleted turns the usual conflict into a server error.
+    @ManyToOne(fetch = FetchType.LAZY)
     @OnDelete(action = OnDeleteAction.CASCADE)
     @JoinColumn(name = "destination_id")
     private Destination destination;
