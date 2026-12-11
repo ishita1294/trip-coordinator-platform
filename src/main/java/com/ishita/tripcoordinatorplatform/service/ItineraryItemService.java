@@ -28,6 +28,7 @@ public class ItineraryItemService {
     private final ItineraryItemParticipantService itineraryItemParticipantService;
     private final TripMemberRepository tripMemberRepository;
     private final ItineraryItemParticipantRepository participantRepository;
+    private final SharedPlanChanges sharedPlanChanges;
 
     public ItineraryItemService(
             ItineraryItemRepository itineraryItemRepository,
@@ -37,7 +38,8 @@ public class ItineraryItemService {
             ItineraryConflictService itineraryConflictService,
             ItineraryItemParticipantService itineraryItemParticipantService,
             TripMemberRepository tripMemberRepository,
-            ItineraryItemParticipantRepository participantRepository
+            ItineraryItemParticipantRepository participantRepository,
+            SharedPlanChanges sharedPlanChanges
     ) {
         this.itineraryItemRepository = itineraryItemRepository;
         this.itineraryRepository = itineraryRepository;
@@ -47,6 +49,7 @@ public class ItineraryItemService {
         this.itineraryItemParticipantService = itineraryItemParticipantService;
         this.tripMemberRepository = tripMemberRepository;
         this.participantRepository = participantRepository;
+        this.sharedPlanChanges = sharedPlanChanges;
     }
 
     /**
@@ -65,6 +68,17 @@ public class ItineraryItemService {
 
     @Transactional
     public ItineraryItem createItineraryItem(
+            Long tripId,
+            CreateItineraryItemRequest request
+    ) {
+        ItineraryItem item = createWithoutUpdate(tripId, request);
+        sharedPlanChanges.added(item);
+        return item;
+    }
+
+    /** For plans the group has already been told about, such as an agreed proposal. */
+    @Transactional
+    public ItineraryItem createWithoutUpdate(
             Long tripId,
             CreateItineraryItemRequest request
     ) {
@@ -267,6 +281,7 @@ public class ItineraryItemService {
         Trip trip = existingItem.getItinerary().getTrip();
 
         validateWithinTripDates(trip, updatedItem.getStartDateTime(), updatedItem.getEndDateTime());
+        sharedPlanChanges.changing(existingItem);
 
         if (activityId != null) {
 
@@ -345,6 +360,7 @@ public class ItineraryItemService {
             throw new CodedStatusException(
                     HttpStatus.CONFLICT, "DOCUMENT_LINKED",
                     "Document-linked itinerary timing requires the booking correction/amendment workflow.");
+        sharedPlanChanges.changing(item);
         item.setStartDateTime(startDateTime);
         item.setEndDateTime(endDateTime);
 
@@ -368,6 +384,7 @@ public class ItineraryItemService {
                                 new CodedStatusException(HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND", "Itinerary item not found")
                         );
 
+        sharedPlanChanges.changing(existingItem);
         participantRepository.deleteAll(participantRepository.findByItineraryItem_Id(itemId));
         itineraryConflictService.deleteConflictsForItem(itemId);
         itineraryItemRepository.delete(existingItem);

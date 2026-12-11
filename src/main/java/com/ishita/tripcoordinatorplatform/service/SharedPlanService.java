@@ -47,6 +47,6 @@ public class SharedPlanService {
             saved.setStatus(ActivityStatus.PLANNED);
             item.setActivityId(saved.getId());
         }
-        return itemService.createItineraryItem(tripId, item);
+        return itemService.createWithoutUpdate(tripId, item);
     }
 }
