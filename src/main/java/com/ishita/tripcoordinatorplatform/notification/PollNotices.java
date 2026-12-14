@@ -11,10 +11,10 @@ import java.util.Set;
 
 @Component
 public class PollNotices {
-    private final NotificationService notifications;
+    private final UpdateEvents events;
 
-    public PollNotices(NotificationService notifications) {
-        this.notifications = notifications;
+    public PollNotices(UpdateEvents events) {
+        this.events = events;
     }
 
     public void created(TripPoll poll, List<TripMember> members) {
@@ -22,7 +22,7 @@ public class PollNotices {
         String creator = poll.getCreatedBy().getUser().getDisplayName();
         for (TripMember member : members) {
             if (member.getId().equals(poll.getCreatedBy().getId())) continue;
-            notifications.createIfNotThere(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.ACTION,
+            events.publish(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.ACTION,
                     "POLL_NEW", creator + " started a poll for " + trip.getName(), "Have a look and vote.",
                     "/trips/" + trip.getId(), "poll-new:" + poll.getId(), false, true));
         }
@@ -30,7 +30,7 @@ public class PollNotices {
 
     public void tied(TripPoll poll) {
         Trip trip = poll.getTrip();
-        notifications.createIfNotThere(new NewNotification(poll.getCreatedBy().getUser().getId(), trip.getId(),
+        events.publish(new NewNotification(poll.getCreatedBy().getUser().getId(), trip.getId(),
                 NotificationKind.ACTION, "POLL_TIED", "Your poll for " + trip.getName() + " is tied", "Pick one of the tied places.",
                 "/trips/" + trip.getId(), "poll-tied:" + poll.getId(), false, true));
     }
@@ -48,7 +48,7 @@ public class PollNotices {
         for (TripMember member : members) {
             boolean leftOut = poll.getStatus() == TripPollStatus.ADDED && votedNone.contains(member.getId());
             String body = leftOut ? "The group is going without you. You can join from the Group tab." : result;
-            notifications.createIfNotThere(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.INFO,
+            events.publish(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.INFO,
                     "POLL_CLOSED", "A poll for " + trip.getName() + " has closed", body,
                     "/trips/" + trip.getId(), "poll-closed:" + poll.getId(), false, true));
         }

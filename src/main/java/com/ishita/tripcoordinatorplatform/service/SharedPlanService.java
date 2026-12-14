@@ -6,7 +6,6 @@ import com.ishita.tripcoordinatorplatform.model.ActivityStatus;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItemFlexibility;
 import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,7 +13,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /** Adds a plan the group agreed on to the itinerary. */
-@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Service
 public class SharedPlanService {
 

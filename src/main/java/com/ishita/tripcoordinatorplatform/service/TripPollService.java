@@ -11,6 +11,7 @@ import com.ishita.tripcoordinatorplatform.model.TripPollOption;
 import com.ishita.tripcoordinatorplatform.model.TripPollStatus;
 import com.ishita.tripcoordinatorplatform.model.TripPollVote;
 import com.ishita.tripcoordinatorplatform.model.TripType;
+import com.ishita.tripcoordinatorplatform.notification.MentionNotices;
 import com.ishita.tripcoordinatorplatform.notification.PollNotices;
 import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemParticipantRepository;
@@ -21,10 +22,13 @@ import com.ishita.tripcoordinatorplatform.repository.TripPollVoteRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 import com.ishita.tripcoordinatorplatform.request.CreateTripPollRequest;
 import com.ishita.tripcoordinatorplatform.response.TripPollResponse;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -37,10 +41,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Service
 public class TripPollService {
 
+    private static final Logger log = LoggerFactory.getLogger(TripPollService.class);
     private static final String TIME_PASSED = "That time has already passed.";
 
     private final TripAccessService access;
@@ -56,12 +60,15 @@ public class TripPollService {
     private final SharedPlanService sharedPlans;
     private final ItineraryItemParticipantService participantService;
     private final ItineraryItemParticipantRepository participants;
+    private final MentionNotices mentionNotices;
+    private final TransactionTemplate transaction;
 
     public TripPollService(TripAccessService access, TripMemberRepository members, TripPollRepository polls,
                            TripPollOptionRepository options, TripPollVoteRepository votes, DestinationRepository destinations,
                            PollNotices notices, ItineraryPlaceNames placeNames, TripRepository trips,
                            FreeTogetherService freeTogether, SharedPlanService sharedPlans,
-                           ItineraryItemParticipantService participantService, ItineraryItemParticipantRepository participants) {
+                           ItineraryItemParticipantService participantService, ItineraryItemParticipantRepository participants,
+                           MentionNotices mentionNotices, PlatformTransactionManager manager) {
         this.access = access;
         this.trips = trips;
         this.members = members;
@@ -75,6 +82,8 @@ public class TripPollService {
         this.sharedPlans = sharedPlans;
         this.participantService = participantService;
         this.participants = participants;
+        this.mentionNotices = mentionNotices;
+        this.transaction = new TransactionTemplate(manager);
     }
 
     @Transactional(readOnly = true)
@@ -134,6 +143,8 @@ public class TripPollService {
         }
         Destination destination = destinations.findByIdAndTrip_Id(request.destinationId(), tripId)
                 .orElseThrow(() -> badRequest("Choose one of this trip's destinations for the places"));
+        List<TripMember> tripMembers = members.findByTrip_Id(tripId);
+        List<TripMember> mentioned = Mentions.mentioned(tripMembers, me, request.note());
 
         TripPoll poll = new TripPoll();
         poll.setTrip(trip);
@@ -142,6 +153,7 @@ public class TripPollService {
         poll.setTimeZone(timeZone);
         poll.setWindowStartsAt(windowStartsAt);
         poll.setDecideBy(request.decideBy());
+        poll.setNote(Mentions.savedNote(request.note()));
         poll.setCreatedAt(Instant.now());
         polls.save(poll);
         List<TripPollOption> saved = options.saveAll(request.options().stream()
@@ -149,7 +161,8 @@ public class TripPollService {
                         ExplorePlanService.savedNote(option.warnings())))
                 .toList());
 
-        notices.created(poll, members.findByTrip_Id(tripId));
+        notices.created(poll, tripMembers);
+        mentionNotices.inPollNote(poll, mentioned);
         return describe(poll, saved, List.of(), me, Map.of());
     }
 
@@ -230,6 +243,20 @@ public class TripPollService {
         List<TripPoll> due = new ArrayList<>(polls.findByStatusAndDecideByLessThanEqual(TripPollStatus.OPEN, now));
         due.addAll(polls.findByStatusAndWindowStartsAtLessThanEqual(TripPollStatus.TIED, now));
         return due;
+    }
+
+    /** Closes every due poll, one transaction each, and returns how many could not be closed. */
+    public int closeDuePolls() {
+        int failed = 0;
+        for (TripPoll poll : findDue()) {
+            try {
+                transaction.executeWithoutResult(status -> closeIfDue(poll.getTrip().getId(), poll.getId()));
+            } catch (RuntimeException problem) {
+                log.warn("Could not close poll {}", poll.getId(), problem);
+                failed++;
+            }
+        }
+        return failed;
     }
 
     @Transactional
@@ -412,7 +439,7 @@ public class TripPollService {
         return new TripPollResponse(poll.getId(), poll.getTrip().getId(), poll.getTimeZone(), poll.getDecideBy(), poll.getStatus(),
                 creator.getUser().getDisplayName(), creator.getId().equals(me.getId()), mine != null, myOptionId,
                 described, voters(pollVotes, null), poll.getCreatedAt(), poll.getNotAddedReason(),
-                item == null ? null : item.getId(), canJoin);
+                item == null ? null : item.getId(), canJoin, poll.getNote());
     }
 
     private static List<TripPollResponse.Voter> voters(List<TripPollVote> pollVotes, Long optionId) {

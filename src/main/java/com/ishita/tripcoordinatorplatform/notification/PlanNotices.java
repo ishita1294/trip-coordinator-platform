@@ -16,19 +16,16 @@ import java.util.stream.Collectors;
 public class PlanNotices {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
-    // Leaves room for the rest of a title in its 255 characters.
-    private static final int LONGEST_TRIP_NAME = 200;
+    private final UpdateEvents events;
 
-    private final NotificationService notifications;
-
-    public PlanNotices(NotificationService notifications) {
-        this.notifications = notifications;
+    public PlanNotices(UpdateEvents events) {
+        this.events = events;
     }
 
     public void added(PendingPlanChange change, ItineraryItem item, List<TripMember> members) {
         String body = planOn(item.getTitle(), item.getStartDateTime()) + " was added.";
         for (TripMember member : members) {
-            send(change, member, "PLAN_ADDED", "A shared plan was added to " + tripName(change), body, item.getStartDateTime());
+            send(change, member, "PLAN_ADDED", "A shared plan was added to " + change.getTrip().getName(), body, item.getStartDateTime());
         }
     }
 
@@ -57,33 +54,28 @@ public class PlanNotices {
             body = planOn(item.getTitle(), item.getStartDateTime()) + " has a new place.";
         }
         for (TripMember member : members) {
-            send(change, member, "PLAN_MOVED", "A shared plan changed in " + tripName(change), body, item.getStartDateTime());
+            send(change, member, "PLAN_MOVED", "A shared plan changed in " + change.getTrip().getName(), body, item.getStartDateTime());
         }
     }
 
     public void removed(PendingPlanChange change, List<TripMember> members) {
         String body = planOn(change.getOldTitle(), change.getOldStart()) + " was removed.";
         for (TripMember member : members) {
-            send(change, member, "PLAN_REMOVED", "A shared plan was removed from " + tripName(change), body, change.getOldStart());
+            send(change, member, "PLAN_REMOVED", "A shared plan was removed from " + change.getTrip().getName(), body, change.getOldStart());
         }
     }
 
     public void clash(PendingPlanChange change, ItineraryItem item, TripMember member, List<ItineraryItem> overlapped) {
         String own = overlapped.stream().map(PlanNotices::ownPlan).collect(Collectors.joining(" and your "));
-        send(change, member, "PLAN_CLASH", "A shared plan now clashes with yours in " + tripName(change),
+        send(change, member, "PLAN_CLASH", "A shared plan now clashes with yours in " + change.getTrip().getName(),
                 "It now overlaps your " + own + ".", item.getStartDateTime());
     }
 
     private void send(PendingPlanChange change, TripMember member, String type, String title, String body, LocalDateTime day) {
         Long tripId = change.getTrip().getId();
         String key = (type.equals("PLAN_CLASH") ? "plan-clash:" : "plan-change:") + change.getId();
-        notifications.createIfNotThere(new NewNotification(member.getUser().getId(), tripId, NotificationKind.INFO, type,
+        events.publish(new NewNotification(member.getUser().getId(), tripId, NotificationKind.INFO, type,
                 title, body, "/trips/" + tripId + "/itinerary?day=" + day.toLocalDate(), key, false));
-    }
-
-    private static String tripName(PendingPlanChange change) {
-        String name = change.getTrip().getName();
-        return name.length() > LONGEST_TRIP_NAME ? name.substring(0, LONGEST_TRIP_NAME) + "…" : name;
     }
 
     // Explore stops are saved under a label; a Google place name must never be stored in a notification.

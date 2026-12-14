@@ -21,7 +21,8 @@ public record TripPollResponse(
         Instant createdAt,
         String notAddedReason,
         Long itineraryItemId,
-        boolean canJoin
+        boolean canJoin,
+        String note
 ) {
     public record Option(Long id, String placeId, String placeName, LocalDateTime startDateTime, LocalDateTime endDateTime,
                          List<Voter> votes, boolean winner) {

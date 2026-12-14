@@ -8,7 +8,6 @@ import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportun
 import com.ishita.tripcoordinatorplatform.model.TripMember;
 import com.ishita.tripcoordinatorplatform.model.TripType;
 import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -33,7 +32,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** Finds when group members are all free. Returns times and names only, not plan details. */
-@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Service
 public class FreeTogetherService {
 
