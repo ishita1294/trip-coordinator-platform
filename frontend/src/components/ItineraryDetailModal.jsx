@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatDay, formatTime, formatDayTime } from '../utils/dateFormat.js';
 import { conflictTypeLabel, formatScheduleDateTime as formatDateTime } from '../utils/itineraryFormatting.js';
 import PlaceTitle from './PlaceTitle.jsx';
+import PlanNote from './PlanNote.jsx';
 import { bookingFacts, isManualItem } from '../utils/itineraryDays.js';
 
 function Fact({ label, value }) {
@@ -82,6 +83,8 @@ function ItineraryDetailModal({ item,
                                 isGoing,
                                 canChange,
                                 members,
+                                currentMemberId,
+                                onSaveNote,
                                 membershipError,
                                 onAddPerson,
                                 onLeave,
@@ -92,6 +95,9 @@ function ItineraryDetailModal({ item,
   const manual = isManualItem(item);
   const othersToAdd = (members || []).filter(member => !item.participants?.some(person => person.memberId === member.id));
   const goingText = othersToAdd.length === 0 ? 'Everyone' : item.participants?.map(person => person.name).join(', ');
+  const isShared = isGroup && members?.length > 1 && othersToAdd.length === 0;
+  const canWriteNote = isShared && canChange;
+  const hasFooter = (isGroup && isGoing) || (manual && canChange && (onEdit || onRemove));
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
@@ -124,19 +130,19 @@ function ItineraryDetailModal({ item,
           <Fact label="Booking reference" value={facts?.reference} />
           <Fact label="Provider" value={facts?.provider} />
           <Fact label="Check before you go" value={item.activity?.description} />
+          {!canWriteNote && <Fact label="Note" value={item.memberNote} />}
         </dl>
 
-        <div className="detail-actions">
-          {facts && onAskAboutBooking && (
-            <button type="button" onClick={() => onAskAboutBooking(item)}>Ask about this booking</button>
-          )}
-          {facts && onViewOriginalDocument && (
-            <button type="button" onClick={() => onViewOriginalDocument(item)}>View original document</button>
-          )}
-          {isGroup && isGoing && <button type="button" onClick={() => onLeave(item)}>Leave plan</button>}
-          {manual && canChange && onEdit && <button type="button" onClick={() => onEdit(item)}>Edit</button>}
-          {manual && canChange && onRemove && <button type="button" onClick={() => onRemove(item)}>Remove</button>}
-        </div>
+        {facts && (
+          <div className="detail-actions">
+            {onAskAboutBooking && <button type="button" onClick={() => onAskAboutBooking(item)}>Ask about this booking</button>}
+            {onViewOriginalDocument && <button type="button" onClick={() => onViewOriginalDocument(item)}>View original document</button>}
+          </div>
+        )}
+
+        {canWriteNote && <PlanNote key={item.id} note={item.memberNote}
+          others={members.filter(member => member.id !== currentMemberId)}
+          onSave={note => onSaveNote(item, note)} />}
         {isGroup && canChange && othersToAdd.length > 0 && (
           <div className="add-people">
             <h3>Add people</h3>
@@ -178,6 +184,13 @@ function ItineraryDetailModal({ item,
                 </div>
               );
             })}
+          </div>
+        )}
+        {hasFooter && (
+          <div className="detail-footer">
+            {isGroup && isGoing && <button type="button" onClick={() => onLeave(item)}>Leave plan</button>}
+            {manual && canChange && onEdit && <button type="button" onClick={() => onEdit(item)}>Edit</button>}
+            {manual && canChange && onRemove && <button type="button" onClick={() => onRemove(item)}>Remove</button>}
           </div>
         )}
       </section>

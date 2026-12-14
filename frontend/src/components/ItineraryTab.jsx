@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../api/authenticatedApi.js';
 import {
   addPerson, createItem, deleteItem, explainItemError, leavePlan,
-  loadFreeTime, loadFreeTogether, loadSuggestedZone, updateItem,
+  loadFreeTime, loadFreeTogether, loadSuggestedZone, saveItemNote, updateItem,
 } from '../api/itineraryApi.js';
 import { formatDay } from '../utils/dateFormat.js';
 import { buildItineraryDays, cleanTitle } from '../utils/itineraryDays.js';
@@ -58,6 +58,7 @@ function clashNotice(savedItem, conflicts, names) {
 
 export default function ItineraryTab({
   trip, hidden, reloadKey, onSummary, onOpenExplore, onAskAbout, onViewDocument, onOpenDocuments, showDay, onDayShown,
+  showItem, onItemShown,
 }) {
   const [data, setData] = useState({ items: [], conflicts: [], windows: [], hours: null, together: [] });
   const [suggestedZone, setSuggestedZone] = useState('');
@@ -94,6 +95,15 @@ export default function ItineraryTab({
     document.getElementById(`day-${showDay}`)?.scrollIntoView?.();
     onDayShown();
   }, [showDay, isLoading, hidden]);
+  useEffect(() => {
+    if (!showItem || hidden) return;
+    // Reloaded first, so the plan shows the note that was just written.
+    reload().then(loaded => {
+      const item = loaded?.items.find(found => found.id === showItem);
+      if (item) openItem(item);
+      onItemShown();
+    });
+  }, [showItem, hidden]);
   const shownNames = Object.keys(placeNames.names).length > 0;
 
   const openConflicts = useMemo(() => data.conflicts.filter(conflict => conflict.status === 'OPEN'), [data.conflicts]);
@@ -172,6 +182,12 @@ export default function ItineraryTab({
   }
   const addToItem = (item, memberId) => changeMembership(item, () => addPerson(trip.id, item.id, memberId));
   const leaveItem = item => changeMembership(item, () => leavePlan(trip.id, item.id));
+
+  async function saveNote(item, note) {
+    await saveItemNote(trip.id, item.id, note);
+    const loaded = await reload();
+    setSelectedItem(loaded?.items.find(found => found.id === item.id) || null);
+  }
   const isOwner = trip.exploreMembers?.some(member => member.id === trip.memberId && member.role === 'OWNER');
 
   return (
@@ -228,6 +244,7 @@ export default function ItineraryTab({
               onAskAboutBooking={onAskAbout} onViewOriginalDocument={onViewDocument}
               isGroup={isGroup} isGoing={isGoing(selectedItem)} canChange={isGoing(selectedItem) || isOwner}
               members={trip.exploreMembers} membershipError={membershipError}
+              currentMemberId={trip.memberId} onSaveNote={saveNote}
               onAddPerson={addToItem} onLeave={leaveItem}
               onEdit={item => openForm({ item, preset: null })} onRemove={removeItem}
               onClose={() => { setSelectedItem(null); resolution.reset(); }} />

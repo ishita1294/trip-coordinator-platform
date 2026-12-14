@@ -57,6 +57,11 @@ export async function updateItem(tripId, itemId, values) {
     { method: 'PUT', headers: json, body: JSON.stringify(itemBody(values)) }), 'Unable to save this item.');
 }
 
+export async function saveItemNote(tripId, itemId, note) {
+  await readResponse(await apiFetch(`/api/trips/${tripId}/itinerary/items/${itemId}/note`,
+    { method: 'PUT', headers: json, body: JSON.stringify({ note }) }), 'Unable to save the note.');
+}
+
 export async function deleteItem(tripId, itemId) {
   const response = await apiFetch(`/api/trips/${tripId}/itinerary/items/${itemId}`, { method: 'DELETE' });
   if (!response.ok) await readResponse(response, 'Unable to remove this item.');
