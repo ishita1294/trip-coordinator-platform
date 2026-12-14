@@ -10,9 +10,13 @@ import com.ishita.tripcoordinatorplatform.repository.ItineraryItemParticipantRep
 import com.ishita.tripcoordinatorplatform.repository.ItineraryItemRepository;
 import com.ishita.tripcoordinatorplatform.repository.PendingPlanChangeRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -23,6 +27,7 @@ import java.util.Objects;
 /** Tells the group when a plan everyone is on is added, moved or removed, once the edits have settled. */
 @Service
 public class SharedPlanChanges {
+    private static final Logger log = LoggerFactory.getLogger(SharedPlanChanges.class);
     private static final Duration SETTLE_TIME = Duration.ofMinutes(2);
 
     private final PendingPlanChangeRepository pending;
@@ -33,11 +38,13 @@ public class SharedPlanChanges {
     private final PlanNotices notices;
     private final ObjectProvider<CurrentUser> currentUser;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     public SharedPlanChanges(PendingPlanChangeRepository pending, ItineraryItemRepository items,
                              ItineraryItemParticipantRepository participants, TripMemberRepository members,
                              ItineraryConflictService conflicts, PlanNotices notices,
-                             ObjectProvider<CurrentUser> currentUser, ObjectProvider<Clock> clock) {
+                             ObjectProvider<CurrentUser> currentUser, ObjectProvider<Clock> clock,
+                             PlatformTransactionManager manager) {
         this.pending = pending;
         this.items = items;
         this.participants = participants;
@@ -46,6 +53,7 @@ public class SharedPlanChanges {
         this.notices = notices;
         this.currentUser = currentUser;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
+        this.transaction = new TransactionTemplate(manager);
     }
 
     @Transactional
@@ -71,6 +79,20 @@ public class SharedPlanChanges {
     @Transactional(readOnly = true)
     public List<PendingPlanChange> findDue() {
         return pending.findBySendAtLessThanEqual(clock.instant());
+    }
+
+    /** Sends every due update, one transaction each, and returns how many could not be sent. */
+    public int sendDueChanges() {
+        int failed = 0;
+        for (PendingPlanChange change : findDue()) {
+            try {
+                transaction.executeWithoutResult(status -> sendIfDue(change.getItemId()));
+            } catch (RuntimeException problem) {
+                log.warn("Could not send the update for plan {}", change.getItemId(), problem);
+                failed++;
+            }
+        }
+        return failed;
     }
 
     @Transactional
@@ -111,7 +133,7 @@ public class SharedPlanChanges {
                 .toList();
     }
 
-    private boolean isShared(ItineraryItem item) {
+    boolean isShared(ItineraryItem item) {
         if (item.getItinerary().getTrip().getTripType() != TripType.GROUP) return false;
         int memberCount = members.findByTrip_Id(item.getItinerary().getTrip().getId()).size();
         return memberCount > 1 && participants.countByItineraryItem_Id(item.getId()) == memberCount;

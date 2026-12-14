@@ -5,10 +5,12 @@ import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 
 import com.ishita.tripcoordinatorplatform.request.CreateItineraryItemRequest;
+import com.ishita.tripcoordinatorplatform.request.NoteRequest;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.response.ItineraryItemResponse;
 import com.ishita.tripcoordinatorplatform.service.ItineraryItemParticipantService;
 import com.ishita.tripcoordinatorplatform.service.ItineraryItemService;
+import com.ishita.tripcoordinatorplatform.service.PlanNoteService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,11 +24,14 @@ public class ItineraryItemController {
     private final ItineraryItemService itineraryItemService;
     private final ItineraryItemParticipantService participantService;
     private final CurrentUser currentUser;
+    private final PlanNoteService planNoteService;
 
     public ItineraryItemController(ItineraryItemService itineraryItemService,
                                    ItineraryItemParticipantService participantService,
                                    CoreTripOperations authorization,
-                                   CurrentUser currentUser) {
+                                   CurrentUser currentUser,
+                                   PlanNoteService planNoteService) {
+        this.planNoteService = planNoteService;
         this.currentUser = currentUser;
         this.authorization = authorization;
         this.itineraryItemService = itineraryItemService;
@@ -78,6 +83,16 @@ public class ItineraryItemController {
                 updatedItem
             ));
         });
+    }
+
+    @PutMapping("/trips/{tripId}/itinerary/items/{itemId}/note")
+    public ItineraryItemResponse saveNote(
+        @PathVariable Long tripId,
+        @PathVariable Long itemId,
+        @Valid @RequestBody NoteRequest request
+    ) {
+        Long userId = currentUser.require().getId();
+        return authorization.write(tripId, () -> participantService.describe(planNoteService.save(userId, tripId, itemId, request.note())));
     }
 
     @DeleteMapping("/trips/{tripId}/itinerary/items/{itemId}")

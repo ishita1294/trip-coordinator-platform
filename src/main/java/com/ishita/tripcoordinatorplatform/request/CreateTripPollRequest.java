@@ -15,7 +15,8 @@ public record CreateTripPollRequest(
         @NotBlank String timeZone,
         @NotNull Instant decideBy,
         @NotNull Long destinationId,
-        @NotNull List<@NotNull @Valid Option> options
+        @NotNull List<@NotNull @Valid Option> options,
+        @Size(max = 500) String note
 ) {
     public record Option(
             @NotBlank @Size(max = 255) @Pattern(regexp = "[A-Za-z0-9_-]+") String placeId,

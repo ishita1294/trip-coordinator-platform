@@ -119,6 +119,17 @@ public class ItineraryItem {
     @Column(nullable = false)
     private ItineraryItemFlexibility flexibility = ItineraryItemFlexibility.FLEXIBLE;
 
+    @Column(name = "member_note", length = 500)
+    private String memberNote;
+
+    public String getMemberNote() {
+        return memberNote;
+    }
+
+    public void setMemberNote(String memberNote) {
+        this.memberNote = memberNote;
+    }
+
     public ItineraryItemFlexibility getFlexibility() {
         return flexibility;
     }

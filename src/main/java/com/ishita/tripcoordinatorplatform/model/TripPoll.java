@@ -44,6 +44,9 @@ public class TripPoll {
     @Column(name = "not_added_reason")
     private String notAddedReason;
 
+    @Column(length = 500)
+    private String note;
+
     @ManyToOne
     @OnDelete(action = OnDeleteAction.SET_NULL)
     @JoinColumn(name = "itinerary_item_id")
@@ -124,6 +127,14 @@ public class TripPoll {
 
     public void setNotAddedReason(String notAddedReason) {
         this.notAddedReason = notAddedReason;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
+    public void setNote(String note) {
+        this.note = note;
     }
 
     public ItineraryItem getItineraryItem() {

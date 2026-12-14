@@ -191,6 +191,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT,
                                 "/trips/{id:[0-9]+}",
                                 "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}",
+                                "/trips/{id:[0-9]+}/itinerary/items/{item:[0-9]+}/note",
                                 "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}",
                                 "/trips/{id:[0-9]+}/reservations/{reservation:[0-9]+}/ending-location",
                                 "/trips/{id:[0-9]+}/destinations/{destination:[0-9]+}",
@@ -235,9 +236,11 @@ public class SecurityConfig {
                         // The signed-in user's own Updates inbox; the service only ever touches that user's rows.
                         .requestMatchers(HttpMethod.GET, "/me/push/public-key").authenticated()
                         .requestMatchers(HttpMethod.POST, "/me/push-subscriptions", "/me/push-subscriptions/remove").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/me/notifications", "/me/notifications/unread-count").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/me/notifications", "/me/notifications/unread-count",
+                                "/me/actions").authenticated()
                         .requestMatchers(HttpMethod.POST,
-                                "/me/notifications/{id:[0-9]+}/read", "/me/notifications/read-all").authenticated()
+                                "/me/notifications/{id:[0-9]+}/read", "/me/notifications/read-all",
+                                "/me/notifications/summary").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> {}))
                 .build();
