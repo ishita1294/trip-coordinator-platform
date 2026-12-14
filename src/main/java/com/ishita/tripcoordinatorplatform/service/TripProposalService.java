@@ -129,6 +129,10 @@ public class TripProposalService {
             mine.setVote(vote);
         }
         votes.save(mine);
+        List<TripMember> tripMembers = members.findByTrip_Id(tripId);
+        if (votes.countByProposal_Id(proposalId) == tripMembers.size()) {
+            notices.everyoneVoted(proposal, tripMembers);
+        }
         return describe(proposal, me);
     }
 

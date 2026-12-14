@@ -15,4 +15,6 @@ public interface TripProposalVoteRepository extends JpaRepository<TripProposalVo
     List<TripProposalVote> findByTripMember_Id(Long tripMemberId);
 
     List<TripProposalVote> findByProposal_Id(Long proposalId);
+
+    long countByProposal_Id(Long proposalId);
 }

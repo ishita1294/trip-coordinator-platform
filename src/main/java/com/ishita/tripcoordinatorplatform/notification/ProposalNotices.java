@@ -12,10 +12,10 @@ import java.util.List;
 // No proposal titles in messages: a title can be a place name and notifications are stored.
 @Component
 public class ProposalNotices {
-    private final NotificationService notifications;
+    private final UpdateEvents events;
 
-    public ProposalNotices(NotificationService notifications) {
-        this.notifications = notifications;
+    public ProposalNotices(UpdateEvents events) {
+        this.events = events;
     }
 
     public void proposed(TripProposal proposal, List<TripMember> members) {
@@ -23,9 +23,20 @@ public class ProposalNotices {
         String proposer = proposal.getProposedBy().getUser().getDisplayName();
         for (TripMember member : members) {
             if (member.getId().equals(proposal.getProposedBy().getId())) continue;
-            notifications.createIfNotThere(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.ACTION,
+            events.publish(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.ACTION,
                     "PROPOSAL_NEW", proposer + " proposed a plan for " + trip.getName(), "Have a look and vote.",
                     "/trips/" + trip.getId(), "proposal-new:" + proposal.getId(), false, true));
+        }
+    }
+
+    // Goes to the owner, who is the one who can agree or decline. It is sent again on later votes, and the dedupe key keeps it to one.
+    public void everyoneVoted(TripProposal proposal, List<TripMember> members) {
+        Trip trip = proposal.getTrip();
+        for (TripMember member : members) {
+            if (member.getRole() != TripMemberRole.OWNER) continue;
+            events.publish(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.ACTION,
+                    "PROPOSAL_VOTED", "Everyone has voted on the proposed plan for " + trip.getName(), "Time to decide.",
+                    "/trips/" + trip.getId(), "proposal-voted:" + proposal.getId(), false, true));
         }
     }
 
@@ -34,7 +45,7 @@ public class ProposalNotices {
         boolean agreed = proposal.getStatus() == TripProposalStatus.AGREED;
         for (TripMember member : members) {
             if (member.getRole() == TripMemberRole.OWNER) continue;
-            notifications.createIfNotThere(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.INFO,
+            events.publish(new NewNotification(member.getUser().getId(), trip.getId(), NotificationKind.INFO,
                     agreed ? "PROPOSAL_AGREED" : "PROPOSAL_DECLINED",
                     agreed ? "A proposed plan for " + trip.getName() + " was agreed"
                             : "A proposed plan for " + trip.getName() + " was declined",
