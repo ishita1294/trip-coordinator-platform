@@ -42,6 +42,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     long countByUserIdAndDeliverAfterLessThanEqualAndReadAtIsNull(Long userId, Instant now);
 
+    List<Notification> findTop20ByUserIdAndTypeInAndReadAtIsNullAndDeliverAfterLessThanEqualOrderByDeliverAfterDesc(
+            Long userId, Collection<String> types, Instant now);
+
     boolean existsByIdAndUserIdAndDeliverAfterLessThanEqual(Long id, Long userId, Instant now);
 
     Optional<Notification> findByUserIdAndDedupeKey(Long userId, String dedupeKey);

@@ -18,10 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class NotificationController {
     private final CurrentUser current;
     private final NotificationService notifications;
+    private final InboxSummaryService summaries;
 
-    public NotificationController(CurrentUser current, NotificationService notifications) {
+    public NotificationController(CurrentUser current, NotificationService notifications, InboxSummaryService summaries) {
         this.current = current;
         this.notifications = notifications;
+        this.summaries = summaries;
     }
 
     /** The inbox, newest first, one page at a time. Optional filters: tab, unread=true, and the "before" cursor. */
@@ -36,6 +38,11 @@ public class NotificationController {
     @GetMapping("/unread-count")
     public Map<String, Long> unreadCount() {
         return Map.of("count", notifications.unreadCount(current.require().getId()));
+    }
+
+    @PostMapping("/summary")
+    public CatchUp summary() {
+        return new CatchUp(summaries.catchUp(current.require().getId()));
     }
 
     @PostMapping("/{id}/read")
