@@ -117,6 +117,8 @@ function App({ currentUser }) {
   const [reviewRequest, setReviewRequest] = useState(null);
   const [groupReload, setGroupReload] = useState(0);
   const [dayRequest, setDayRequest] = useState(null);
+  const [itemRequest, setItemRequest] = useState(null);
+  const [pollRequest, setPollRequest] = useState(null);
 
   function openFromNotification(notification) {
     if (notification.type === 'TRIP_INVITE') {
@@ -143,6 +145,10 @@ function App({ currentUser }) {
       // The itinerary may have loaded before the change this notification is about.
       setPlanChanged(value => value + 1);
     }
+    const itemId = notification.link?.match(/\/itinerary\/items\/(\d+)\?/)?.[1];
+    if (notification.type === 'PLAN_MENTION' && itemId) setItemRequest({ tripId: notification.tripId, itemId: Number(itemId) });
+    const pollId = notification.link?.match(/\/polls\/(\d+)$/)?.[1];
+    if (notification.type === 'POLL_MENTION' && pollId) setPollRequest({ tripId: notification.tripId, pollId: Number(pollId) });
     const documentId = notification.link?.match(/\/documents\/(\d+)$/)?.[1];
     if (notification.type === 'DOCUMENT_READY' && documentId) {
       setReviewRequest({ tripId: notification.tripId, documentId: Number(documentId) });
@@ -214,7 +220,9 @@ function App({ currentUser }) {
       reloadKey={itineraryReload + planAdded + planChanged} reloadItinerary={() => setItineraryReload(value => value + 1)} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId} onLeft={showNoTrip}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab}
       groupReload={groupReload} showDay={dayRequest?.tripId === selectedTrip.id ? dayRequest.day : null}
-      onDayShown={() => setDayRequest(null)} />
+      onDayShown={() => setDayRequest(null)}
+      showItem={itemRequest?.tripId === selectedTrip.id ? itemRequest.itemId : null} onItemShown={() => setItemRequest(null)}
+      showPoll={pollRequest?.tripId === selectedTrip.id ? pollRequest.pollId : null} onPollShown={() => setPollRequest(null)} />
     {assistantPanel}
   </PlaceNamesContext.Provider>;
 }
@@ -234,6 +242,7 @@ function rememberExploreDay(trip, actorId, date) {
 function TripWorkspace({
   trip, trips, actorId, accountBar, inviteLine, reviewDocumentId, onReviewStarted, onDocumentSettled, reloadKey, reloadItinerary,
   onTripChange, onTripChanged, onTripCreated, onLeft, onAskAbout, activeTab, setActiveTab, groupReload, showDay, onDayShown,
+  showItem, onItemShown, showPoll, onPollShown,
 }) {
   const tripId = trip.id;
   const memberId = trip.memberId;
@@ -315,7 +324,7 @@ function TripWorkspace({
             onDocumentSettled={onDocumentSettled} />}
 
         {activeTab === 'people' && <GroupTab tripId={tripId} actorId={actorId} onLeft={onLeft} onItineraryChanged={reloadItinerary}
-          reloadKey={groupReload} />}
+          reloadKey={groupReload} showPoll={showPoll} onPollShown={onPollShown} />}
 
         {activeTab === 'explore' &&
           <ExploreTab actorId={trip.exploreMembers?.find(member => member.id === trip.memberId)?.user.id}
@@ -324,7 +333,8 @@ function TripWorkspace({
 
         <ItineraryTab trip={trip} hidden={activeTab !== 'itinerary'} reloadKey={reloadKey} onSummary={setSummary}
           onOpenExplore={openExplore} onAskAbout={askAbout} onViewDocument={viewOriginalDocument}
-          onOpenDocuments={() => setActiveTab('documents')} showDay={showDay} onDayShown={onDayShown} />
+          onOpenDocuments={() => setActiveTab('documents')} showDay={showDay} onDayShown={onDayShown}
+          showItem={showItem} onItemShown={onItemShown} />
         </div>
       </main>
     </>

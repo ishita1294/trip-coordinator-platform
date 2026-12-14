@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { markRead, readNotifications, readUnreadCount } from '../api/notificationsApi.js';
+import {
+  markAllRead, markRead, readActions, readNotifications, readSummary, readUnreadCount,
+} from '../api/notificationsApi.js';
 
 const REFRESH_MS = 2 * 60 * 1000;
+const TABS = { all: 'All', mentions: '@mentions', actions: 'Actions' };
+const EMPTY_TEXT = { all: 'No notifications.', mentions: 'No mentions.', actions: 'Nothing is waiting on you.' };
 
 function timeAgo(isoTime, now = Date.now()) {
   const minutes = Math.floor((now - Date.parse(isoTime)) / 60000);
@@ -14,7 +18,9 @@ function timeAgo(isoTime, now = Date.now()) {
 export default function NotificationBell({ onOpen, refreshKey = 0 }) {
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState([]);
+  const [tab, setTab] = useState('all');
+  const [lists, setLists] = useState({ all: [], mentions: [], actions: [] });
+  const [summary, setSummary] = useState(null);
   const [error, setError] = useState('');
   const bell = useRef(null);
 
@@ -30,25 +36,41 @@ export default function NotificationBell({ onOpen, refreshKey = 0 }) {
     };
   }, []);
 
-  async function loadItems() {
-    setError('');
+  async function loadList(name) {
     try {
-      setItems(await readNotifications());
+      const items = name === 'actions' ? await readActions() : await readNotifications(name);
+      setLists(current => ({ ...current, [name]: items }));
     } catch (problem) {
       setError(problem.message);
     }
   }
 
+  // The actions are always loaded too, for the number on their tab.
+  async function loadPanel(name) {
+    setError('');
+    const names = name === 'actions' ? ['actions'] : [name, 'actions'];
+    await Promise.all(names.map(loadList));
+  }
+
   async function openPanel() {
     setOpen(true);
-    await loadItems();
+    setSummary(null);
+    // Not awaited: the AI can take a few seconds and the lists shouldn't wait for it.
+    // The summary is optional, so a failure just leaves it out.
+    readSummary().then(setSummary, () => {});
+    await loadPanel(tab);
+  }
+
+  function showTab(name) {
+    setTab(name);
+    loadPanel(name);
   }
 
   // The app bumps refreshKey when something that may have added a notification has just happened.
   useEffect(() => {
     if (refreshKey === 0) return;
     refreshCount();
-    if (open) loadItems();
+    if (open) loadPanel(tab);
   }, [refreshKey]);
 
   useEffect(() => {
@@ -82,7 +104,8 @@ export default function NotificationBell({ onOpen, refreshKey = 0 }) {
     try {
       if (!item.readAt) {
         await markRead(item.id);
-        setItems(current => current.map(other => (other.id === item.id ? { ...other, readAt: new Date().toISOString() } : other)));
+        const read = other => (other.id === item.id ? { ...other, readAt: new Date().toISOString() } : other);
+        setLists(current => ({ ...current, all: current.all.map(read), mentions: current.mentions.map(read) }));
         setCount(current => Math.max(0, current - 1));
       }
       setOpen(false);
@@ -91,6 +114,25 @@ export default function NotificationBell({ onOpen, refreshKey = 0 }) {
       setError(problem.message);
     }
   }
+
+  function openAction(action) {
+    setOpen(false);
+    onOpen(action);
+  }
+
+  async function readAll() {
+    try {
+      await markAllRead(tab);
+      if (tab === 'all') setSummary(null);
+      await loadPanel(tab);
+      refreshCount();
+    } catch (problem) {
+      setError(problem.message);
+    }
+  }
+
+  const items = lists[tab];
+  const waiting = lists.actions.length;
 
   return <span className="notification-bell" ref={bell}>
     <button type="button" className="notification-button" title="Notifications" aria-label={`Notifications, ${count} unread`}
@@ -103,17 +145,33 @@ export default function NotificationBell({ onOpen, refreshKey = 0 }) {
       {count > 0 && <span className="notification-count" aria-hidden="true">{count}</span>}
     </button>
     {open && <div className="notification-panel">
+      {summary && <p className="notification-summary"><strong>AI catch-up:</strong> {summary}</p>}
+      <div className="notification-tabs">
+        {Object.entries(TABS).map(([name, label]) => <button key={name} type="button" aria-pressed={tab === name}
+          onClick={() => showTab(name)}>
+          {label}{name === 'actions' && waiting > 0 && <span className="notification-waiting">{waiting}</span>}
+        </button>)}
+        {tab !== 'actions' && count > 0 &&
+          <button type="button" className="link-button notification-read-all" onClick={readAll}>Mark all read</button>}
+      </div>
       {error && <p role="alert">{error}</p>}
-      {!error && items.length === 0 && <p>No notifications.</p>}
+      {!error && items.length === 0 && <p>{EMPTY_TEXT[tab]}</p>}
       <ul>
-        {items.map(item => <li key={item.id}>
-          <button type="button" className={item.readAt ? 'notification-read' : 'notification-unread'}
-            onClick={() => openNotification(item)}>
-            <span>{item.title}</span>
-            {item.body && <span>{item.body}</span>}
-            <small>{timeAgo(item.shownAt)}</small>
-          </button>
-        </li>)}
+        {tab === 'actions'
+          ? items.map((action, index) => <li key={`${action.link}:${index}`}>
+            <button type="button" className="notification-action" onClick={() => openAction(action)}>
+              <span className="notification-title">{action.title}</span>
+              <span className="item-chevron" aria-hidden="true">›</span>
+            </button>
+          </li>)
+          : items.map(item => <li key={item.id}>
+            <button type="button" className={item.readAt ? 'notification-read' : 'notification-unread'}
+              onClick={() => openNotification(item)}>
+              <span className="notification-title">{item.title}</span>
+              {item.body && <span className="notification-body">{item.body}</span>}
+              <small>{timeAgo(item.shownAt)}</small>
+            </button>
+          </li>)}
       </ul>
     </div>}
   </span>;
