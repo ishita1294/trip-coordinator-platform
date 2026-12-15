@@ -24,7 +24,7 @@ public class TravellerPreferencesService {
 
     @Transactional
     public TravellerPreferences saveMine(Long userId, TravellerPreferences sent) {
-        TravellerPreferences checked = PreferenceChecks.check(sent, false);
+        TravellerPreferences checked = PreferenceChecks.check(sent);
         var saved = personal.findById(userId).orElseGet(() -> new SavedTravellerPreferences(userId, checked));
         saved.replace(checked);
         personal.save(saved);
@@ -39,7 +39,7 @@ public class TravellerPreferencesService {
 
     @Transactional
     public TravellerPreferences saveTripOverride(Long tripId, Long userId, TravellerPreferences sent) {
-        TravellerPreferences checked = PreferenceChecks.check(sent, true);
+        TravellerPreferences checked = PreferenceChecks.check(sent);
         var saved = perTrip.findByTripIdAndUserId(tripId, userId).orElseGet(() -> new SavedTripPreferences(tripId, userId, checked));
         saved.replace(checked);
         perTrip.save(saved);

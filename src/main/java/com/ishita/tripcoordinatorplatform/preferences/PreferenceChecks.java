@@ -20,11 +20,9 @@ public final class PreferenceChecks {
 
     private PreferenceChecks() {}
 
-    public static TravellerPreferences check(TravellerPreferences sent, boolean forOneTrip) {
+    public static TravellerPreferences check(TravellerPreferences sent) {
         if (sent == null)
             throw new IllegalArgumentException("Send your preferences in the request.");
-        if (!forOneTrip && sent.travellingWith() != null)
-            throw new IllegalArgumentException("Who you are travelling with is set for a trip, not in your own preferences.");
         return new TravellerPreferences(
                 fixedList("interests", sent.interests(), INTERESTS),
                 freeList("cuisines", sent.cuisines()),

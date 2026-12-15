@@ -4,8 +4,7 @@ import java.util.List;
 
 /**
  * What one traveller likes. Every field is optional: an empty field means "not said yet".
- * The same shape is used for a person's own defaults and for their changes on one trip;
- * travellingWith only makes sense for a trip, so it is refused on the personal defaults.
+ * The same shape is used for a person's own defaults and for their changes on one trip.
  */
 public record TravellerPreferences(
         List<String> interests,
