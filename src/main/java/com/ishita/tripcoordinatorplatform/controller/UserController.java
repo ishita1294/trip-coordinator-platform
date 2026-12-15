@@ -21,6 +21,6 @@ public class UserController {
         if(name==null || name.isBlank() || name.length()>255)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Display name must contain 1–255 characters");
         var actor=current.require(); actor.setName(name.trim()); users.save(actor);
-        return new MeController.Me(actor.getId(),actor.getName(),actor.getEmail());
+        return MeController.Me.of(actor);
     }
 }

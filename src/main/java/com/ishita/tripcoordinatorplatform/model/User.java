@@ -3,6 +3,7 @@ package com.ishita.tripcoordinatorplatform.model;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import java.time.Instant;
 
 
 @Entity
@@ -47,6 +48,16 @@ public class User {
     @NotBlank(message = "Email is required")
     @Email(message = "Email must be valid")
     private String email;
+
+    private Instant setupDoneAt;
+
+    public Instant getSetupDoneAt() {
+        return setupDoneAt;
+    }
+
+    public void finishSetup() {
+        if (setupDoneAt == null) setupDoneAt = Instant.now();
+    }
 
     public User() {
     }
