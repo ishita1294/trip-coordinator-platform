@@ -21,7 +21,7 @@ function Avatar({ user }) {
   </span>;
 }
 
-export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged, reloadKey }) {
+export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged, reloadKey, showPoll, onPollShown }) {
   const [members, setMembers] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
   const [invites, setInvites] = useState([]);
@@ -32,7 +32,7 @@ export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged, 
   const [inviteError, setInviteError] = useState('');
   const [name, setName] = useState('');
   const [proposals, setProposals] = useState([]);
-  const [polls, setPolls] = useState([]);
+  const [polls, setPolls] = useState(null);
 
   async function load() {
     const loaded = await readMembers(tripId);
@@ -42,6 +42,8 @@ export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged, 
     if (loaded.length > 1) {
       setProposals(await readProposals(tripId));
       setPolls(await readPolls(tripId));
+    } else if (showPoll) {
+      onPollShown();
     }
     if (owner) {
       setInvites((await readInvites(tripId)).filter(invite => invite.status === 'PENDING' || invite.status === 'DECLINED'));
@@ -156,8 +158,9 @@ export default function GroupTab({ tripId, actorId, onLeft, onItineraryChanged, 
       </ul>
     </div>
 
-    {members.length > 1 &&
-      <Polls tripId={tripId} polls={polls} onChanged={load} onItineraryChanged={onItineraryChanged} />}
+    {members.length > 1 && polls &&
+      <Polls tripId={tripId} polls={polls} onChanged={load} onItineraryChanged={onItineraryChanged}
+        showPoll={showPoll} onPollShown={onPollShown} />}
 
     {members.length > 1 &&
       <ProposedPlans tripId={tripId} proposals={proposals} isOwner={isOwner} onChanged={load} onItineraryChanged={onItineraryChanged} />}

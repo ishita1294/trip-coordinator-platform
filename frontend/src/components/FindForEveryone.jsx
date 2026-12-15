@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { findMeetingPlaces, findPlacesForEveryone, meetingSearchBias } from '../api/groupExploreApi.js';
 import { proposePlan } from '../api/proposalsApi.js';
 import { createPoll } from '../api/pollsApi.js';
+import { readMembers } from '../api/membersApi.js';
 import { formatDayTimeWithZone, formatTime, zoneAbbreviation } from '../utils/dateFormat.js';
 import { localDateTime, localInstant } from '../utils/exploreTime.js';
 import { aboutTravel } from '../utils/planPreview.js';
 import { attribution } from '../utils/attribution.jsx';
 import { activityLabel, PREFERENCES } from './ActivityChoice.jsx';
+import NoteField from './NoteField.jsx';
 import PlacePicker from './PlacePicker.jsx';
 import { DestinationChoice, useDestination } from './PlanSetup.jsx';
 
@@ -93,14 +95,21 @@ function startInstant(local, zone) {
   }
 }
 
-function SendPoll({ tripId, places, timeZone, windowStart, onSent }) {
+function SendPoll({ tripId, userId, places, timeZone, windowStart, onSent }) {
   const destination = useDestination(tripId);
   const [decideBy, setDecideBy] = useState('');
+  const [note, setNote] = useState('');
+  const [others, setOthers] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const startsAt = startInstant(windowStart.slice(0, 16), timeZone);
   const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const latest = localDateTime(startsAt, viewerZone).slice(0, 16);
+
+  useEffect(() => {
+    // Without them the note can still be written, just with no one to mention.
+    readMembers(tripId).then(members => setOthers(members.filter(member => member.user.id !== userId)), () => {});
+  }, [tripId, userId]);
 
   async function send(chosenDestinationId) {
     setError('');
@@ -121,6 +130,7 @@ function SendPoll({ tripId, places, timeZone, windowStart, onSent }) {
         timeZone,
         decideBy: new Date(decideBy).toISOString(),
         destinationId,
+        note,
         options: places.map(place => ({
           placeId: place.placeId,
           startDateTime: place.startsAt,
@@ -141,6 +151,7 @@ function SendPoll({ tripId, places, timeZone, windowStart, onSent }) {
       Decide by ({zoneAbbreviation(decideBy || startsAt)}) <span>Before {formatDayTimeWithZone(startsAt)}</span>
       <input type="datetime-local" max={latest} value={decideBy} onChange={event => setDecideBy(event.target.value)} />
     </label>
+    <NoteField label="Note (optional, type @ to mention someone)" value={note} onChange={setNote} members={others} />
     {destination.choosing
       ? <DestinationChoice destination={destination} busy={busy} action="Send as a poll" onCheck={send} />
       : <button type="button" disabled={busy} onClick={() => send()}>Send as a poll</button>}
@@ -148,7 +159,7 @@ function SendPoll({ tripId, places, timeZone, windowStart, onSent }) {
   </>;
 }
 
-function Places({ tripId, places, timeZone, windowStart, proposedIds, onProposed }) {
+function Places({ tripId, userId, places, timeZone, windowStart, proposedIds, onProposed }) {
   const [tickedIds, setTickedIds] = useState([]);
   const [pollSent, setPollSent] = useState(false);
   const ticked = places.filter(place => tickedIds.includes(place.placeId));
@@ -188,7 +199,7 @@ function Places({ tripId, places, timeZone, windowStart, proposedIds, onProposed
     {places.length > 1 && ticked.length < 2 && !pollSent &&
       <p className="explore-muted">Tick 2 or 3 places to send them as a poll.</p>}
     {ticked.length >= 2 &&
-      <SendPoll tripId={tripId} places={ticked} timeZone={timeZone} windowStart={windowStart} onSent={sent} />}
+      <SendPoll tripId={tripId} userId={userId} places={ticked} timeZone={timeZone} windowStart={windowStart} onSent={sent} />}
     {pollSent && <p role="status">Poll sent to the group. Open the Group tab to see the votes.</p>}
     <p className="explore-google" translate="no">Google Maps</p>
     <p className="explore-attribution">{attribution([...sources.values()])}</p>
@@ -265,7 +276,7 @@ export default function FindForEveryone({ tripId, userId, date, window, onTimesC
         && <MeetingPoint tripId={tripId} userId={userId} date={date} onChoose={chooseMeetingPoint} />}
       {result?.status === 'NOTHING_FITS' && <p role="status">Nothing fits that time for everyone.</p>}
       {result?.notes.map(note => <p key={note} role="status">{note}</p>)}
-      {result?.status === 'FOUND' && <Places tripId={tripId} places={result.places} timeZone={result.timeZone}
+      {result?.status === 'FOUND' && <Places tripId={tripId} userId={userId} places={result.places} timeZone={result.timeZone}
         windowStart={window.localStart} proposedIds={proposedIds} onProposed={id => setProposedIds(current => [...current, id])} />}
     </div>}
   </>;

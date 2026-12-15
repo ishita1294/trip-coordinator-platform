@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { readPoll, voteInPoll, closePoll, pickPollWinner, joinPoll } from '../api/pollsApi.js';
 import { formatDayTime, formatDayTimeWithZone, formatTime } from '../utils/dateFormat.js';
 
@@ -30,7 +30,7 @@ function outcome(poll) {
   return winner ? `${placeName(winner)} won but wasn’t added. ${poll.notAddedReason}` : `Not added. ${poll.notAddedReason}`;
 }
 
-function Poll({ poll, busy, onVote, onClose, onPick }) {
+function Poll({ poll, busy, anchor, onVote, onClose, onPick }) {
   const open = poll.status === 'OPEN';
   const tied = poll.status === 'TIED';
   const canVote = open && new Date(poll.decideBy) > new Date();
@@ -41,11 +41,12 @@ function Poll({ poll, busy, onVote, onClose, onPick }) {
       onClick={() => onVote(choice)}>{label}</button>;
   }
 
-  return <li className="poll">
+  return <li className="poll" id={anchor}>
     <p className="explore-muted">
       Started by {poll.createdByMe ? 'you' : poll.createdBy}
       {open && ` · ${canVote ? 'vote by' : 'voting closed'} ${formatDayTimeWithZone(poll.decideBy)}`}
     </p>
+    {poll.note && <p className="poll-note">{poll.note}</p>}
     {tied && <p>It’s a tie. {poll.createdByMe ? 'Pick one of the tied places.' : `Waiting for ${poll.createdBy} to pick.`}</p>}
     {!open && !tied && <p role="status">{outcome(poll)}</p>}
     <ul className="people-list">
@@ -67,7 +68,7 @@ function PastPoll({ poll, busy, onOpen, onJoin, children }) {
   const winner = poll.options.find(option => option.winner);
   // Without a winner there's no place to name, but the day still tells polls apart.
   const { startDateTime } = winner || poll.options[0];
-  return <li className="poll past-poll">
+  return <li className="poll past-poll" id={`poll-${poll.id}`}>
     <details onToggle={event => event.currentTarget.open && onOpen()}>
       <summary>
         <span className="people-name">{winner ? placeName(winner) : 'Poll'} · {formatDayTime(startDateTime)}</span>
@@ -79,10 +80,16 @@ function PastPoll({ poll, busy, onOpen, onJoin, children }) {
   </li>;
 }
 
-export default function Polls({ tripId, polls, onChanged, onItineraryChanged }) {
+export default function Polls({ tripId, polls, onChanged, onItineraryChanged, showPoll, onPollShown }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [fullResults, setFullResults] = useState({});
+
+  useEffect(() => {
+    if (!showPoll) return;
+    document.getElementById(`poll-${showPoll}`)?.scrollIntoView();
+    onPollShown();
+  }, [showPoll, polls]);
 
   async function loadResults(pollId) {
     setError('');
@@ -108,8 +115,8 @@ export default function Polls({ tripId, polls, onChanged, onItineraryChanged }) 
     setBusy(false);
   }
 
-  function fullPoll(poll) {
-    return <Poll key={poll.id} poll={poll} busy={busy}
+  function fullPoll(poll, anchor) {
+    return <Poll key={poll.id} poll={poll} busy={busy} anchor={anchor}
       onVote={choice => run(() => voteInPoll(tripId, poll.id, choice))}
       onClose={() => run(() => closePoll(tripId, poll.id))}
       onPick={optionId => run(() => pickPollWinner(tripId, poll.id, optionId))} />;
@@ -123,7 +130,7 @@ export default function Polls({ tripId, polls, onChanged, onItineraryChanged }) 
   return <div className="document-card">
     <h2>Polls</h2>
     {open.length === 0 ? <p className="explore-muted">No polls are waiting for a vote.</p>
-      : <ul className="people-list">{open.map(fullPoll)}</ul>}
+      : <ul className="people-list">{open.map(poll => fullPoll(poll, `poll-${poll.id}`))}</ul>}
     {past.length > 0 && <>
       <h3>Past polls</h3>
       <ul className="people-list">
