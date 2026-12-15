@@ -2,6 +2,8 @@ package com.ishita.tripcoordinatorplatform.preferences;
 
 import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
+import com.ishita.tripcoordinatorplatform.request.SetupTextRequest;
+import jakarta.validation.Valid;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -18,11 +20,14 @@ public class TravellerPreferencesController {
     private final CurrentUser current;
     private final TripAccessService access;
     private final TravellerPreferencesService preferences;
+    private final PreferenceInterpreter interpreter;
 
-    public TravellerPreferencesController(CurrentUser current, TripAccessService access, TravellerPreferencesService preferences) {
+    public TravellerPreferencesController(CurrentUser current, TripAccessService access, TravellerPreferencesService preferences,
+                                          PreferenceInterpreter interpreter) {
         this.current = current;
         this.access = access;
         this.preferences = preferences;
+        this.interpreter = interpreter;
     }
 
     @GetMapping("/me/preferences")
@@ -33,6 +38,11 @@ public class TravellerPreferencesController {
     @PutMapping("/me/preferences")
     public TravellerPreferences saveMine(@RequestBody TravellerPreferences sent) {
         return preferences.saveMine(current.require().getId(), sent);
+    }
+
+    @PostMapping("/me/setup/interpret")
+    public TravellerPreferences interpret(@Valid @RequestBody SetupTextRequest sent) {
+        return interpreter.interpret(sent.text());
     }
 
     @GetMapping("/trips/{tripId}/me/preferences")
