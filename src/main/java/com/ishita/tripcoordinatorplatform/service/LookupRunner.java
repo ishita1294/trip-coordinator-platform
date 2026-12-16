@@ -9,10 +9,12 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Bookin
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.DiscoverBookings;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.DiscoverTrips;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Discovery;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreGroup;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreStatus;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failure;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.GroupOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Information;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadBooking;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadItinerary;
@@ -68,6 +70,7 @@ final class LookupRunner {
         case DiscoverBookings ignored -> "findBookings";
         case ReadBooking ignored -> "getBookingInformation";
         case ExploreSearch ignored -> "explorePlaces";
+        case ExploreGroup ignored -> "explorePlacesForEveryone";
         case ReadItinerary ignored -> "readItinerary";
         };
         try {
@@ -163,6 +166,8 @@ final class LookupRunner {
     boolean searchRan(Result result) {
         if (result instanceof ExploreOutcome outcome)
             return outcome.status() != ExploreStatus.CHOOSE_WINDOW;
+        if (result instanceof GroupOutcome group)
+            return group.status() != ExploreStatus.CHOOSE_WINDOW && group.status() != ExploreStatus.NEEDS_MEETING_POINT;
         if (!(result instanceof Failure failure))
             return false;
         return failure.code() == ReadOnlyAssistantTool.Error.UNAVAILABLE || failure.code() == ReadOnlyAssistantTool.Error.CONFLICT

@@ -24,8 +24,7 @@ public class AIConversationMessageController {
             @RequestBody SubmitAIMessageRequest request,jakarta.servlet.http.HttpServletRequest servletRequest){
         servletRequest.setAttribute(com.ishita.tripcoordinatorplatform.assistant.AssistantRequestTimingFilter.REQUEST_ID_ATTRIBUTE,
                 request.requestId());
-        var response=assistant.submit(tripId,conversationId,request.requestId(),request.content(),request.selectedTripId(),
-                request.timeZone());
+        var response=assistant.submit(tripId,conversationId,request);
         return ResponseEntity.status(response.status()==com.ishita.tripcoordinatorplatform.model.AIConversationTurn.Status.RUNNING
                 ?HttpStatus.ACCEPTED:HttpStatus.OK).body(response);
     }

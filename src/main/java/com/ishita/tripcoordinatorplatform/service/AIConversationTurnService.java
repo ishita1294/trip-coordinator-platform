@@ -134,7 +134,7 @@ public class AIConversationTurnService {
         return new AIConversationTurnResponse(turn.getRequestId(),turn.getStatus(),message(id,turn.getUserSequence()),
                 turn.getAssistantSequence()==null?null:message(id,
                         turn.getAssistantSequence()),turn.getErrorCode(),turn.getCreatedAt(),turn.getCompletedAt(),
-                List.of(),null,null,null,null,List.of());
+                List.of(),null,null,null,null,List.of(),null);
     }
     private AIConversationResponse.Message message(UUID id,long sequence){
         var m=messages.findByConversation_IdAndSequence(id,sequence).orElseThrow();

@@ -4,6 +4,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Bookin
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Call;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.DiscoverBookings;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.DiscoverTrips;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreGroup;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadBooking;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ReadItinerary;
@@ -59,6 +60,7 @@ final class LookupRequestReader {
             }
             case "getBookingInformation" -> parse(call.arguments(), ReadBooking.class);
             case "explorePlaces" -> parse(call.arguments(), ExploreSearch.class);
+            case "explorePlacesForEveryone" -> parse(call.arguments(), ExploreGroup.class);
             case "readItinerary" -> parse(call.arguments(), ReadItinerary.class);
             default -> throw new IllegalArgumentException("Unsupported tool");
             };

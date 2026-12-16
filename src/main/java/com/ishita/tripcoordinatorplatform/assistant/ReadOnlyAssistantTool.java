@@ -10,6 +10,7 @@ import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult;
 import com.ishita.tripcoordinatorplatform.response.BookingInformation;
+import com.ishita.tripcoordinatorplatform.response.GroupExplorePlace;
 import com.ishita.tripcoordinatorplatform.service.TripDiscoveryService;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,21 +28,37 @@ public final class ReadOnlyAssistantTool {
 
     private ReadOnlyAssistantTool() {}
 
-    public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch, ReadItinerary {}
+    public sealed interface Call permits DiscoverBookings, ReadBooking, DiscoverTrips, ExploreSearch, ExploreGroup, ReadItinerary {}
 
     // startAt is a 24-hour "HH:mm" local to the window; the search checks it. A null activity means no filter.
     public record ExploreSearch(String windowId, String startAt, ExplorePreference activity, String startFrom) implements Call {
         public ExploreSearch {
-            if (windowId != null && (windowId.isBlank() || windowId.length() > MAX_WINDOW_ID_LENGTH))
-                throw new IllegalArgumentException("Invalid free-time window ID");
+            checkWindowId(windowId);
             if (startAt != null && (startAt.isBlank() || startAt.length() > 10))
                 throw new IllegalArgumentException("Invalid start time");
-            if (startFrom != null) {
-                startFrom = startFrom.trim();
-                if (startFrom.length() < MIN_START_FROM_LENGTH || startFrom.length() > MAX_START_FROM_LENGTH)
-                    throw new IllegalArgumentException("Invalid starting point");
-            }
+            startFrom = trimAndCheckStartFrom(startFrom);
         }
+    }
+
+    public record ExploreGroup(String windowId, ExplorePreference activity, String startFrom) implements Call {
+        public ExploreGroup {
+            checkWindowId(windowId);
+            startFrom = trimAndCheckStartFrom(startFrom);
+        }
+    }
+
+    private static void checkWindowId(String windowId) {
+        if (windowId != null && (windowId.isBlank() || windowId.length() > MAX_WINDOW_ID_LENGTH))
+            throw new IllegalArgumentException("Invalid free-time window ID");
+    }
+
+    private static String trimAndCheckStartFrom(String startFrom) {
+        if (startFrom == null)
+            return null;
+        var trimmed = startFrom.trim();
+        if (trimmed.length() < MIN_START_FROM_LENGTH || trimmed.length() > MAX_START_FROM_LENGTH)
+            throw new IllegalArgumentException("Invalid starting point");
+        return trimmed;
     }
 
     // Null dates mean the whole trip. tripId is used only when the conversation has no trip.
@@ -61,15 +78,19 @@ public final class ReadOnlyAssistantTool {
 
     public record ReadBooking(Long reservationId, Long tripId) implements Call {}
 
-    public sealed interface Result permits Discovery, Information, Failure, Trips, ExploreOutcome, ItineraryRead {}
+    public sealed interface Result permits Discovery, Information, Failure, Trips, ExploreOutcome, GroupOutcome, ItineraryRead {}
 
-    public enum ExploreStatus { CHOOSE_WINDOW, FOUND, NOTHING_FITS, SEARCH_UNFINISHED }
+    public enum ExploreStatus { CHOOSE_WINDOW, FOUND, NOTHING_FITS, SEARCH_UNFINISHED, NEEDS_MEETING_POINT }
 
     public record ExploreWindow(String id, LocalDate date, String timeZone, LocalDateTime localStart, LocalDateTime localEnd,
             Long minutes) {}
 
     public record ExplorePlace(String placeId, String whyItFits, VisitFeasibility.Status status, Long travelMinutes,
-            Instant visitStartsAt, Instant visitEndsAt, Instant opensAt, Instant closesAt, boolean usualHours) {}
+            Instant visitStartsAt, Instant visitEndsAt, Instant opensAt, Instant closesAt, boolean usualHours) {
+        public ExplorePlace withWhyItFits(String text) {
+            return new ExplorePlace(placeId, text, status, travelMinutes, visitStartsAt, visitEndsAt, opensAt, closesAt, usualHours);
+        }
+    }
 
     public record ExploreAttribution(String name, String uri) {}
 
@@ -87,6 +108,17 @@ public final class ReadOnlyAssistantTool {
             warnings = List.copyOf(warnings);
             cards = List.copyOf(cards);
             leftOut = Map.copyOf(leftOut);
+        }
+    }
+
+    // Nothing about any one traveller: no diet checks, preference counts or warnings. The cards go to the screen only.
+    public record GroupOutcome(ExploreStatus status, String windowId, String timeZone, List<ExploreWindow> windows,
+            List<ExplorePlace> places, @JsonIgnore List<GroupExplorePlace> cards,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ExploreWindow window) implements Result {
+        public GroupOutcome {
+            windows = List.copyOf(windows);
+            places = List.copyOf(places);
+            cards = List.copyOf(cards);
         }
     }
 

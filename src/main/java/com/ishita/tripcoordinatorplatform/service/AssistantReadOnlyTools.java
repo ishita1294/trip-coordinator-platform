@@ -36,6 +36,8 @@ public class AssistantReadOnlyTools {
             if(call==null)return new Failure(Error.INVALID_ARGUMENT,"A supported read operation is required.");
             if (call instanceof ExploreSearch search)
                 return explore.search(conversation.tripId(), actor, conversationId, search);
+            if (call instanceof ExploreGroup group)
+                return explore.searchGroup(conversation.tripId(), actor, conversationId, group);
             if (call instanceof ReadItinerary read)
                 return itinerary.read(conversation.tripId(), actor, read);
             if(call instanceof DiscoverTrips search){
@@ -53,6 +55,7 @@ public class AssistantReadOnlyTools {
             return switch(call){
                 case DiscoverTrips ignored -> throw new IllegalStateException("Trip discovery was already handled.");
                 case ExploreSearch ignored -> throw new IllegalStateException("Explore search was already handled.");
+                case ExploreGroup ignored -> throw new IllegalStateException("Group explore search was already handled.");
                 case ReadItinerary ignored -> throw new IllegalStateException("Itinerary read was already handled.");
                 case DiscoverBookings search -> discover(tripId,conversationId,search,
                         search.daySearch()==null?discovery.search(target,search.criteria(),actor)

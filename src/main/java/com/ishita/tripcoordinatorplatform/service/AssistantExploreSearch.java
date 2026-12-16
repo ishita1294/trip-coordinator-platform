@@ -2,10 +2,13 @@ package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.assistant.AssistantExplore;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Error;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreGroup;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreStatus;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreWindow;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failure;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.GroupOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
 import com.ishita.tripcoordinatorplatform.auth.TripAccessService;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreLookups;
@@ -25,6 +28,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -61,6 +65,12 @@ public class AssistantExploreSearch {
     static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
     private static final String WINDOWS_CHANGED =
             "The free-time windows have changed since the last search, for example because something was added to the itinerary.";
+    private static final Failure START_NOT_FOUND =
+            new Failure(Error.START_NOT_FOUND, "No place was found for that starting point. Ask the traveller again where they will start.");
+    private static final Failure LIMIT_REACHED =
+            new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
+    private static final Failure RATE_LIMITED = new Failure(Error.LIMIT_REACHED, "Too many searches right now; try again later.");
+    private static final Failure UNAVAILABLE = new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
     private final TripAccessService access;
     private final FreeTimeOpportunities opportunities;
     private final TravellerPreferencesService preferences;
@@ -69,6 +79,8 @@ public class AssistantExploreSearch {
     private final ReservationRepository reservations;
     private final ExploreLookups lookups;
     private final DestinationRepository destinations;
+    private final FreeTogetherService freeTogether;
+    private final GroupExploreService groupExplore;
     private final Clock clock;
     private final int searchesPerHour;
     // In memory per server, like ExploreRequestGuard.
@@ -76,7 +88,8 @@ public class AssistantExploreSearch {
 
     public AssistantExploreSearch(TripAccessService access, FreeTimeOpportunities opportunities,
             TravellerPreferencesService preferences, ExploreService explore, AIMessagePlaceRepository shownPlaces,
-            ReservationRepository reservations, ExploreLookups lookups, DestinationRepository destinations, ObjectProvider<Clock> clocks,
+            ReservationRepository reservations, ExploreLookups lookups, DestinationRepository destinations, FreeTogetherService freeTogether,
+            GroupExploreService groupExplore, ObjectProvider<Clock> clocks,
             @Value("${app.ai.assistant.explore-searches-per-hour:3}") int searchesPerHour) {
         if (searchesPerHour < 1)
             throw new IllegalArgumentException("Invalid Ask AI Explore search limit");
@@ -88,6 +101,8 @@ public class AssistantExploreSearch {
         this.reservations = reservations;
         this.lookups = lookups;
         this.destinations = destinations;
+        this.freeTogether = freeTogether;
+        this.groupExplore = groupExplore;
         this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.searchesPerHour = searchesPerHour;
     }
@@ -114,35 +129,17 @@ public class AssistantExploreSearch {
                 return new Failure(Error.INVALID_ARGUMENT, invalid.getMessage());
             }
         }
-        String startPlaceId = null;
-        boolean limitChecked = false;
-        if (call.startFrom() != null) {
-            // Looking up the start is a paid Google call, so it counts against the same limit as a search.
-            if (!allowSearch(conversationId, now))
-                return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
-            limitChecked = true;
-            try {
-                String query = startQuery(tripId, chosen, call.startFrom());
-                startPlaceId = lookups.origins(tripId, actorId, query, actorId, null, null, null)
-                        .stream().map(PlaceDestination::id).filter(PlaceIds::isValid).findFirst().orElse(null);
-            } catch (ProviderUnavailableException unavailable) {
-                return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
-            } catch (ResponseStatusException refused) {
-                if (refused.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS)
-                    return new Failure(Error.LIMIT_REACHED, "Too many searches right now; try again later.");
-                return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
-            }
-            if (startPlaceId == null)
-                return new Failure(Error.START_NOT_FOUND,
-                        "No place was found for that starting point. Ask the traveller again where they will start.");
-        }
+        var startLookup = lookUpStart(tripId, actorId, conversationId, now, chosen.localDate(), call.startFrom());
+        if (startLookup.failure() != null)
+            return startLookup.failure();
+        String startPlaceId = startLookup.placeId();
         var hotel = startPlaceId == null ? hotelBefore(tripId, chosen) : null;
         var request = AssistantExplore.request(actorId, chosen, windows.revision(), preferences.effective(tripId, actorId), now, start,
                 hotel, startPlaceId);
         if (request.isEmpty())
             return new Failure(Error.NO_START_POINT, "No starting point could be found for this window.");
-        if (!limitChecked && !allowSearch(conversationId, now))
-            return new Failure(Error.LIMIT_REACHED, "The search limit for this conversation has been reached. Try again later.");
+        if (call.startFrom() == null && !allowSearch(conversationId, now))
+            return LIMIT_REACHED;
         try {
             var search = call.activity() == null ? request.get() : request.get().withPreference(call.activity());
             var response = explore.explore(tripId, search.withEvaluatedPlaceIds(alreadyShown(conversationId, chosen.id())), actorId, true);
@@ -156,7 +153,75 @@ public class AssistantExploreSearch {
             // With a requested start, the message says what is wrong with it, for example that it is too early to arrive.
             return new Failure(Error.INVALID_ARGUMENT, start == null ? "This search was not accepted." : invalid.getMessage());
         } catch (ProviderUnavailableException unavailable) {
-            return new Failure(Error.UNAVAILABLE, "The places service is unavailable right now.");
+            return UNAVAILABLE;
+        } catch (ResponseStatusException refused) {
+            if (refused.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS)
+                return RATE_LIMITED;
+            throw refused;
+        }
+    }
+
+    private record StartLookup(String placeId, Failure failure) {}
+
+    private StartLookup lookUpStart(Long tripId, Long actorId, UUID conversationId, Instant now, LocalDate date, String startFrom) {
+        if (startFrom == null)
+            return new StartLookup(null, null);
+        // Looking up the start is a paid Google call, so it counts against the same limit as a search.
+        if (!allowSearch(conversationId, now))
+            return new StartLookup(null, LIMIT_REACHED);
+        try {
+            var placeId = lookups.origins(tripId, actorId, startQuery(tripId, date, startFrom), actorId, null, null, null)
+                    .stream().map(PlaceDestination::id).filter(PlaceIds::isValid).findFirst().orElse(null);
+            return placeId == null ? new StartLookup(null, START_NOT_FOUND) : new StartLookup(placeId, null);
+        } catch (ProviderUnavailableException unavailable) {
+            return new StartLookup(null, UNAVAILABLE);
+        } catch (ResponseStatusException refused) {
+            return new StartLookup(null, refused.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS ? RATE_LIMITED : UNAVAILABLE);
+        }
+    }
+
+    public Result searchGroup(Long tripId, Long actorId, UUID conversationId, ExploreGroup call) {
+        if (tripId == null)
+            return new Failure(Error.INVALID_ARGUMENT, "This conversation has no trip to search in.");
+        Instant now = clock.instant();
+        var free = freeTogether.read(actorId, tripId, now);
+        var windows = free.days().stream()
+                .flatMap(day -> day.everyoneFree().stream().map(window -> new ExploreWindow(day.date() + "|" + window.localEnd(), day.date(),
+                        day.timeZone(), window.localStart(), window.localEnd(), window.minutes(day.timeZone()))))
+                .toList();
+        if (windows.isEmpty())
+            return new Failure(Error.NO_FREE_TIME, "There is no time when everyone is free. Ask the traveller to check the group's plans.");
+        if (call.windowId() == null && windows.size() > 1)
+            return new GroupOutcome(ExploreStatus.CHOOSE_WINDOW, null, null, windows, List.of(), List.of(), null);
+        var chosen = call.windowId() == null ? windows.getFirst()
+                : windows.stream().filter(window -> window.id().equals(call.windowId())).findFirst().orElse(null);
+        if (chosen == null)
+            return new Failure(Error.CONFLICT, WINDOWS_CHANGED + " Call again without a windowId to list them.");
+        var startLookup = lookUpStart(tripId, actorId, conversationId, now, chosen.date(), call.startFrom());
+        if (startLookup.failure() != null)
+            return startLookup.failure();
+        String startPlaceId = startLookup.placeId();
+        var request = new GroupExploreService.Request(chosen.date(), chosen.localStart(), chosen.localEnd(), startPlaceId, call.activity());
+        try {
+            // Asking for a meeting point is not a search. With a start to look up, the search was counted already.
+            if (call.startFrom() == null) {
+                if (groupExplore.needsMeetingPoint(tripId, actorId, request, free, now))
+                    return new GroupOutcome(ExploreStatus.NEEDS_MEETING_POINT, chosen.id(), chosen.timeZone(), List.of(), List.of(),
+                            List.of(), chosen);
+                if (!allowSearch(conversationId, now))
+                    return LIMIT_REACHED;
+            }
+            var found = groupExplore.find(tripId, actorId, request, free, now);
+            var result = found.result();
+            return new GroupOutcome(result.status(), chosen.id(), result.timeZone(), List.of(), found.modelPlaces(), result.places(), chosen);
+        } catch (ProviderUnavailableException unavailable) {
+            return UNAVAILABLE;
+        } catch (CodedStatusException refused) {
+            return new Failure(Error.CONFLICT, refused.getReason());
+        } catch (ResponseStatusException refused) {
+            if (refused.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS)
+                return RATE_LIMITED;
+            throw refused;
         }
     }
 
@@ -275,8 +340,8 @@ public class AssistantExploreSearch {
     }
 
     // Adds the trip destination the window falls in, so a vague start is looked up in the right city.
-    private String startQuery(Long tripId, FreeTimeOpportunities.Opportunity window, String startFrom) {
-        return DestinationDays.covering(destinations.findByTrip_Id(tripId), window.localDate())
+    private String startQuery(Long tripId, LocalDate date, String startFrom) {
+        return DestinationDays.covering(destinations.findByTrip_Id(tripId), date)
                 .map(destination -> startFrom + ", " + destination.getName() + ", " + destination.getCountry()).orElse(startFrom);
     }
 

@@ -51,8 +51,8 @@ public class OpenAiTravelAssistantModel implements AssistantModel {
     }
     private static String blankIfNull(String value){return value==null?"":value.strip();}
     public String modelName(){return model;}
-    public Response respond(List<ResponseInputItem> input,boolean allowTools){
-        var params=params(input,allowTools);
+    public Response respond(List<ResponseInputItem> input,boolean allowTools,boolean everyone){
+        var params=params(input,allowTools,everyone);
         var fingerprint=AssistantPromptFingerprint.of(params);
         try {
             log.info("Ask AI request model={} serviceTierRequested={} promptCacheKey={} reasoningEffort={} {}",model,
@@ -111,12 +111,13 @@ public class OpenAiTravelAssistantModel implements AssistantModel {
     public void warmUp(){
         var hello=ResponseInputItem.ofEasyInputMessage(
                 EasyInputMessage.builder().role(EasyInputMessage.Role.USER).content("Hello").build());
-        var params=params(List.of(hello),true).toBuilder().maxOutputTokens(WARMUP_MAX_OUTPUT_TOKENS).build();
+        var params=params(List.of(hello),true,false).toBuilder().maxOutputTokens(WARMUP_MAX_OUTPUT_TOKENS).build();
         var options=com.openai.core.RequestOptions.builder().timeout(WARMUP_TIMEOUT).build();
         client.responses().create(params,options);
     }
-    ResponseCreateParams params(List<ResponseInputItem> input,boolean allowTools){
-        var builder=ResponseCreateParams.builder().model(model).instructions(AssistantModelContract.INSTRUCTIONS)
+    ResponseCreateParams params(List<ResponseInputItem> input,boolean allowTools,boolean everyone){
+        var builder=ResponseCreateParams.builder().model(model)
+                .instructions(everyone?AssistantModelContract.INSTRUCTIONS+AssistantModelContract.EVERYONE_INSTRUCTIONS:AssistantModelContract.INSTRUCTIONS)
                 .promptCacheKey(PROMPT_CACHE_KEY)
                 .store(false).maxOutputTokens(4096).parallelToolCalls(false)
                 .addInclude(ResponseIncludable.REASONING_ENCRYPTED_CONTENT)
@@ -128,7 +129,10 @@ public class OpenAiTravelAssistantModel implements AssistantModel {
         if(!reasoningEffort.isBlank())builder.reasoning(com.openai.models.Reasoning.builder()
                 .effort(com.openai.models.ReasoningEffort.of(reasoningEffort.toLowerCase(java.util.Locale.ROOT))).build());
         if(!serviceTier.isBlank())builder.serviceTier(ResponseCreateParams.ServiceTier.of(serviceTier.toLowerCase(java.util.Locale.ROOT)));
-        if(allowTools)for(var tool:AssistantModelContract.tools())builder.addTool(tool);
+        if(allowTools){
+            for(var tool:AssistantModelContract.tools())builder.addTool(tool);
+            if(everyone)builder.addTool(AssistantModelContract.everyoneTool());
+        }
         return builder.build();
     }
 }

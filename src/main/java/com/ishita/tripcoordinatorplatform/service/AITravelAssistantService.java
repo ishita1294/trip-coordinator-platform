@@ -7,6 +7,7 @@ import com.ishita.tripcoordinatorplatform.assistant.AssistantProgress;
 import com.ishita.tripcoordinatorplatform.auth.CurrentUser;
 import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
+import com.ishita.tripcoordinatorplatform.request.SubmitAIMessageRequest;
 import com.ishita.tripcoordinatorplatform.response.AIConversationTurnResponse;
 import com.openai.errors.OpenAIServiceException;
 import java.util.Optional;
@@ -59,21 +60,21 @@ public class AITravelAssistantService {
         this.enabled = enabled;
     }
 
-    public AIConversationTurnResponse submit(Long tripId, UUID conversationId, UUID requestId, String content, Long selectedTripId,
-            String deviceTimeZone) {
+    public AIConversationTurnResponse submit(Long tripId, UUID conversationId, SubmitAIMessageRequest message) {
         Long actor = current.require().getId();
+        UUID requestId = message.requestId();
         conversations.authorize(tripId, conversationId, actor);
         if (!enabled || model.getIfAvailable() == null)
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI assistant is disabled or unavailable.");
-        var claim = turns.begin(tripId, conversationId, actor, requestId, content);
+        var claim = turns.begin(tripId, conversationId, actor, requestId, message.content());
         if (!claim.execute()) {
             log.info("Ask AI stage=turn_reuse requestId={} modelCalls=0 status={}", requestId, claim.turn().status());
             return claim.turn();
         }
         try {
             var handler = new QuestionHandler(conversations, turns, tools, assistantChanges, model, json, requestReader, progress, destinationRepository,
-                    tripRepository, tripId, conversationId, actor, claim, selectedTripId, deviceTimeZone);
-            return handler.run(content);
+                    tripRepository, tripId, conversationId, actor, claim, message);
+            return handler.run(message.content());
         } catch (RuntimeException failure) {
             String code = failure instanceof AnswerError f ? f.code
                     : failure instanceof ResponseStatusException r && r.getStatusCode().value() == 404

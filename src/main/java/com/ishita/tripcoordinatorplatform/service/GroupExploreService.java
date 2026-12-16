@@ -1,8 +1,9 @@
 package com.ishita.tripcoordinatorplatform.service;
 
 import com.ishita.tripcoordinatorplatform.assistant.AssistantExplore;
-import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreAttribution;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreCard;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExplorePlace;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreStatus;
 import com.ishita.tripcoordinatorplatform.intelligence.commitment.CommitmentReader;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePreference;
 import com.ishita.tripcoordinatorplatform.intelligence.explore.ExploreRequest;
@@ -25,10 +26,10 @@ import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferences;
 import com.ishita.tripcoordinatorplatform.preferences.TravellerPreferencesService;
 import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripMemberRepository;
+import com.ishita.tripcoordinatorplatform.response.GroupExplorePlace;
 import com.ishita.tripcoordinatorplatform.util.Hashes;
 import jakarta.validation.constraints.NotNull;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -38,6 +39,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -61,13 +63,10 @@ public class GroupExploreService {
     public record Request(@NotNull LocalDate date, @NotNull LocalDateTime windowStart, @NotNull LocalDateTime windowEnd,
             String startPlaceId, ExplorePreference activity) {}
 
-    public enum Status { FOUND, NOTHING_FITS, NEEDS_MEETING_POINT, SEARCH_UNFINISHED }
+    public record Result(ExploreStatus status, String timeZone, List<GroupExplorePlace> places, int leftOutCount, List<String> notes) {}
 
-    public record Result(Status status, String timeZone, List<Place> places, int leftOutCount, List<String> notes) {}
-
-    public record Place(String placeId, String name, String address, String mapsUri, Long travelMinutes, LocalDateTime startsAt,
-            LocalDateTime endsAt, Long destinationId, List<String> dietChecks, List<String> warnings,
-            List<ExploreAttribution> attributions) {}
+    // modelPlaces are what Ask AI shows its model: no names, no diet checks, nothing about anyone.
+    public record Found(Result result, List<ExplorePlace> modelPlaces) {}
 
     private record Person(Long userId, String name, TravellerPreferences preferences) {}
 
@@ -100,7 +99,17 @@ public class GroupExploreService {
 
     public Result search(Long tripId, Long actorId, Request request) {
         Instant now = clock.instant();
-        var chosen = chosenWindow(tripId, actorId, request, now);
+        return find(tripId, actorId, request, freeTogether.read(actorId, tripId, now), now).result();
+    }
+
+    public boolean needsMeetingPoint(Long tripId, Long actorId, Request request, FreeTogetherService.FreeDaysWithSchedules free,
+            Instant now) {
+        return startRequest(actorId, chosenWindow(tripId, actorId, request, free, now), preferences.effective(tripId, actorId), now,
+                request.startPlaceId()).isEmpty();
+    }
+
+    public Found find(Long tripId, Long actorId, Request request, FreeTogetherService.FreeDaysWithSchedules free, Instant now) {
+        var chosen = chosenWindow(tripId, actorId, request, free, now);
         var people = members.findByTrip_Id(tripId).stream().sorted(Comparator.comparing(TripMember::getId))
                 .map(member -> person(tripId, member)).toList();
         var everyone = people.stream().map(Person::preferences).toList();
@@ -110,10 +119,9 @@ public class GroupExploreService {
         var combined = GroupPreferences.combine(everyone);
 
         var window = chosen.window();
-        var search = AssistantExplore.request(actorId, withPrevious(window, chosen.previous()), chosen.snapshot().schedule().revision(),
-                combined, now, null, null, request.startPlaceId());
+        var search = startRequest(actorId, chosen, combined, now, request.startPlaceId());
         if (search.isEmpty())
-            return new Result(Status.NEEDS_MEETING_POINT, window.timeZone(), List.of(), 0, List.of());
+            return new Found(new Result(ExploreStatus.NEEDS_MEETING_POINT, window.timeZone(), List.of(), 0, List.of()), List.of());
 
         var context = recommendations.contextForGroup(tripId, people.stream().map(Person::userId).toList(), combined);
         ExploreRequest exploreRequest = request.activity() == null ? search.get() : search.get().withPreference(request.activity());
@@ -122,9 +130,16 @@ public class GroupExploreService {
         return result(tripId, chosen, people, combined, context, response);
     }
 
+    private static Optional<ExploreRequest> startRequest(Long actorId, ChosenWindow chosen, TravellerPreferences preferences, Instant now,
+            String startPlaceId) {
+        return AssistantExplore.request(actorId, withPrevious(chosen.window(), chosen.previous()), chosen.snapshot().schedule().revision(),
+                preferences, now, null, null, startPlaceId);
+    }
+
     // Explore would notice the new revision itself, but with a different error from the one for a window that has gone.
     private FreeTimeOpportunities.Snapshot unchangedSchedule(Long tripId, Long actorId, Request request, ChosenWindow before) {
-        var latest = chosenWindow(tripId, actorId, request, clock.instant()).snapshot();
+        Instant now = clock.instant();
+        var latest = chosenWindow(tripId, actorId, request, freeTogether.read(actorId, tripId, now), now).snapshot();
         if (!latest.schedule().revision().equals(before.snapshot().schedule().revision()))
             throw windowChanged();
         return latest;
@@ -135,9 +150,8 @@ public class GroupExploreService {
         return new Person(userId, member.getUser().getDisplayName(), preferences.effective(tripId, userId));
     }
 
-    private ChosenWindow chosenWindow(Long tripId, Long actorId, Request request, Instant now) {
-        // Also checks that the actor is a member and that this is a group trip.
-        var free = freeTogether.read(actorId, tripId, now);
+    private ChosenWindow chosenWindow(Long tripId, Long actorId, Request request, FreeTogetherService.FreeDaysWithSchedules free,
+            Instant now) {
         var day = free.days().stream().filter(d -> d.date().equals(request.date())).findFirst()
                 .orElseThrow(GroupExploreService::windowChanged);
         var window = matchingWindow(day, request, now);
@@ -160,7 +174,7 @@ public class GroupExploreService {
         String revision = Hashes.sha256Hex(request.date() + ":" + request.windowEnd() + ":"
                 + schedules.values().stream().map(snapshot -> snapshot.schedule().revision()).collect(Collectors.joining(":")));
         var opportunity = new Opportunity("group-" + request.windowEnd(), request.date(), zone.getId(), start, end,
-                Duration.between(start, end).toMinutes(), null, null, null, "NEEDS_ROUTE_EVALUATION", List.of(),
+                window.minutes(day.timeZone()), null, null, null, "NEEDS_ROUTE_EVALUATION", List.of(),
                 window.localStart(), window.localEnd(), "DAY_START", !window.localEnd().toLocalDate().equals(request.date()), next);
         var schedule = new FreeTimeOpportunities.Schedule(tripId, actorId, mine.schedule().tripStart(), mine.schedule().tripEnd(),
                 revision, now, List.of(opportunity), List.of(), mine.schedule().hours(), mine.schedule().hoursVersion());
@@ -181,8 +195,8 @@ public class GroupExploreService {
     }
 
     private static FreeTogetherService.Window matchingWindow(FreeTogetherService.Day day, Request request, Instant now) {
-        return day.windows().stream()
-                .filter(w -> w.freeCount() == day.memberCount() && w.localEnd().equals(request.windowEnd()))
+        return day.everyoneFree().stream()
+                .filter(w -> w.localEnd().equals(request.windowEnd()))
                 .filter(w -> sameStart(w.localStart(), request.windowStart(), LocalDateTime.ofInstant(now, ZoneId.of(day.timeZone()))))
                 .findFirst().orElseThrow(GroupExploreService::windowChanged);
     }
@@ -226,7 +240,7 @@ public class GroupExploreService {
                 || plan.coordinates() == null && ending != null && ending.confirmed() && ending.placeId() != null;
     }
 
-    private Result result(Long tripId, ChosenWindow chosen, List<Person> people, TravellerPreferences combined,
+    private Found result(Long tripId, ChosenWindow chosen, List<Person> people, TravellerPreferences combined,
             RecommendationContext context, ExploreResponse response) {
         var window = chosen.window();
         ZoneId zone = ZoneId.of(window.timeZone());
@@ -243,23 +257,27 @@ public class GroupExploreService {
                 .map(card -> place(card, visits.get(card.place().placeId()), people, zone, destinationId))
                 .toList();
 
-        Status status = Status.FOUND;
+        var status = ExploreStatus.FOUND;
         if (places.isEmpty())
-            status = response.searchCutShort() ? Status.SEARCH_UNFINISHED : Status.NOTHING_FITS;
+            status = response.searchCutShort() ? ExploreStatus.SEARCH_UNFINISHED : ExploreStatus.NOTHING_FITS;
         int leftOut = response.recommendation() == null ? 0 : response.recommendation().removedByPreferences();
         var notes = notes(leftOut, chosen, combined, context);
         if (response.arrivalDeadlinePassed())
             notes.add("It's time to head to your next plan.");
         else if (response.skippedForNextPlan())
             notes.add("Couldn't finish the search because of your next plan's details. Check its time, time zone and meeting place.");
-        else if (status == Status.SEARCH_UNFINISHED)
+        else if (status == ExploreStatus.SEARCH_UNFINISHED)
             notes.add("Couldn't finish the search. Try again in a few minutes.");
-        else if (status == Status.NOTHING_FITS && response.placesLeftUnchecked())
+        else if (status == ExploreStatus.NOTHING_FITS && response.placesLeftUnchecked())
             notes.add("Only the closest places were checked. A more specific activity may find others.");
-        return new Result(status, window.timeZone(), places, leftOut, notes);
+        var forModel = found.places().stream()
+                .map(shown -> shown.withWhyItFits(AssistantExplore.kindFit(visits.get(shown.placeId()).place(), response.recommendation())))
+                .toList();
+        return new Found(new Result(status, window.timeZone(), places, leftOut, notes), forModel);
     }
 
-    private static Place place(ExploreCard card, VisitFeasibility visit, List<Person> people, ZoneId zone, Long destinationId) {
+    private static GroupExplorePlace place(ExploreCard card, VisitFeasibility visit, List<Person> people, ZoneId zone,
+            Long destinationId) {
         var shown = card.place();
         var warnings = visit.status() == VisitFeasibility.Status.CONDITIONAL
                 ? visit.reasons().stream()
@@ -268,7 +286,7 @@ public class GroupExploreService {
                         .map(reason -> "ROUTING_PROVIDER_UNAVAILABLE".equals(reason.code()) ? "Couldn't check the route" : reason.detail())
                         .distinct().limit(MAX_WARNINGS).toList()
                 : List.<String>of();
-        return new Place(shown.placeId(), card.name(), card.address(), card.mapsUri(), shown.travelMinutes(),
+        return new GroupExplorePlace(shown.placeId(), card.name(), card.address(), card.mapsUri(), shown.travelMinutes(),
                 LocalDateTime.ofInstant(shown.visitStartsAt(), zone), LocalDateTime.ofInstant(shown.visitEndsAt(), zone), destinationId,
                 dietChecks(visit.place(), people), warnings, card.attributions());
     }

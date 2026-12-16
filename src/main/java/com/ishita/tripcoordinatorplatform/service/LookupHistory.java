@@ -12,6 +12,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Explor
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreWindow;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.GroupOutcome;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Information;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ItineraryRead;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
@@ -19,6 +20,7 @@ import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Trips;
 import com.ishita.tripcoordinatorplatform.request.BookingDiscoveryCriteria;
 import com.ishita.tripcoordinatorplatform.response.BookingDiscoveryResult;
 import com.ishita.tripcoordinatorplatform.response.BookingInformation;
+import com.ishita.tripcoordinatorplatform.response.GroupExplorePlace;
 import com.openai.models.responses.ResponseInputItem;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -53,6 +55,7 @@ final class LookupHistory {
     final Map<ReadOnlyAssistantTool.Call, String> successfulReads = new LinkedHashMap<>();
     // Explore stays out of successfulReads because re-running it before saving would spend Google budget again.
     final Map<String, ExploreCard> offeredPlaces = new LinkedHashMap<>();
+    final Map<String, GroupExplorePlace> offeredGroupPlaces = new LinkedHashMap<>();
     // Place ids of Explore stops from the itinerary this turn and any start the traveller named; they have no card or name here.
     final Set<String> itineraryPlaces = new LinkedHashSet<>();
     // Items readItinerary returned this turn, by id; a suggested change may only name one of these.
@@ -156,6 +159,16 @@ final class LookupHistory {
                 itemTrips.put(item.itemId(), readTrip);
                 if (item.kind() == ReadOnlyAssistantTool.ItineraryKind.EXPLORE_STOP && item.placeId() != null)
                     itineraryPlaces.add(item.placeId());
+            }
+        } else if (result instanceof GroupOutcome group) {
+            if (group.windowId() != null) {
+                offeredWindow = group.window();
+                offeredTimeZone = group.timeZone();
+            }
+            for (var place : group.cards()) {
+                offeredGroupPlaces.put(place.placeId(), place);
+                if (!place.name().isBlank())
+                    offeredNames.put(place.placeId(), wholeWord(place.name().strip()));
             }
         } else if (result instanceof ExploreOutcome outcome) {
             if (outcome.startPlaceId() != null)

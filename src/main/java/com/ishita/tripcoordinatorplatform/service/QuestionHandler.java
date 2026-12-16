@@ -15,12 +15,15 @@ import com.ishita.tripcoordinatorplatform.assistant.ConversationContext.WorkingS
 import com.ishita.tripcoordinatorplatform.assistant.OpenAiTravelAssistantModel;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.BookingScope;
+import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreGroup;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.ExploreSearch;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Failure;
 import com.ishita.tripcoordinatorplatform.assistant.ReadOnlyAssistantTool.Result;
+import com.ishita.tripcoordinatorplatform.model.TripType;
 import com.ishita.tripcoordinatorplatform.repository.DestinationRepository;
 import com.ishita.tripcoordinatorplatform.repository.TripRepository;
 import com.ishita.tripcoordinatorplatform.request.BookingDaySearch;
+import com.ishita.tripcoordinatorplatform.request.SubmitAIMessageRequest;
 import com.ishita.tripcoordinatorplatform.response.AIConversationTurnResponse;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseInputItem;
@@ -48,11 +51,12 @@ final class QuestionHandler {
     private final StartingTripFacts startingFacts;
     private final AnswerChecker answerChecker;
     private final String deviceTimeZone;
+    private final boolean everyone;
 
     QuestionHandler(AIConversationService conversations, AIConversationTurnService turns, AssistantReadOnlyTools tools,
             AssistantChanges assistantChanges, ObjectProvider<AssistantModel> model, JsonMapper json, LookupRequestReader requestReader, AssistantProgress progress,
             DestinationRepository destinationRepository, TripRepository tripRepository, Long tripId, UUID id, Long actor,
-            AIConversationTurnService.Claim claim, Long selectedTripId, String deviceTimeZone) {
+            AIConversationTurnService.Claim claim, SubmitAIMessageRequest message) {
         this.conversations = conversations;
         this.model = model;
         this.json = json;
@@ -60,8 +64,11 @@ final class QuestionHandler {
         this.progress = progress;
         history = new LookupHistory(tripId, id, actor, claim, turns);
         runner = new LookupRunner(tools, json, history);
-        this.deviceTimeZone = BookingDaySearch.validTimeZone(deviceTimeZone);
+        this.deviceTimeZone = BookingDaySearch.validTimeZone(message.timeZone());
         Long initialTripId = conversations.authorize(tripId, id, actor).tripId();
+        // The switch only counts on a group trip, whatever the client sent.
+        everyone = message.everyone() && initialTripId != null
+                && tripRepository.findById(initialTripId).filter(trip -> trip.getTripType() == TripType.GROUP).isPresent();
         history.conversationTripId = initialTripId;
         var pending = history.pending;
         if (pending != null && pending.scope() == BookingScope.TRIP) {
@@ -71,7 +78,7 @@ final class QuestionHandler {
                             pending.daySearch())
                     : null;
         }
-        Long openTripId = conversations.canAccessTrip(selectedTripId, actor) ? selectedTripId : null;
+        Long openTripId = conversations.canAccessTrip(message.selectedTripId(), actor) ? message.selectedTripId() : null;
         if (initialTripId != null && conversations.canAccessTrip(initialTripId, actor))
             history.identifiedTrips.add(initialTripId);
         if (openTripId != null)
@@ -103,6 +110,7 @@ final class QuestionHandler {
                     + ". selectedTripId (current app hint, not a focus change): " + startingFacts.selectedTripId
                     + ". initialTripId (optional starting hint): " + startingFacts.initialTripId
                     + ". Older history omitted: " + history.claim.historyOmitted()
+                    + (everyone ? ". Audience (the traveller's Just me / Everyone switch): everyone" : "")
                     + ". Tool execution limit this turn: " + MAX_TOOL_CALLS));
             history.input.add(text("user", content));
             for (int round = 0; round <= MAX_TOOL_CALLS; round++) {
@@ -117,7 +125,7 @@ final class QuestionHandler {
                     var adapter = model.getObject();
                     report(history.calls == 0 ? AssistantProgress.Stage.THINKING : history.afterLookup);
                     try (var _ = AssistantProgress.onModelRetry(() -> report(AssistantProgress.Stage.RETRYING))) {
-                        response = adapter.respond(List.copyOf(history.input), history.calls < MAX_TOOL_CALLS);
+                        response = adapter.respond(List.copyOf(history.input), history.calls < MAX_TOOL_CALLS, everyone);
                     } catch (RuntimeException failure) {
                         AssistantModelFailureDiagnostics.log(history.claim.turn().requestId(),
                                 adapter instanceof OpenAiTravelAssistantModel openAi ? openAi.modelName() : null, failure);
@@ -160,16 +168,27 @@ final class QuestionHandler {
                     ReadOnlyAssistantTool.Call call = null;
                     try {
                         call = requestReader.arguments(function, history.asOf, deviceTimeZone);
-                        history.afterLookup = !(call instanceof ExploreSearch search) ? AssistantProgress.Stage.CHECKING
-                                : search.windowId() == null ? AssistantProgress.Stage.CHECKING_FREE_TIME
-                                : AssistantProgress.Stage.FINDING_PLACES;
+                        history.afterLookup = switch (call) {
+                            case ExploreSearch search -> search.windowId() == null ? AssistantProgress.Stage.CHECKING_FREE_TIME
+                                    : AssistantProgress.Stage.FINDING_PLACES;
+                            case ExploreGroup group -> group.windowId() == null ? AssistantProgress.Stage.CHECKING_FREE_TIME
+                                    : AssistantProgress.Stage.FINDING_PLACES;
+                            default -> AssistantProgress.Stage.CHECKING;
+                        };
                         report(history.afterLookup);
-                        if (call instanceof ExploreSearch && history.exploreSearched)
+                        boolean placeSearch = call instanceof ExploreSearch || call instanceof ExploreGroup;
+                        if (call instanceof ExploreGroup && !everyone)
+                            result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,
+                                    "The audience is just me. Use explorePlaces, or suggest the traveller switches to Everyone.");
+                        else if (call instanceof ExploreSearch && everyone)
+                            result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,
+                                    "The audience is everyone. Use explorePlacesForEveryone.");
+                        else if (placeSearch && history.exploreSearched)
                             result = new Failure(ReadOnlyAssistantTool.Error.LIMIT_REACHED,
                                     "Only one place search is allowed per turn.");
                         else
                             result = runner.execute(call, false);
-                        if (call instanceof ExploreSearch && runner.searchRan(result))
+                        if (placeSearch && runner.searchRan(result))
                             history.exploreSearched = true;
                     } catch (BookingDaySearch.TimeZoneRequired missing) {
                         result = new Failure(ReadOnlyAssistantTool.Error.INVALID_ARGUMENT,

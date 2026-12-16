@@ -106,6 +106,8 @@ final class AnswerChecker {
             var cited = placeIds.stream().filter(id -> !id.equals(history.offeredStartPlaceId)).toList();
             var offeredIds = cited.stream().filter(history.offeredPlaces::containsKey).toList();
             var shownPlaces = offeredIds.stream().map(history.offeredPlaces::get).toList();
+            var groupPlaces = cited.stream().filter(history.offeredGroupPlaces::containsKey).map(history.offeredGroupPlaces::get).toList();
+            var group = groupPlaces.isEmpty() ? null : new AIConversationTurnResponse.Group(groupPlaces, history.offeredWindow);
             var windowId = shownPlaces.isEmpty() ? null : history.offeredWindowId;
             var startAt = shownPlaces.isEmpty() ? null : history.offeredStartAt;
             var startPlaceId = shownPlaces.isEmpty() ? null : history.offeredStartPlaceId;
@@ -119,7 +121,7 @@ final class AnswerChecker {
                 var result = turns.finish(history.tripId, history.id, history.actor, history.claim.turn().requestId(), answer, context,
                         offeredIds.isEmpty() ? cited : offeredIds, windowId, startAt, visitMinutes(shownPlaces), changes, startPlaceId);
                 saved = true;
-                return result.withPlaces(shownPlaces, windowId, startAt, startPlaceId, history.offeredTimeZone)
+                return result.withPlaces(shownPlaces, windowId, startAt, startPlaceId, history.offeredTimeZone).withGroup(group)
                         .withOptions(reply.options());
             } finally {
                 log.info("Ask AI stage=persistence requestId={} durationMs={} outcome={}", history.claim.turn().requestId(),
@@ -192,7 +194,8 @@ final class AnswerChecker {
     // A cited id must be an Explore card offered this turn or an itinerary stop read this turn; only the cards are shown.
     private void checkPlaceReferences(List<String> placeIds, String answer) {
         for (String placeId : placeIds) {
-            if (!PlaceIds.isValid(placeId) || !(history.offeredPlaces.containsKey(placeId) || history.itineraryPlaces.contains(placeId)))
+            if (!PlaceIds.isValid(placeId) || !(history.offeredPlaces.containsKey(placeId) || history.offeredGroupPlaces.containsKey(placeId)
+                    || history.itineraryPlaces.contains(placeId)))
                 throw new AnswerError("INVALID_PLACE_REFERENCE");
         }
         for (var name : history.offeredNames.values()) {

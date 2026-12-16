@@ -164,15 +164,22 @@ public final class AssistantExplore {
 
     // Explore's sentences may name places, so the fit text uses only the matched interests and the kind of place.
     private static String whyItFits(PlaceCandidate place, RecommendationNotes notes) {
-        var fit = notes.placeFits().get(place.id());
-        var parts = new ArrayList<String>();
-        if (!fit.matchedInterests().isEmpty())
-            parts.add("matches your interests: " + String.join(", ", fit.matchedInterests()));
-        if (fit.kindGroup() != null && !fit.kindGroup().isBlank())
-            parts.add("kind: " + fit.kindGroup());
-        if (parts.isEmpty())
-            return "fits the free time";
-        return String.join("; ", parts);
+        var interests = notes.placeFits().get(place.id()).matchedInterests();
+        if (interests.isEmpty())
+            return kindFit(place, notes);
+        var kind = kindOf(place, notes);
+        return "matches your interests: " + String.join(", ", interests) + (kind == null ? "" : "; " + kind);
+    }
+
+    // For a group search, where the matched interests could point at one traveller.
+    public static String kindFit(PlaceCandidate place, RecommendationNotes notes) {
+        var kind = kindOf(place, notes);
+        return kind == null ? "fits the free time" : kind;
+    }
+
+    private static String kindOf(PlaceCandidate place, RecommendationNotes notes) {
+        var group = notes.placeFits().get(place.id()).kindGroup();
+        return group == null || group.isBlank() ? null : "kind: " + group;
     }
 
     private static PlaceCandidate.OpeningInterval openingAt(PlaceCandidate place, Instant at) {

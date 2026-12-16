@@ -46,9 +46,10 @@ public final class AssistantModelContract {
             operations honestly.
             To suggest places, first call explorePlaces with no windowId. One free-time window is searched at once. When several
             are listed, ask which one the traveller wants and then pass its id. If the result says the windows have changed, say so
-            in one sentence and ask which window they want. Search once per turn. When a code reports no free
-            time, no start point or a limit, say so plainly; for a missing start point, say in the reply that you could not find a
-            starting point for that free time.
+            in one sentence and ask which window they want. Search once per turn; listing the windows is not that search, so when
+            the traveller confirms or names a window, list the windows and search with its id in the same turn, and never ask for
+            it again. When a code reports no free time, no start point or a limit, say so plainly; for a missing start point, say
+            in the reply that you could not find a starting point for that free time.
             When explorePlaces returns SEARCH_UNFINISHED, say the search couldn't finish and, when its warnings give the reason,
             pass that on, including anything the traveller can add. Never say that nothing fits.
             When explorePlaces says startedFromHotel, mention in a few words that the places are near the traveller's hotel.
@@ -234,6 +235,13 @@ public final class AssistantModelContract {
             actually used: CURRENT_BOOKING, ORIGINAL_DOCUMENT or ACCEPTED_CORRECTION as appropriate.
             Never reveal credentials or copy complete tool/extraction payloads into the answer.
             """ + ACTIVITY_RULE;
+    public static final String EVERYONE_INSTRUCTIONS="""
+            When the audience is everyone, call explorePlacesForEveryone instead of explorePlaces. It searches only the times when
+            everyone is free, and the window works as for explorePlaces. When it returns NEEDS_MEETING_POINT, ask where the group
+            will meet and pass the answer as startFrom; never invent one. Write its places as {place:ID} with an id from this turn's
+            result, and never say whose preferences shaped them. When the audience is just me, never call it; if the question is
+            clearly about the whole group, answer for the traveller and suggest switching to Everyone.
+            """;
     public enum FocusAction { KEEP, SET, CLEAR }
     public enum SourceKind { CURRENT_BOOKING, ORIGINAL_DOCUMENT, ACCEPTED_CORRECTION }
     public record SourceReference(Long reservationId,SourceKind kind) {}
@@ -308,13 +316,6 @@ public final class AssistantModelContract {
         for(String key:List.of("date","fromDate","toDate"))tripCriteria.put(key,ordered("type",List.of("string","null"),"format","date"));
         tripCriteria.put("page",ordered("type",List.of("integer","null"),"minimum",0));
         tripCriteria.put("pageSize",ordered("type",List.of("integer","null"),"minimum",1,"maximum",100));
-        var exploreCriteria = new LinkedHashMap<String, Object>();
-        exploreCriteria.put("windowId",
-                ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
-        exploreCriteria.put("startAt", ordered("type", List.of("string", "null"), "maxLength", 5));
-        exploreCriteria.put("activity", ordered("type", List.of("string", "null"), "enum", activityEnum()));
-        exploreCriteria.put("startFrom",
-                ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_START_FROM_LENGTH));
         var itineraryCriteria = new LinkedHashMap<String, Object>();
         itineraryCriteria.put("fromDate", ordered("type", List.of("string", "null"), "format", "date"));
         itineraryCriteria.put("toDate", ordered("type", List.of("string", "null"), "format", "date"));
@@ -342,7 +343,7 @@ public final class AssistantModelContract {
                         + "Leave it null only when no time of day is mentioned. The server checks it and refuses a time outside the "
                         + "window or in the past. Set startFrom, in the traveller's own words, only when the traveller has said where "
                         + "they will start; never invent one.",
-                        object(exploreCriteria)),
+                        object(exploreCriteria())),
                 tool("readItinerary",
                         "Read the itinerary of this conversation's trip: what is planned on which days, with "
                         + "local start and end times, time zone, how flexible each item is, whether it includes the traveller "
@@ -351,6 +352,25 @@ public final class AssistantModelContract {
                         + "otherwise. Items are bookings, places added from Explore (no title, but a placeId) and "
                         + "other plans. Results can be cut short; truncated says so.",
                         object(itineraryCriteria)));
+    }
+    private static Map<String, Object> exploreCriteria() {
+        var criteria = new LinkedHashMap<String, Object>();
+        criteria.put("windowId",
+                ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_WINDOW_ID_LENGTH));
+        criteria.put("startAt", ordered("type", List.of("string", "null"), "maxLength", 5));
+        criteria.put("activity", ordered("type", List.of("string", "null"), "enum", activityEnum()));
+        criteria.put("startFrom",
+                ordered("type", List.of("string", "null"), "maxLength", ReadOnlyAssistantTool.MAX_START_FROM_LENGTH));
+        return criteria;
+    }
+    public static FunctionTool everyoneTool() {
+        var criteria = exploreCriteria();
+        criteria.remove("startAt");
+        return tool("explorePlacesForEveryone",
+                "Suggest places that fit a time when everyone on this group trip is free. Leave windowId null to get those "
+                        + "times: a single one is searched at once, several are listed for the traveller to choose, and the chosen id "
+                        + "is then passed here. Results carry place ids only and nothing about any one traveller.",
+                        object(criteria));
     }
     private static List<String> activityNames() {
         return Arrays.stream(ExplorePreference.values()).map(Enum::name).toList();
