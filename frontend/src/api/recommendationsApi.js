@@ -15,6 +15,10 @@ export const NOT_FOR_ME_REASONS = [
   ['too_expensive', 'Too expensive'], ['already_been', 'Already been'],
 ];
 
+export const words = text => text.split(',').map(word => word.trim()).filter(Boolean);
+
+export const emptyToNull = value => (value === '' || (Array.isArray(value) && !value.length) ? null : value);
+
 const preferencesUrl = tripId => (tripId ? `/api/trips/${tripId}/me/preferences` : '/api/me/preferences');
 
 export async function loadPreferences(tripId = null) {
@@ -28,6 +32,11 @@ export async function loadEffectivePreferences(tripId) {
 export async function savePreferences(values, tripId = null) {
   return readResponse(await apiFetch(preferencesUrl(tripId), { method: 'PUT', headers: json, body: JSON.stringify(values) }),
     'Unable to save your preferences.');
+}
+
+export async function interpretSetupText(text) {
+  return readResponse(await apiFetch('/api/me/setup/interpret', { method: 'POST', headers: json, body: JSON.stringify({ text }) }),
+    "Couldn't read that. Try again, or skip this step.");
 }
 
 /** Removes this trip's changes so the trip goes back to the person's own preferences. */

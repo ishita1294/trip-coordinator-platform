@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
+import SetupQuiz from './SetupQuiz.jsx';
 import {
   INTEREST_CHOICES, TRAVEL_MODE_CHOICES, COMPANION_CHOICES, BUDGET_CHOICES, budgetWord, loadPreferences, savePreferences,
-    clearTripPreferences, loadEffectivePreferences,
+    clearTripPreferences, loadEffectivePreferences, words, emptyToNull,
 } from '../api/recommendationsApi.js';
 
 const EMPTY = { interests: [], cuisines: '', diet: '', pace: '', budget: '', maxWalkingMinutes: '', travelModes: [], avoid: '',
   travellingWith: '' };
-
-const words = text => text.split(',').map(word => word.trim()).filter(Boolean);
-const nothingToNull = value => (value === '' || (Array.isArray(value) && !value.length) ? null : value);
 
 function toForm(saved) {
   return {
@@ -22,13 +20,13 @@ function hasNothing(saved) {
   return !saved || Object.values(saved).every(value => value == null || value === '' || (Array.isArray(value) && !value.length));
 }
 
-function toRequest(form, forOneTrip) {
+function toRequest(form) {
   return {
-    interests: nothingToNull(form.interests), cuisines: nothingToNull(words(form.cuisines)), diet: nothingToNull(form.diet),
-    pace: nothingToNull(form.pace), budget: nothingToNull(form.budget),
+    interests: emptyToNull(form.interests), cuisines: emptyToNull(words(form.cuisines)), diet: emptyToNull(form.diet),
+    pace: emptyToNull(form.pace), budget: emptyToNull(form.budget),
     maxWalkingMinutes: form.maxWalkingMinutes === '' ? null : Number(form.maxWalkingMinutes),
-    travelModes: nothingToNull(form.travelModes), avoid: nothingToNull(words(form.avoid)),
-    travellingWith: forOneTrip ? nothingToNull(form.travellingWith) : null,
+    travelModes: emptyToNull(form.travelModes), avoid: emptyToNull(words(form.avoid)),
+    travellingWith: emptyToNull(form.travellingWith),
   };
 }
 
@@ -62,10 +60,11 @@ export default function PreferencesPanel({ tripId, onSaved }) {
   const [opened, setOpened] = useState(false);
   // True while "This trip only" shows the everyday values because the trip has no settings of its own.
   const [usingEveryday, setUsingEveryday] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
   const forOneTrip = scope === 'trip';
 
   useEffect(() => {
-    if (!opened) return undefined;
+    if (!opened || quizOpen) return undefined;
     let current = true;
     setError('');
     setStatus('');
@@ -76,7 +75,7 @@ export default function PreferencesPanel({ tripId, onSaved }) {
       return showEmptyTripOrEveryday(() => current);
     }).catch(failure => current && setError(failure.message));
     return () => { current = false; };
-  }, [scope, tripId, opened]);
+  }, [scope, tripId, opened, quizOpen]);
 
   /**
    * A trip whose saved set is empty is either one with no settings of its own (show the everyday values) or one saved with every
@@ -104,7 +103,7 @@ export default function PreferencesPanel({ tripId, onSaved }) {
     setError('');
     setStatus('');
     try {
-      await savePreferences(toRequest(form, forOneTrip), forOneTrip ? tripId : null);
+      await savePreferences(toRequest(form), forOneTrip ? tripId : null);
       setStatus('Saved. They apply the next time you look for places.');
       setUsingEveryday(false);
       onSaved?.();
@@ -132,7 +131,12 @@ export default function PreferencesPanel({ tripId, onSaved }) {
 
   return <details className="explore-card preferences-panel"
     onToggle={event => event.currentTarget.open && setOpened(true)}><summary>Your preferences</summary>
-    <form onSubmit={save}>
+    {quizOpen ? <SetupQuiz onClose={() => {
+      setQuizOpen(false);
+      onSaved?.();
+    }} /> : <form onSubmit={save}>
+      {!forOneTrip && <button type="button" className="link-button" onClick={() => setQuizOpen(true)}>
+        Answer a few quick questions instead</button>}
       <label className="explore-field">Applies to
         <select value={scope} onChange={event => setScope(event.target.value)}>
           <option value="mine">All my trips</option><option value="trip">This trip only</option></select></label>
@@ -149,13 +153,13 @@ export default function PreferencesPanel({ tripId, onSaved }) {
         onChange={value => set('travelModes', value)} />
       <label className="explore-field">Things to avoid (separate with commas)
         <input value={form.avoid} onChange={event => set('avoid', event.target.value)} /></label>
-      {forOneTrip && <Choice label="Travelling with" value={form.travellingWith} options={COMPANION_CHOICES}
-        onChange={value => set('travellingWith', value)} />}
+      <Choice label={forOneTrip ? 'Travelling with' : 'Usually travel with'} value={form.travellingWith} options={COMPANION_CHOICES}
+        onChange={value => set('travellingWith', value)} />
       {forOneTrip && usingEveryday
         && <p role="note">Using your everyday preferences. Change anything and save to make it apply to this trip only.</p>}
       <button disabled={busy}>{busy ? 'Saving…' : 'Save preferences'}</button>
       {forOneTrip && <> <button type="button" disabled={busy} onClick={useEverydayPreferences}>Use my everyday preferences</button></>}
-    </form>
+    </form>}
     {status && <p role="status">{status}</p>}
     {error && <p role="alert">{error}</p>}
   </details>;

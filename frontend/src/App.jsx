@@ -16,6 +16,7 @@ import TripNotes from './components/TripNotes.jsx';
 import { PlaceNamesContext, usePlaceNamesStore } from './hooks/usePlaceNames.js';
 import NotificationBell from './components/NotificationBell.jsx';
 import PushToggle from './components/PushToggle.jsx';
+import SetupQuiz from './components/SetupQuiz.jsx';
 import { logout } from './auth/session.js';
 
 const TAB_TITLES = {
@@ -58,6 +59,7 @@ function App({ currentUser }) {
   const [invites, setInvites] = useState([]);
   const [inviteReload, setInviteReload] = useState(0);
   const [invitesOpen, setInvitesOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(currentUser.needsSetup);
   useEffect(() => {
     readMyInvites().then(setInvites, () => setInvites([]));
   }, [inviteReload, currentUserId]);
@@ -183,6 +185,9 @@ function App({ currentUser }) {
     setInvitesOpen(false);
   }
   const inviteLine = <InviteLine count={invites.length} onView={() => setInvitesOpen(true)} />;
+  if (setupOpen) {
+    return <main className="app-shell"><SetupQuiz onClose={() => setSetupOpen(false)} /></main>;
+  }
   if (invitesOpen) {
     return <PlaceNamesContext.Provider value={placeNames}>
       <div className="account-bar-top">{accountBar}</div>

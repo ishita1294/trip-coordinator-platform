@@ -53,3 +53,8 @@ export async function saveMyName(name) {
     body: JSON.stringify({ name }),
   }), 'Your name could not be saved.');
 }
+
+export async function completeSetup() {
+  const response = await apiFetch('/api/me/setup/complete', { method: 'POST' });
+  if (!response.ok) throw new Error('Unable to finish the setup. Please try again.');
+}

@@ -990,3 +990,11 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 
 .only-mine-switch { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.9rem; }
 .itinerary-item.is-not-going { opacity: 0.55; }
+
+.setup-quiz { max-width: 640px; margin: 24px auto; }
+.setup-quiz progress { width: 100%; margin-bottom: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.chip { border: 1px solid #d4dbe4; border-radius: 999px; background: #fff; padding: 8px 14px; cursor: pointer; }
+.chip[aria-pressed='true'] { border-color: #386a8d; background: #386a8d; color: #fff; }
+.setup-quiz textarea { width: 100%; box-sizing: border-box; }
+.setup-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
