@@ -21,13 +21,10 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -93,16 +90,18 @@ public class AssistantChanges {
             var windows = windowsOf(trip.getId(), actor, change.placeId(), history);
             if (windows.isEmpty())
                 throw refuse("PLACE_NOT_OFFERED", "That place was not suggested in this conversation.");
+            var startClock = parseClock(change.startAt());
+            var endClock = parseClock(change.endAt());
             // time() refuses text that is neither an HH:mm time nor a full date and time.
-            if (parseClock(change.startAt()) == null)
+            if (startClock == null)
                 time(change.startAt());
-            if (parseClock(change.endAt()) == null)
+            if (endClock == null)
                 time(change.endAt());
-            if (needsDay(windows, change))
+            if (needsDay(windows, startClock, endClock))
                 throw refuse("AMBIGUOUS_DAY", "A time without a date does not say which day's free time to use.");
             Placed placed = null;
             for (var candidate : windows) {
-                placed = placeInWindow(candidate, change.startAt(), change.endAt()).orElse(null);
+                placed = placeInWindow(candidate, change.startAt(), startClock, change.endAt(), endClock);
                 if (placed != null)
                     break;
             }
@@ -128,9 +127,9 @@ public class AssistantChanges {
     }
 
     // A time with no date is ambiguous when the place was offered for windows on different days.
-    private static boolean needsDay(List<ExploreWindow> windows, SuggestedChange change) {
+    private static boolean needsDay(List<ExploreWindow> windows, LocalTime startClock, LocalTime endClock) {
         boolean severalDays = windows.stream().map(w -> w.localStart().toLocalDate()).distinct().count() > 1;
-        return severalDays && (parseClock(change.startAt()) != null || parseClock(change.endAt()) != null);
+        return severalDays && (startClock != null || endClock != null);
     }
 
     // A place offered this turn has its window kept; one from an earlier message is looked up from that message.
@@ -147,8 +146,6 @@ public class AssistantChanges {
                 .orElseThrow(() -> refuse("NO_DESTINATION", "No destination of this trip covers that day."));
     }
 
-    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
-
     private static LocalDateTime time(String text) {
         if (text == null)
             throw refuse("BAD_TIME", "The time is not a valid date and time.");
@@ -164,7 +161,7 @@ public class AssistantChanges {
         if (text == null)
             return null;
         try {
-            return LocalTime.parse(text, CLOCK);
+            return LocalTime.parse(text, AssistantExploreSearch.START_FORMAT);
         } catch (DateTimeParseException ignored) {
             return null;
         }
@@ -173,21 +170,20 @@ public class AssistantChanges {
     private record Placed(ExploreWindow window, LocalDateTime start, LocalDateTime end) {}
 
     // A bare clock time uses the window's day; an end before the start rolls to the next day.
-    private static Optional<Placed> placeInWindow(ExploreWindow window, String startText, String endText) {
-        var start = resolve(startText, window.localStart().toLocalDate());
-        if (parseClock(startText) != null && start.isBefore(window.localStart()))
+    private static Placed placeInWindow(ExploreWindow window, String startText, LocalTime startClock, String endText, LocalTime endClock) {
+        var start = resolve(startText, startClock, window.localStart().toLocalDate());
+        if (startClock != null && start.isBefore(window.localStart()))
             start = start.plusDays(1);
-        var end = resolve(endText, start.toLocalDate());
-        if (!end.isAfter(start) && parseClock(endText) != null)
+        var end = resolve(endText, endClock, start.toLocalDate());
+        if (!end.isAfter(start) && endClock != null)
             end = end.plusDays(1);
         if (start.isBefore(window.localStart()) || end.isAfter(window.localEnd()))
-            return Optional.empty();
-        return Optional.of(new Placed(window, start, end));
+            return null;
+        return new Placed(window, start, end);
     }
 
-    private static LocalDateTime resolve(String text, LocalDate day) {
-        var at = parseClock(text);
-        return at == null ? time(text) : day.atTime(at);
+    private static LocalDateTime resolve(String text, LocalTime clock, LocalDate day) {
+        return clock == null ? time(text) : day.atTime(clock);
     }
 
     private static void requireTimes(Trip trip, LocalDateTime start, LocalDateTime end) {
@@ -201,11 +197,8 @@ public class AssistantChanges {
     private ItineraryItem requireChangeable(Long tripId, Long actor, Long itemId) {
         var item = items.findByIdAndItinerary_Trip_Id(itemId, tripId)
                 .orElseThrow(() -> refuse("ITEM_GONE", "That plan is no longer on the itinerary."));
-        try {
-            participants.requireOnItemOrOwner(tripId, itemId, actor);
-        } catch (ResponseStatusException notAllowed) {
+        if (!participants.isOnItemOrOwner(tripId, itemId, actor))
             throw refuse("NOT_ALLOWED", "Only people on this plan or the trip owner can change it.");
-        }
         if (!item.getFlexibility().canBeMovedFreely())
             throw refuse("NOT_MOVABLE", "This plan is fixed, so it can't be changed here.");
         if (ItineraryItemService.isDocumentLinked(item))

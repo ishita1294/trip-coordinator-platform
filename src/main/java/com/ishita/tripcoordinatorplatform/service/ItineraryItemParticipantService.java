@@ -131,10 +131,16 @@ public class ItineraryItemParticipantService {
         return participantRepository.findByItineraryItem_Id(itineraryItemId);
     }
 
+    public boolean isOnItemOrOwner(Long tripId, Long itineraryItemId, Long userId) {
+        return tripMemberRepository.findByTrip_IdAndUser_Id(tripId, userId)
+                .map(member -> member.getRole() == TripMemberRole.OWNER
+                        || participantRepository.existsByItineraryItem_IdAndTripMember_Id(itineraryItemId, member.getId()))
+                .orElse(false);
+    }
+
     public void requireOnItemOrOwner(Long tripId, Long itineraryItemId, Long userId) {
-        TripMember member = memberOf(tripId, userId);
-        boolean onItem = participantRepository.existsByItineraryItem_IdAndTripMember_Id(itineraryItemId, member.getId());
-        if (!onItem && member.getRole() != TripMemberRole.OWNER) {
+        memberOf(tripId, userId);
+        if (!isOnItemOrOwner(tripId, itineraryItemId, userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only people on this item or the trip owner can do this");
         }
     }

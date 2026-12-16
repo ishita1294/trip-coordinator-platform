@@ -58,7 +58,7 @@ public class AssistantExploreSearch {
     // The most evaluated place IDs ExploreRequestValidator accepts.
     private static final int MAX_EXCLUDED_PLACES = 100;
     private static final Logger log = LoggerFactory.getLogger(AssistantExploreSearch.class);
-    private static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
+    static final DateTimeFormatter START_FORMAT = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
     private static final String WINDOWS_CHANGED =
             "The free-time windows have changed since the last search, for example because something was added to the itinerary.";
     private final TripAccessService access;
