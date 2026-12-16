@@ -958,14 +958,17 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .avatar { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; font-size: 0.8rem; font-weight: 600; }
 .group-tab .people-invite { display: flex; gap: 8px; }
 .group-tab .people-invite input { max-width: 360px; min-width: 0; }
-.group-tab .people-invite button { background: var(--accent); border-color: var(--accent); color: #fff; }
-.group-tab .people-invite button:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
+.group-tab .people-invite button, .group-tab .proposal-actions .selected, .group-tab .proposal-buttons button:first-child {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.group-tab .people-invite button:hover:not(:disabled), .group-tab .proposal-buttons button:first-child:hover:not(:disabled) {
+  background: var(--accent-dark); border-color: var(--accent-dark); color: #fff;
+}
 .group-tab h3 { margin: 16px 0 8px; }
 .group-tab .proposals-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .group-tab .proposal { align-items: flex-start; }
 .group-tab .proposal p { margin: 2px 0; }
 .group-tab .proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.group-tab .proposal-actions .selected { background: var(--accent); border-color: var(--accent); color: #fff; }
 .group-tab .proposal-flag { margin-left: 8px; color: #8a5a0b; font-size: 0.85rem; }
 .group-tab .people-list .poll { display: block; }
 .group-tab .people-list .poll.past-poll { display: flex; align-items: flex-start; }
@@ -980,8 +983,6 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .group-tab .proposal-form .proposal-what, .group-tab .proposal-form .proposal-buttons { grid-column: 1 / -1; }
 .group-tab .proposal-form .proposal-zone, .group-tab .proposal-form .proposal-decide-by { grid-column: span 3; }
 .group-tab .proposal-buttons { display: flex; gap: 8px; }
-.group-tab .proposal-buttons button:first-child { background: var(--accent); border-color: var(--accent); color: #fff; }
-.group-tab .proposal-buttons button:first-child:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
 @media (max-width: 600px) {
   .group-tab .proposal-form { grid-template-columns: 1fr; }
   .group-tab .proposal-form label, .group-tab .proposal-form .proposal-zone, .group-tab .proposal-form .proposal-decide-by { grid-column: 1; }
@@ -995,6 +996,6 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 .setup-quiz progress { width: 100%; margin-bottom: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .chip { border: 1px solid #d4dbe4; border-radius: 999px; background: #fff; padding: 8px 14px; cursor: pointer; }
-.chip[aria-pressed='true'] { border-color: #386a8d; background: #386a8d; color: #fff; }
+.chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: #fff; }
 .setup-quiz textarea { width: 100%; box-sizing: border-box; }
 .setup-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
