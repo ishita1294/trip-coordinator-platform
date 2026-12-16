@@ -38,12 +38,19 @@ public class FreeTogetherService {
     public enum UnknownReason { TIME_ZONE, MIXED_TIME_ZONES, UNASSIGNED_PLAN, MISSING_DETAILS }
 
     public record Window(LocalDateTime localStart, LocalDateTime localEnd, int freeCount, List<String> busy) {
+        public long minutes(String timeZone) {
+            var zone = ZoneId.of(timeZone);
+            return Duration.between(localStart.atZone(zone), localEnd.atZone(zone)).toMinutes();
+        }
     }
 
     public record Unknown(String name, UnknownReason reason) {
     }
 
     public record Day(LocalDate date, String timeZone, int memberCount, List<Window> windows, List<Unknown> cantTell) {
+        public List<Window> everyoneFree() {
+            return windows.stream().filter(window -> window.freeCount() == memberCount).toList();
+        }
     }
 
     /** The days, with the member schedules they were worked out from, keyed by user ID. */

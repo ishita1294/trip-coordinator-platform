@@ -385,8 +385,7 @@ public class TripPollService {
     }
 
     private static boolean everyoneFree(FreeTogetherService.Day day, Instant start, Instant end) {
-        return day.windows().stream().anyMatch(window -> window.freeCount() == day.memberCount()
-                && !window.localStart().atZone(ZoneId.of(day.timeZone())).toInstant().isAfter(start)
+        return day.everyoneFree().stream().anyMatch(window -> !window.localStart().atZone(ZoneId.of(day.timeZone())).toInstant().isAfter(start)
                 && !window.localEnd().atZone(ZoneId.of(day.timeZone())).toInstant().isBefore(end));
     }
 
