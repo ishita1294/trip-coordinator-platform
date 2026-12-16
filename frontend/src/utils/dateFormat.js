@@ -1,15 +1,4 @@
-/**
- * The one place that turns dates and times into the wording travellers see.
- * Days read "Thu 12 Nov", times use the 24-hour clock and read "09:00" or "20:00", and both together read
- * "Thu 12 Nov, 20:00".
- * Seconds and ISO strings are never shown, so every screen looks the same. A zone code is only added by
- * formatDayTimeWithZone, for deadlines shown in the viewer's own zone.
- *
- * Two kinds of value are understood:
- *  - a local value without a zone ("2026-11-12T09:00" or "2026-11-12"): shown exactly as written, never shifted;
- *  - an exact moment ("2026-11-12T03:30:00Z" or with an offset): shown in the zone passed in, or in the
- *    device's zone when none is known.
- */
+// Turns dates and times into traveller wording: local values show as written, exact moments in the given zone.
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 24 * 60 * 60 * 1000;

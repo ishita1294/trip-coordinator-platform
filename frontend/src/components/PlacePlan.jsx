@@ -84,7 +84,7 @@ export default function PlacePlan({ tripId, windowId, startAt = null, startPlace
     {destination.choosing && !preview
       && <DestinationChoice destination={destination} busy={busy} onCheck={id => check(id, place.visitStartsAt)} />}
     {message && <p role="status">{message}</p>}
-    {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy} stale=""
+    {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy}
       onUse={(placeId, at) => check(destination.destinationId, at)} onEdit={edit} onAdd={add} />}
   </div>;
 }

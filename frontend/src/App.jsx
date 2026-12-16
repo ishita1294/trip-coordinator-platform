@@ -47,10 +47,6 @@ function App({ currentUser }) {
     setSelectedTripId(null);
     setReload(value => value + 1);
   }
-  /**
-   * Runs after a trip has been created: reloads the trip list, opens the new trip and shows its Itinerary tab, so the person
-   * never lands back on the previous trip (or its Explore tab) after pressing "Create a trip".
-   */
   function openCreatedTrip(created) {
     if (created?.id != null) setSelectedTripId(created.id);
     setActiveTab('itinerary');
@@ -222,7 +218,8 @@ function App({ currentUser }) {
     <TripWorkspace key={`${currentUserId}:${selectedTrip.id}`} trip={selectedTrip} trips={trips} actorId={currentUserId}
       accountBar={accountBar} inviteLine={inviteLine} reviewDocumentId={reviewRequest?.tripId === selectedTrip.id ? reviewRequest.documentId : null}
       onReviewStarted={() => setReviewRequest(null)} onDocumentSettled={() => setBellRefresh(value => value + 1)}
-      reloadKey={itineraryReload + planAdded + planChanged} reloadItinerary={() => setItineraryReload(value => value + 1)} onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId} onLeft={showNoTrip}
+      reloadKey={itineraryReload + planAdded + planChanged} reloadItinerary={() => setItineraryReload(value => value + 1)}
+      onAskAbout={setAskRequest} onTripCreated={openCreatedTrip} onTripChange={setSelectedTripId} onLeft={showNoTrip}
       onTripChanged={() => setReload(value => value + 1)} activeTab={activeTab} setActiveTab={setActiveTab}
       groupReload={groupReload} showDay={dayRequest?.tripId === selectedTrip.id ? dayRequest.day : null}
       onDayShown={() => setDayRequest(null)}

@@ -90,7 +90,7 @@ function PreviewVisit({ visit, clashes, busy, say, onUse, onEdit }) {
     {problems.length === 0 && markers.length === 0 && <p className="explore-fits">✓ Fits</p>}
     {problems.map((problem, i) => <p className="explore-problem" key={i}>{problem}</p>)}
     {markers.map((name, i) => <p className="explore-problem" key={`clash-${i}`}>Clashes with {name} - see below</p>)}
-    {visit.suggestedAt && <p><button type="button" onClick={() => onUse(visit.placeId, visit.suggestedAt)}>
+    {visit.suggestedAt && <p><button type="button" onClick={() => onUse?.(visit.placeId, visit.suggestedAt)}>
       Use {suggestionText(visit.suggestedAt, visit.startsAt, visit.timeZone)}</button></p>}
     {visit.inbound.attributions?.map((a, i) => <p key={i} className="explore-attribution">{a.name}</p>)}
     {visit.attributions?.map((a, i) => <p key={i} className="explore-attribution">{a.name}</p>)}

@@ -41,7 +41,7 @@ import { usePlaceNames } from '../hooks/usePlaceNames.js';
 import { NEXT, PREVIOUS, stopPlace, stopTitle } from '../utils/stopNames.js';
 import { tripHoursZone } from '../utils/openEndedStart.js';
 import { searchStoppedByLimit } from '../utils/plainLimitMessage.js';
-import { NO_TRANSIT_TIMETABLE, minutesPhrase, routeMinutes, transitTimetablesMissing } from '../utils/planPreview.js';
+import { NO_TRANSIT_TIMETABLE, routeMinutes, transitTimetablesMissing } from '../utils/planPreview.js';
 import { problemMessage } from '../utils/problemMessage.js';
 import { forgetStart, loadRememberedStartOnce, readRememberedStart, rememberStart, startContextOf } from '../utils/rememberedStart.js';
 import { searchBiasPoint } from '../utils/searchBias.js';

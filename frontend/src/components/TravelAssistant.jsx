@@ -225,8 +225,9 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId
     {message.role === 'ASSISTANT' && shown.cards.length > 0
       && <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />}
     {savedIds.length > 0 && !itineraryAnswer && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
-      && <SavedPlaces {...{ placeIds: savedIds, labels, details, loading, onShowDetails, tripId, picks, onPlanAdded,
-        ...placesWindow, minutes: message.visitMinutes }} />}
+      && <SavedPlaces placeIds={savedIds} labels={labels} details={details} loading={loading}
+        onShowDetails={onShowDetails} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} {...placesWindow}
+        minutes={message.visitMinutes} />}
     {message.changes?.length > 0 && <AssistantChanges changes={message.changes} conversationId={conversationId}
       placeName={placeId => conversationNames?.get(placeId) ?? labels.get(placeId) ?? 'this place'}
       onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} />}
@@ -237,8 +238,8 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId
 export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null,
   onPlanChanged = null }) {
   if (actorId == null) return <p>Sign in to use Ask AI.</p>;
-  return <AssistantWorkspace key={`${actorId}:${conversationId ?? ''}`}
-    {...{ tripId, actorId, initialBookingId, conversationId, onPlanAdded, onPlanChanged }} />;
+  return <AssistantWorkspace key={`${actorId}:${conversationId ?? ''}`} tripId={tripId} actorId={actorId}
+    initialBookingId={initialBookingId} conversationId={conversationId} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} />;
 }
 
 function readActive(key) {
@@ -265,7 +266,8 @@ function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId,
   }
   return <section className="travel-assistant" aria-label="AI travel assistant">
     {notice && <p className="assistant-notice" role="status">{notice}</p>}
-    <Conversation key={generation} {...{ tripId, actorId, onPlanAdded, onPlanChanged }} initialId={selected}
+    <Conversation key={generation} tripId={tripId} actorId={actorId} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged}
+      initialId={selected}
       initialBookingId={generation === 0 ? startingBooking : null}
       onSelected={id => { saveActive(selectionKey, id); setSelected(id); }}
       onNewChat={() => newChat()}

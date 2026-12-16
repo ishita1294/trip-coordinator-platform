@@ -107,7 +107,7 @@ export default function PlanThese({ tripId, windowId, startAt = null, startPlace
       {busy ? 'Checking…' : `Plan these (${places.length})`}</button>}
     {destination.choosing && !preview && <DestinationChoice destination={destination} busy={busy} onCheck={check} />}
     {message && <p role="status">{message}</p>}
-    {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy} stale=""
-      onUse={() => {}} onEdit={edit} onAdd={add} />}
+    {preview && <PlanPreview preview={preview} timeZone={timeZone ?? preview.visits[0].timeZone} busy={busy}
+      onEdit={edit} onAdd={add} />}
   </div>;
 }

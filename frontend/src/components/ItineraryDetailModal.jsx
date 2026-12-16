@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatDay, formatTime, formatDayTime } from '../utils/dateFormat.js';
-import { conflictTypeLabel, formatScheduleDateTime as formatDateTime } from '../utils/itineraryFormatting.js';
+import { conflictTypeLabel } from '../utils/itineraryFormatting.js';
 import PlaceTitle from './PlaceTitle.jsx';
 import PlanNote from './PlanNote.jsx';
 import { bookingFacts, isManualItem } from '../utils/itineraryDays.js';
