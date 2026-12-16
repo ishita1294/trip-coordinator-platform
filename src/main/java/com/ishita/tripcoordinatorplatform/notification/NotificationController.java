@@ -34,7 +34,6 @@ public class NotificationController {
         return notifications.inbox(current.require().getId(), NotificationTab.fromText(tab), unread, before);
     }
 
-    /** The number shown on the Updates badge. */
     @GetMapping("/unread-count")
     public Map<String, Long> unreadCount() {
         return Map.of("count", notifications.unreadCount(current.require().getId()));

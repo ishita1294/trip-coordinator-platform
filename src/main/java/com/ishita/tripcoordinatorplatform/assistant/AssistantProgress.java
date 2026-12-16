@@ -10,23 +10,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
- * Remembers, for each question being answered, which step Ask AI is on right now ("Thinking", "Checking your bookings", "Checking your free time"),
- * so the screen can show real progress instead of a generic spinner.
- * <p>
- * Only a short friendly step name is stored: never the question, the answer or any booking detail. Each entry belongs to the
- * user and conversation that asked, so nobody else can read it, and it disappears when the answer is finished or after
- * a few minutes. It lives in this server's memory only, which is enough while a single server task runs the API; with
- * several tasks, a status request could reach a task that does not know the question, and the screen would simply keep
- * its generic spinner.
+ * Shows which step Ask AI is on. Only a short step name is stored, never the question, answer or booking details.
+ * In memory only, so with several server tasks a status request may miss and the screen keeps its generic spinner.
  */
 @Component
 public class AssistantProgress {
-    /**
-     * The steps shown to the user, each with its plain wording. Each one covers the whole period it describes: "Thinking"
-     * lasts from the question being sent until the first booking lookup, and "Checking your bookings" lasts from then until
-     * the answer is saved, including the model rounds that follow the lookups (the lookups themselves take only a few
-     * milliseconds, far less than one status check). "Finding places" does the same for a place search, which can take seconds.
-     */
+    /** Each stage covers the whole period until the next one starts, since the lookups themselves are far faster than a status check. */
     public enum Stage {
         THINKING("Thinking"), CHECKING("Checking your bookings"), CHECKING_FREE_TIME("Checking your free time"),
         FINDING_PLACES("Finding places for your free time"),

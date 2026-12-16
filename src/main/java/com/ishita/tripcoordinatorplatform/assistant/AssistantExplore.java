@@ -14,7 +14,6 @@ import com.ishita.tripcoordinatorplatform.intelligence.location.LocationObservat
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceCandidate;
 import com.ishita.tripcoordinatorplatform.intelligence.places.PlaceIds;
 import com.ishita.tripcoordinatorplatform.intelligence.planning.FreeTimeOpportunities;
-import com.ishita.tripcoordinatorplatform.intelligence.planning.VisitFeasibility;
 import com.ishita.tripcoordinatorplatform.intelligence.recommendation.RecommendationFilters;
 import com.ishita.tripcoordinatorplatform.intelligence.recommendation.RecommendationNotes;
 import com.ishita.tripcoordinatorplatform.intelligence.routing.RouteEstimate;

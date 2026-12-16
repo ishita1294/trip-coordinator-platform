@@ -106,7 +106,6 @@ public class TripPollService {
                 .toList();
     }
 
-    /** One poll with the names of all its places. */
     @Transactional(readOnly = true)
     public TripPollResponse get(Long actorId, Long tripId, Long pollId) {
         TripMember me = access.requireMember(tripId, actorId);

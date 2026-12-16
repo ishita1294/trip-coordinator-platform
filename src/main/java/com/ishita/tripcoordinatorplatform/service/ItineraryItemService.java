@@ -52,10 +52,6 @@ public class ItineraryItemService {
         this.sharedPlanChanges = sharedPlanChanges;
     }
 
-    /**
-     * Checks an optional time zone sent with an item. Nothing sent (or blank) means "no zone". Anything else must be a real
-     * zone name such as Area/City, otherwise the request is refused with a plain message. We never pick a zone ourselves.
-     */
     static String checkedTimeZone(String timeZone) {
         if (timeZone == null || timeZone.isBlank())
             return null;

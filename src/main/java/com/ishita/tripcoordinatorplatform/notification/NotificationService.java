@@ -84,7 +84,6 @@ public class NotificationService {
         return notifications.countByUserIdAndDeliverAfterLessThanEqualAndReadAtIsNull(userId, now());
     }
 
-    /** Marks one of the person's own messages as read. Returns false if there is no such message for them. */
     @Transactional
     public boolean markRead(Long userId, Long notificationId) {
         Instant now = now();
@@ -93,7 +92,6 @@ public class NotificationService {
         return true;
     }
 
-    /** Marks the person's visible messages (on one tab, or all) as read; returns how many changed. */
     @Transactional
     public int markAllRead(Long userId, NotificationTab tab) {
         return notifications.markAllRead(userId, tab.kinds(), now());
