@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -64,7 +65,7 @@ public class TripInviteService {
         access.requireOwner(tripId, actor.getId());
 
         // Stored trimmed and lower-case, so it can be compared directly with other invites.
-        String email = rawEmail.strip().toLowerCase();
+        String email = rawEmail.strip().toLowerCase(Locale.ROOT);
         if (members.existsByTrip_IdAndUser_EmailIgnoreCase(tripId, email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This user is already a member of this trip.");
         }
@@ -104,7 +105,7 @@ public class TripInviteService {
 
     @Transactional(readOnly = true)
     public List<TripInviteResponse> getMyInvites(User user) {
-        String email = user.getEmail().toLowerCase();
+        String email = user.getEmail().toLowerCase(Locale.ROOT);
         return invites.findByEmailAndStatusOrderByCreatedAtDesc(email, TripInviteStatus.PENDING).stream()
                 .map(TripInviteResponse::from).toList();
     }
@@ -135,7 +136,7 @@ public class TripInviteService {
     }
 
     private TripInvite findMyPendingInvite(User user, Long inviteId) {
-        return invites.findByIdAndEmailAndStatus(inviteId, user.getEmail().toLowerCase(), TripInviteStatus.PENDING)
+        return invites.findByIdAndEmailAndStatus(inviteId, user.getEmail().toLowerCase(Locale.ROOT), TripInviteStatus.PENDING)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invite not found"));
     }
 

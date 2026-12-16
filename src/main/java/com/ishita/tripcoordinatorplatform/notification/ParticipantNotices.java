@@ -4,14 +4,10 @@ import com.ishita.tripcoordinatorplatform.intelligence.explore.ExplorePlanServic
 import com.ishita.tripcoordinatorplatform.model.ItineraryItem;
 import com.ishita.tripcoordinatorplatform.model.ItineraryItemParticipant;
 import com.ishita.tripcoordinatorplatform.model.User;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ParticipantNotices {
-    private static final DateTimeFormatter DAY_AND_TIME = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.ENGLISH);
-
     private final NotificationService notifications;
 
     public ParticipantNotices(NotificationService notifications) {
@@ -31,7 +27,7 @@ public class ParticipantNotices {
     // Explore stops are saved under a label; a Google place name must never be stored in a notification.
     private static String planName(ItineraryItem item) {
         if (ExplorePlanService.STOP_LABEL.equals(item.getTitle()))
-            return "a plan on " + DAY_AND_TIME.format(item.getStartDateTime());
+            return "a plan on " + PlanNotices.DAY.format(item.getStartDateTime()) + ", " + PlanNotices.TIME.format(item.getStartDateTime());
         return item.getTitle();
     }
 }

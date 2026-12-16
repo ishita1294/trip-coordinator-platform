@@ -6,15 +6,11 @@ import com.ishita.tripcoordinatorplatform.model.TripMember;
 import com.ishita.tripcoordinatorplatform.model.TripPoll;
 import org.springframework.stereotype.Component;
 
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 
 // The note itself is never quoted: it can name a place and notifications are stored.
 @Component
 public class MentionNotices {
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
-
     private final UpdateEvents events;
 
     public MentionNotices(UpdateEvents events) {
@@ -24,7 +20,7 @@ public class MentionNotices {
     public void inPlanNote(ItineraryItem item, TripMember author, List<TripMember> mentioned) {
         if (mentioned.isEmpty()) return;
         Trip trip = author.getTrip();
-        String body = "In a note on a plan on " + DAY.format(item.getStartDateTime()) + " in " + trip.getName() + ".";
+        String body = "In a note on a plan on " + PlanNotices.DAY.format(item.getStartDateTime()) + " in " + trip.getName() + ".";
         String link = "/trips/" + trip.getId() + "/itinerary/items/" + item.getId() + "?day=" + item.getStartDateTime().toLocalDate();
         send(author, mentioned, "PLAN_MENTION", body, link, "mention-plan:" + item.getId() + ":" + Integer.toHexString(item.getMemberNote().hashCode()));
     }

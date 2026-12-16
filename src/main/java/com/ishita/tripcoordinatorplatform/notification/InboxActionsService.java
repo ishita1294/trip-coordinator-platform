@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -30,9 +29,6 @@ import java.util.Locale;
 /** The Actions tab. Worked out from how things are now, so an action is gone as soon as it's done. */
 @Service
 public class InboxActionsService {
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
-
     private final TripInviteRepository invites;
     private final TripPollRepository polls;
     private final TripProposalRepository proposals;
@@ -54,7 +50,7 @@ public class InboxActionsService {
     public List<InboxAction> waitingOn(User user) {
         Instant now = clock.instant();
         List<InboxAction> actions = new ArrayList<>();
-        for (var invite : invites.findByEmailAndStatusOrderByCreatedAtDesc(user.getEmail().toLowerCase(), TripInviteStatus.PENDING)) {
+        for (var invite : invites.findByEmailAndStatusOrderByCreatedAtDesc(user.getEmail().toLowerCase(Locale.ROOT), TripInviteStatus.PENDING)) {
             Trip trip = invite.getTrip();
             actions.add(new InboxAction("TRIP_INVITE", trip.getId(), "Answer your invite to " + trip.getName(), "/invites"));
         }
@@ -84,7 +80,7 @@ public class InboxActionsService {
             LocalDateTime overlapStart = first.getStartDateTime().isAfter(second.getStartDateTime())
                     ? first.getStartDateTime() : second.getStartDateTime();
             actions.add(new InboxAction("PLAN_CLASH", trip.getId(),
-                    "Fix a clash on " + DAY.format(overlapStart) + " at " + TIME.format(overlapStart) + " in " + trip.getName(),
+                    "Fix a clash on " + PlanNotices.DAY.format(overlapStart) + " at " + PlanNotices.TIME.format(overlapStart) + " in " + trip.getName(),
                     "/trips/" + trip.getId() + "/itinerary?day=" + overlapStart.toLocalDate()));
         }
         return actions;
