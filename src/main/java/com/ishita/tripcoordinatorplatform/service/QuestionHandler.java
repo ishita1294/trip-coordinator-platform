@@ -52,6 +52,7 @@ final class QuestionHandler {
     private final AnswerChecker answerChecker;
     private final String deviceTimeZone;
     private final boolean everyone;
+    private final boolean justMeOnGroupTrip;
 
     QuestionHandler(AIConversationService conversations, AIConversationTurnService turns, AssistantReadOnlyTools tools,
             AssistantChanges assistantChanges, ObjectProvider<AssistantModel> model, JsonMapper json, LookupRequestReader requestReader, AssistantProgress progress,
@@ -67,8 +68,10 @@ final class QuestionHandler {
         this.deviceTimeZone = BookingDaySearch.validTimeZone(message.timeZone());
         Long initialTripId = conversations.authorize(tripId, id, actor).tripId();
         // The switch only counts on a group trip, whatever the client sent.
-        everyone = message.everyone() && initialTripId != null
+        boolean groupTrip = initialTripId != null
                 && tripRepository.findById(initialTripId).filter(trip -> trip.getTripType() == TripType.GROUP).isPresent();
+        everyone = message.everyone() && groupTrip;
+        justMeOnGroupTrip = groupTrip && !everyone;
         history.conversationTripId = initialTripId;
         var pending = history.pending;
         if (pending != null && pending.scope() == BookingScope.TRIP) {
@@ -111,6 +114,7 @@ final class QuestionHandler {
                     + ". initialTripId (optional starting hint): " + startingFacts.initialTripId
                     + ". Older history omitted: " + history.claim.historyOmitted()
                     + (everyone ? ". Audience (the traveller's Just me / Everyone switch): everyone" : "")
+                    + (justMeOnGroupTrip ? ". The traveller has Just me selected on a group trip: if the question is clearly about the whole group, answer for the traveller and suggest switching to Everyone." : "")
                     + ". Tool execution limit this turn: " + MAX_TOOL_CALLS));
             history.input.add(text("user", content));
             for (int round = 0; round <= MAX_TOOL_CALLS; round++) {

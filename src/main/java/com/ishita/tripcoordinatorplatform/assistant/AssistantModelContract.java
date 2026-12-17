@@ -239,8 +239,7 @@ public final class AssistantModelContract {
             When the audience is everyone, call explorePlacesForEveryone instead of explorePlaces. It searches only the times when
             everyone is free, and the window works as for explorePlaces. When it returns NEEDS_MEETING_POINT, ask where the group
             will meet and pass the answer as startFrom; never invent one. Write its places as {place:ID} with an id from this turn's
-            result, and never say whose preferences shaped them. When the audience is just me, never call it; if the question is
-            clearly about the whole group, answer for the traveller and suggest switching to Everyone.
+            result, and never say whose preferences shaped them.
             """;
     public enum FocusAction { KEEP, SET, CLEAR }
     public enum SourceKind { CURRENT_BOOKING, ORIGINAL_DOCUMENT, ACCEPTED_CORRECTION }
