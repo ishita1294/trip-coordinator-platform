@@ -8,7 +8,7 @@ import { formatDayTime } from './utils/dateFormat.js';
 import { cleanTitle } from './utils/itineraryDays.js';
 import ExploreTab from './components/ExploreTab.jsx';
 import TravelDocumentsTab from './components/TravelDocumentsTab.jsx';
-import TravelAssistant from './components/TravelAssistant.jsx';
+import TravelAssistant, { forgetSavedChat } from './components/TravelAssistant.jsx';
 import InvitesPage from './components/InvitesPage.jsx';
 import { readMyInvites } from './api/membersApi.js';
 import GroupTab from './components/GroupTab.jsx';
@@ -170,7 +170,7 @@ function App({ currentUser }) {
   if (activeTab === 'assistant' && !assistantOpened) setAssistantOpened(true);
   const assistantPanel = assistantOpened && (
     <section className="app-shell" hidden={activeTab !== 'assistant'} key={`assistant:${currentUserId}:${askRequest?.key ?? ''}`}>
-      <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null}
+      <TravelAssistant actorId={currentUserId} tripId={selectedTrip?.id ?? null} isGroup={selectedTrip?.tripType === 'GROUP'}
         initialBookingId={askRequest?.reservationId ?? null} initialQuestion={askRequest?.question ?? null}
         onPlanAdded={() => setPlanAdded(value => value + 1)} onPlanChanged={() => setPlanChanged(value => value + 1)} />
     </section>
@@ -256,13 +256,9 @@ function TripWorkspace({
     setActiveTab('explore');
   }
 
-  function forgetSavedChat() {
-    try { localStorage.removeItem(uiKey(actorId, 'assistant-active')); } catch { /* Nothing to forget. */ }
-  }
-
   function askAbout(item) {
     const reservationId = item.reservation?.id ?? null;
-    if (reservationId != null) forgetSavedChat();
+    if (reservationId != null) forgetSavedChat({ actorId, tripId: trip.id });
     onAskAbout({ reservationId, question: questionAboutBooking(item), key: Date.now() });
     setActiveTab('assistant');
   }

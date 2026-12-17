@@ -206,6 +206,15 @@ function Places({ tripId, userId, places, timeZone, windowStart, proposedIds, on
   </>;
 }
 
+export function ProposedPlaces({ tripId, userId, places, timeZone, windowStart }) {
+  const [proposedIds, setProposedIds] = useState([]);
+  if (!places) return null;
+  return <div className="everyone-search">
+    <Places tripId={tripId} userId={userId} places={places} timeZone={timeZone} windowStart={windowStart}
+      proposedIds={proposedIds} onProposed={id => setProposedIds(current => [...current, id])} />
+  </div>;
+}
+
 export default function FindForEveryone({ tripId, userId, date, window, onTimesChanged, onTimesChecked }) {
   const [open, setOpen] = useState(false);
   const [activity, setActivity] = useState('');
@@ -213,7 +222,6 @@ export default function FindForEveryone({ tripId, userId, date, window, onTimesC
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
-  const [proposedIds, setProposedIds] = useState([]);
 
   async function search(startFrom = meetingPoint) {
     setSearching(true);
@@ -276,8 +284,8 @@ export default function FindForEveryone({ tripId, userId, date, window, onTimesC
         && <MeetingPoint tripId={tripId} userId={userId} date={date} onChoose={chooseMeetingPoint} />}
       {result?.status === 'NOTHING_FITS' && <p role="status">Nothing fits that time for everyone.</p>}
       {result?.notes.map(note => <p key={note} role="status">{note}</p>)}
-      {result?.status === 'FOUND' && <Places tripId={tripId} userId={userId} places={result.places} timeZone={result.timeZone}
-        windowStart={window.localStart} proposedIds={proposedIds} onProposed={id => setProposedIds(current => [...current, id])} />}
     </div>}
+    <ProposedPlaces tripId={tripId} userId={userId} places={open && result?.status === 'FOUND' ? result.places : null}
+      timeZone={result?.timeZone} windowStart={window.localStart} />
   </>;
 }

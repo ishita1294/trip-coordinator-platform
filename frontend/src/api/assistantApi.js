@@ -27,9 +27,9 @@ export const createConversation = (tripId, initialBookingId, signal) => request(
 export const readConversation = (id, afterSequence, signal) => request(
   `${conversation(id)}?afterSequence=${afterSequence}&pageSize=50`, signal);
 export const submitMessage =
-  (id, requestId, content, signal, selectedTripId = null, timeZone = null) => request(`${conversation(id)}/messages`, signal, {
+  (id, requestId, content, signal, { selectedTripId = null, timeZone = null, everyone = false } = {}) => request(`${conversation(id)}/messages`, signal, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, content,
-    ...(selectedTripId == null ? {} : { selectedTripId }), ...(timeZone == null ? {} : { timeZone }) }),
+    ...(selectedTripId == null ? {} : { selectedTripId }), ...(timeZone == null ? {} : { timeZone }), everyone }),
 });
 export const readMessagePlaces = (id, sequence, signal) => request(
   `${conversation(id)}/messages/${encodeURIComponent(sequence)}/places`, signal);

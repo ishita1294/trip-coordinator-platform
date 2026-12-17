@@ -4,6 +4,7 @@ import { formatTime, isAllDay } from '../utils/dateFormat.js';
 import { activityLabel } from './ActivityChoice.jsx';
 import AssistantChanges from './AssistantChanges.jsx';
 import PlacePlan from './PlacePlan.jsx';
+import { ProposedPlaces } from './FindForEveryone.jsx';
 import PlanThese, { PickBox, usePicks } from './PlanThese.jsx';
 import { UNNAMED_STOP_LABEL } from '../utils/stopNames.js';
 import { readUiSession, writeUiSession, uiKey } from '../utils/uiSession.js';
@@ -37,9 +38,13 @@ function mergeMessages(previous, incoming) {
 const NO_PLACES = { cards: [], timeZone: null, windowId: null, startAt: null };
 const PLACE_TOKEN = /\{place:([^{}]*)\}/g;
 
+function shownNames(shown) {
+  return new Map(shown.group ? shown.group.places.map(place => [place.placeId, place.name])
+    : shown.cards.map(card => [card.place.placeId, card.name]));
+}
+
 // A null label means the name is still loading.
-function placeLabels(content, places, savedIds, details = {}, loading = false, unnamedLabel = null) {
-  const names = new Map(places.map(card => [card.place.placeId, card.name]));
+function placeLabels(content, names, savedIds, details = {}, loading = false, unnamedLabel = null) {
   for (const [placeId, found] of Object.entries(details)) {
     if (found.status === 'ready' && !names.has(placeId)) names.set(placeId, found.place.name);
   }
@@ -115,8 +120,8 @@ function zoneLabel(value, zone) {
 function namesInChat(placeCards, placeDetails) {
   const names = new Map();
   for (const shown of Object.values(placeCards)) {
-    for (const card of shown.cards) {
-      if (card.place?.placeId && card.name) names.set(card.place.placeId, card.name);
+    for (const [placeId, name] of shownNames(shown)) {
+      if (placeId && name) names.set(placeId, name);
     }
   }
   for (const [placeId, found] of Object.entries(placeDetails)) {
@@ -194,7 +199,14 @@ function pickedPlace(placeId, shown, message) {
   return shown.cards.find(card => card.place?.placeId === placeId)?.place ?? { placeId, visitMinutes: message.visitMinutes?.[placeId] };
 }
 
-function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId = null, details = {}, loading = false, onShowDetails = null,
+function GroupPlaces({ shown, tripId, actorId }) {
+  return <section className="assistant-places" aria-label="Places for everyone">
+    <ProposedPlaces tripId={tripId} userId={actorId} places={shown.group.places} timeZone={shown.group.window.timeZone}
+      windowStart={shown.group.window.localStart} />
+  </section>;
+}
+
+function MessageText({ message, shown = NO_PLACES, tripId = null, actorId = null, conversationId = null, details = {}, loading = false, onShowDetails = null,
   onPlanAdded = null, onPlanChanged = null, conversationNames = null }) {
   const picks = usePicks();
   let content = message.content;
@@ -211,19 +223,21 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId
     }
   }
   // Live cards carry the window they were found for; a reopened message has it saved with the answer.
-  const placesWindow = shown.cards.length > 0
+  const live = shown.group != null || shown.cards.length > 0;
+  const placesWindow = live
     ? { windowId: shown.windowId, startAt: shown.startAt, startPlaceId: shown.startPlaceId }
     : { windowId: message.placesWindowId, startAt: message.placesStartAt, startPlaceId: message.placesStartPlaceId };
-  const savedIds = message.role === 'ASSISTANT' && shown.cards.length === 0 ? message.placeIds || [] : [];
+  const savedIds = message.role === 'ASSISTANT' && !live ? message.placeIds || [] : [];
   // A schedule answer has no Explore window, so its unnamed stops are labelled like the itinerary's.
-  const itineraryAnswer = !message.placesWindowId && shown.cards.length === 0;
+  const itineraryAnswer = !message.placesWindowId && !live;
   const labels = message.role === 'ASSISTANT'
-    ? placeLabels(content, shown.cards, savedIds, details, loading, itineraryAnswer ? UNNAMED_STOP_LABEL : null) : null;
+    ? placeLabels(content, shownNames(shown), savedIds, details, loading, itineraryAnswer ? UNNAMED_STOP_LABEL : null) : null;
   return <><div className="assistant-message-text">{message.role === 'ASSISTANT'
     ? formattedMessageBlocks(content, labels) : <p>{content}</p>}</div>{sources.length > 0 &&
     <div className="assistant-sources" aria-label="Reply sources">{sources.map(source => <span key={source}>{source}</span>)}</div>}
-    {message.role === 'ASSISTANT' && shown.cards.length > 0
-      && <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />}
+    {message.role === 'ASSISTANT' && live && (shown.group
+      ? <GroupPlaces shown={shown} tripId={tripId} actorId={actorId} />
+      : <PlaceCards shown={shown} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} />)}
     {savedIds.length > 0 && !itineraryAnswer && (onShowDetails || loading || savedIds.some(id => details[id]?.status === 'ready'))
       && <SavedPlaces placeIds={savedIds} labels={labels} details={details} loading={loading}
         onShowDetails={onShowDetails} tripId={tripId} picks={picks} onPlanAdded={onPlanAdded} {...placesWindow}
@@ -235,10 +249,10 @@ function MessageText({ message, shown = NO_PLACES, tripId = null, conversationId
       places={picks.picked.map(id => pickedPlace(id, shown, message))} onAdded={onPlanAdded} />}</>;
 }
 
-export default function TravelAssistant({ tripId = null, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null,
+export default function TravelAssistant({ tripId = null, isGroup = false, actorId, initialBookingId = null, conversationId = null, onPlanAdded = null,
   onPlanChanged = null }) {
   if (actorId == null) return <p>Sign in to use Ask AI.</p>;
-  return <AssistantWorkspace key={`${actorId}:${conversationId ?? ''}`} tripId={tripId} actorId={actorId}
+  return <AssistantWorkspace key={`${actorId}:${tripId ?? ''}:${conversationId ?? ''}`} tripId={tripId} isGroup={isGroup} actorId={actorId}
     initialBookingId={initialBookingId} conversationId={conversationId} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} />;
 }
 
@@ -249,13 +263,12 @@ function saveActive(key, id) {
   try { localStorage.setItem(key, JSON.stringify({ conversationId: id })); } catch { /* Chat still works without storage. */ }
 }
 
-function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId, onPlanAdded, onPlanChanged }) {
-  const selectionKey = uiKey(actorId, 'assistant-active');
+function AssistantWorkspace({ tripId, isGroup, actorId, initialBookingId, conversationId, onPlanAdded, onPlanChanged }) {
+  const selectionKey = uiKey(actorId, 'assistant-active', tripId ?? '');
   const [selected, setSelected] = useState(() => {
     const saved = readActive(selectionKey);
     return saved ? saved.conversationId || null
-      : conversationId || (tripId == null ? null : readActive(uiKey(actorId, 'assistant-active', tripId))?.conversationId
-        || readUiSession(uiKey(actorId, 'assistant', tripId))?.conversationId) || null;
+      : conversationId || (tripId == null ? null : readUiSession(uiKey(actorId, 'assistant', tripId))?.conversationId) || null;
   });
   useEffect(() => { if (selected) saveActive(selectionKey, selected); }, [selectionKey, selected]);
   const [startingBooking] = useState(() => readActive(selectionKey) ? null : initialBookingId);
@@ -266,7 +279,7 @@ function AssistantWorkspace({ tripId, actorId, initialBookingId, conversationId,
   }
   return <section className="travel-assistant" aria-label="AI travel assistant">
     {notice && <p className="assistant-notice" role="status">{notice}</p>}
-    <Conversation key={generation} tripId={tripId} actorId={actorId} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged}
+    <Conversation key={generation} tripId={tripId} isGroup={isGroup} actorId={actorId} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged}
       initialId={selected}
       initialBookingId={generation === 0 ? startingBooking : null}
       onSelected={id => { saveActive(selectionKey, id); setSelected(id); }}
@@ -308,19 +321,17 @@ function useAnswerStage(conversationRef, requestId, waiting) {
 export function forgetSavedChat({ actorId, tripId, conversationId }) {
   try {
     if (conversationId) writeUiSession(uiKey(actorId, 'assistant-turn', conversationId), {});
-    window.localStorage.setItem(uiKey(actorId, 'assistant-active'), JSON.stringify({ conversationId: null }));
-    if (tripId != null) {
-      window.localStorage.setItem(uiKey(actorId, 'assistant-active', tripId), JSON.stringify({ conversationId: null }));
-      writeUiSession(uiKey(actorId, 'assistant', tripId), {});
-    }
+    window.localStorage.setItem(uiKey(actorId, 'assistant-active', tripId ?? ''), JSON.stringify({ conversationId: null }));
+    if (tripId != null) writeUiSession(uiKey(actorId, 'assistant', tripId), {});
   } catch {
   }
 }
 
-function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable, onPlanAdded, onPlanChanged }) {
+function Conversation({ tripId, isGroup, actorId, initialId, initialBookingId, onSelected, onNewChat, onUnavailable, onPlanAdded, onPlanChanged }) {
   const activeId = useRef(initialId);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
+  const [everyone, setEveryone] = useState(false);
   const [loading, setLoading] = useState(!!initialId);
   const [hasMore, setHasMore] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -356,13 +367,13 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
     if (result.userMessage) setOptimisticText('');
     if (result.status === 'COMPLETED' && result.assistantMessage && result.options.length > 0)
       setReplyOptions({ sequence: result.assistantMessage.sequence, options: result.options });
-    if (result.status === 'COMPLETED' && result.assistantMessage && result.places?.length > 0) {
-      setPlaceCards(previous => ({
-        ...previous, [result.assistantMessage.sequence]: {
-          cards: result.places, timeZone: result.placesTimeZone, windowId: result.placesWindowId, startAt: result.placesStartAt,
-          startPlaceId: result.placesStartPlaceId,
-        },
-      }));
+    const group = result.group;
+    if (result.status === 'COMPLETED' && result.assistantMessage && (group || result.places?.length > 0)) {
+      const shown = {
+        cards: result.places ?? [], timeZone: result.placesTimeZone, windowId: result.placesWindowId, startAt: result.placesStartAt,
+        startPlaceId: result.placesStartPlaceId, group,
+      };
+      setPlaceCards(previous => ({ ...previous, [result.assistantMessage.sequence]: shown }));
     }
     if (result.status === 'RUNNING') {
       rememberPending({
@@ -430,7 +441,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   // A reopened chat has place IDs but no live cards, so each such message asks the server for names once.
   // Ids a live card already names (such as Explore cards) need no lookup; saved ids from the itinerary do.
   const hasUnnamedId = message => {
-    const named = new Set(placeCards[message.sequence]?.cards.map(card => card.place.placeId));
+    const shown = placeCards[message.sequence];
+    const named = new Set(shown ? shownNames(shown).keys() : []);
     return message.placeIds?.some(id => !named.has(id));
   };
   const namesPending = message => message.role === 'ASSISTANT' && !namesDone[message.sequence] && hasUnnamedId(message);
@@ -451,7 +463,8 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
   async function submit(text, retry = false, clearDraft = false) {
     if (inFlight.current || loading || unavailable || (pendingRef.current && !retry)) return;
     const submission = retry ? pendingRef.current : {
-      requestId: crypto.randomUUID(), content: text.trim(), selectedTripId: tripId, timeZone: deviceTimeZone(), status: 'sending',
+      requestId: crypto.randomUUID(), content: text.trim(), selectedTripId: tripId, timeZone: deviceTimeZone(), everyone: isGroup && everyone,
+      status: 'sending',
     };
     if (!submission?.content) return;
     inFlight.current = true; setBusy(true); setError(''); setFailedText(''); setReplyOptions(null);
@@ -467,8 +480,9 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
         activeId.current = created.id; onSelected(created.id);
         rememberPending({ ...submission, status: 'sending' });
       }
+      const { selectedTripId, timeZone, everyone: forEveryone } = submission;
       const result = await api.submitMessage(activeId.current, submission.requestId, submission.content, controller.signal,
-        submission.selectedTripId, submission.timeZone);
+        { selectedTripId, timeZone, everyone: forEveryone });
       if (!controller.signal.aborted) applyTurn(result);
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -532,7 +546,7 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
       {messages.map(message => <article key={message.sequence}
         className={`assistant-message ${message.role === 'USER' ? 'from-user' : 'from-ai'}`}>
         <span className="assistant-speaker">{message.role === 'USER' ? 'You' : 'Ask AI'}</span>
-        <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} conversationId={activeId.current} details={placeDetails}
+        <MessageText message={message} shown={placeCards[message.sequence]} tripId={tripId} actorId={actorId} conversationId={activeId.current} details={placeDetails}
           conversationNames={conversationNames} loading={namesPending(message)}
           onShowDetails={tripId == null ? null : showPlaceDetails} onPlanAdded={onPlanAdded} onPlanChanged={onPlanChanged} /></article>)}
       {optimisticText && <article className="assistant-message from-user">
@@ -565,6 +579,11 @@ function Conversation({ tripId, actorId, initialId, initialBookingId, onSelected
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
         }} />
       <button type="submit" disabled={loading || busy || !!pending || unavailable || !draft.trim()}>Send message</button>
+      {isGroup && <fieldset className="explore-endpoint-options">
+        <legend>For</legend>
+        <label><input type="radio" name="assistant-audience" checked={!everyone} onChange={() => setEveryone(false)} />Just me</label>
+        <label><input type="radio" name="assistant-audience" checked={everyone} onChange={() => setEveryone(true)} />Everyone</label>
+      </fieldset>}
     </form>
   </div>;
 }
