@@ -20,7 +20,7 @@ variable "database_security_group_id" {
 }
 
 variable "public_subnet_id" {
-  description = "Existing public subnet for the tunnel-only task when permanent access is off."
+  description = "Existing public subnet for the ECS task, which always gets a public IP because the private subnets have no NAT gateway."
   type        = string
 }
 

@@ -268,9 +268,9 @@ resource "aws_ecs_service" "app" {
     rollback = true
   }
   network_configuration {
-    subnets          = var.permanent_access_enabled ? [var.hosting_private_subnets[1]] : [var.public_subnet_id]
+    subnets          = [var.public_subnet_id]
     security_groups  = [aws_security_group.app.id]
-    assign_public_ip = !var.permanent_access_enabled
+    assign_public_ip = true
   }
   dynamic "load_balancer" {
     for_each = var.permanent_access_enabled ? [1] : []

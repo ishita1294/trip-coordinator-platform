@@ -13,7 +13,7 @@ variable "deployed_image_digest" {
   }
 }
 variable "hosting_private_subnets" {
-  description = "Existing NAT-backed private subnets in us-east-1a and us-east-1b, in that order."
+  description = "Existing private subnets for the load balancer, in us-east-1a and us-east-1b, in that order."
   type        = list(string)
   validation {
     condition     = length(var.hosting_private_subnets) == 2 && length(distinct(var.hosting_private_subnets)) == 2
