@@ -1,5 +1,11 @@
 terraform {
-  required_version = ">= 1.5.0, < 2.0.0"
+  required_version = ">= 1.10, < 2.0.0"
+
+  backend "s3" {
+    key          = "root/terraform.tfstate"
+    use_lockfile = true
+    encrypt      = true
+  }
 
   required_providers {
     aws = {

@@ -1,0 +1,4 @@
+# Copy to backend.s3.tfbackend, then: terraform init -backend-config=backend.s3.tfbackend
+bucket  = "example-terraform-state-bucket"
+region  = "us-east-1"
+profile = "example-profile"
