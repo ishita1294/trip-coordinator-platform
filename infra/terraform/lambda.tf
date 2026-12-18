@@ -1,6 +1,9 @@
 locals {
-  document_processing_function_name = "${var.project_name}-${var.environment}-document-processing"
-  document_processing_package       = abspath("${path.module}/../../build/distributions/document-processing-lambda.zip")
+  document_processing_timeout_seconds = 180
+  document_processing_lease_seconds   = 240
+  document_processing_max_deliveries  = 5
+  document_processing_function_name   = "${var.project_name}-${var.environment}-document-processing"
+  document_processing_package         = abspath(var.document_processing_package_path)
   document_processing_tags = {
     Project     = var.project_name
     Environment = var.environment
@@ -102,6 +105,7 @@ resource "aws_iam_role_policy" "document_processing_lambda" {
         Action = [
           "sqs:ReceiveMessage",
           "sqs:DeleteMessage",
+          "sqs:ChangeMessageVisibility",
           "sqs:GetQueueAttributes"
         ]
         Resource = aws_sqs_queue.document_processing.arn
@@ -128,7 +132,7 @@ resource "aws_lambda_function" "document_processing" {
   role             = aws_iam_role.document_processing_lambda.arn
   runtime          = "java25"
   handler          = "com.ishita.tripcoordinatorplatform.lambda.DocumentProcessingLambdaHandler::handleRequest"
-  timeout          = 60
+  timeout          = local.document_processing_timeout_seconds
   memory_size      = 1024
   architectures    = ["x86_64"]
   s3_bucket        = aws_s3_object.document_processing_package.bucket
@@ -142,12 +146,15 @@ resource "aws_lambda_function" "document_processing" {
 
   environment {
     variables = {
-      DOCUMENT_STORAGE_S3_BUCKET = aws_s3_bucket.documents.id
-      DOCUMENT_STORAGE_S3_REGION = var.aws_region
-      SPRING_DATASOURCE_URL      = "jdbc:postgresql://${aws_db_instance.dev_postgres.address}:${aws_db_instance.dev_postgres.port}/${aws_db_instance.dev_postgres.db_name}"
-      SPRING_DATASOURCE_USERNAME = aws_db_instance.dev_postgres.username
-      RDS_SECRET_ARN             = aws_db_instance.dev_postgres.master_user_secret[0].secret_arn
-      OPENAI_SECRET_ARN          = aws_secretsmanager_secret.document_processing_openai.arn
+      DOCUMENT_STORAGE_S3_BUCKET               = aws_s3_bucket.documents.id
+      DOCUMENT_STORAGE_S3_REGION               = var.aws_region
+      SPRING_DATASOURCE_URL                    = "jdbc:postgresql://${aws_db_instance.dev_postgres.address}:${aws_db_instance.dev_postgres.port}/${aws_db_instance.dev_postgres.db_name}"
+      SPRING_DATASOURCE_USERNAME               = aws_db_instance.dev_postgres.username
+      RDS_SECRET_ARN                           = aws_db_instance.dev_postgres.master_user_secret[0].secret_arn
+      OPENAI_SECRET_ARN                        = aws_secretsmanager_secret.document_processing_openai.arn
+      DOCUMENT_PROCESSING_WORKER_LEASE_SECONDS = tostring(local.document_processing_lease_seconds)
+      DOCUMENT_PROCESSING_SQS_QUEUE_URL        = aws_sqs_queue.document_processing.url
+      DOCUMENT_PROCESSING_MAX_DELIVERIES       = tostring(local.document_processing_max_deliveries)
     }
   }
 
@@ -158,13 +165,14 @@ resource "aws_lambda_function" "document_processing" {
   ]
 }
 
-# Consumption remains enabled independently of the NAT cost-control toggle.
+# Off by default; turn it on with document_processing_consumer_enabled once the API and worker are deployed.
 # The handler fails whole batches, so batch size must remain exactly one.
 resource "aws_lambda_event_source_mapping" "document_processing" {
-  event_source_arn = aws_sqs_queue.document_processing.arn
-  function_name    = aws_lambda_function.document_processing.arn
-  batch_size       = 1
-  enabled          = true
+  event_source_arn                   = aws_sqs_queue.document_processing.arn
+  function_name                      = aws_lambda_function.document_processing.arn
+  batch_size                         = 1
+  maximum_batching_window_in_seconds = 0
+  enabled                            = var.document_processing_consumer_enabled
 
   depends_on = [aws_iam_role_policy.document_processing_lambda]
 }

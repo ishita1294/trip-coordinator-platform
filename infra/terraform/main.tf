@@ -26,7 +26,7 @@ resource "aws_s3_bucket_cors_configuration" "documents" {
   bucket = aws_s3_bucket.documents.id
 
   cors_rule {
-    allowed_origins = ["http://localhost:5173"]
+    allowed_origins = concat(["http://localhost:5173"], sort(tolist(var.hosted_app_origins)))
     allowed_methods = ["PUT"]
     allowed_headers = ["Content-Type"]
   }
@@ -55,13 +55,14 @@ resource "aws_sqs_queue" "document_processing_dlq" {
 }
 
 resource "aws_sqs_queue" "document_processing" {
-  name                       = "${var.project_name}-${var.environment}-document-processing"
-  sqs_managed_sse_enabled    = true
-  visibility_timeout_seconds = 180
+  name                    = "${var.project_name}-${var.environment}-document-processing"
+  sqs_managed_sse_enabled = true
+  # AWS recommends at least six times the function timeout.
+  visibility_timeout_seconds = 6 * local.document_processing_timeout_seconds
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.document_processing_dlq.arn
-    maxReceiveCount     = 5
+    maxReceiveCount     = local.document_processing_max_deliveries
   })
 
   tags = {

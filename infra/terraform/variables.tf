@@ -44,3 +44,30 @@ variable "developer_cidr" {
     error_message = "developer_cidr must be a valid IPv4 CIDR with a /24 through /32 mask."
   }
 }
+
+variable "document_processing_consumer_enabled" {
+  description = "Whether the Lambda polls the document-processing queue."
+  type        = bool
+  default     = false
+}
+
+variable "document_processing_package_path" {
+  description = "Path to the document-processing Lambda zip that is deployed."
+  type        = string
+}
+
+variable "hosted_app_origins" {
+  description = "HTTPS origins of the hosted app, added to the document bucket CORS rules."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for origin in var.hosted_app_origins : can(regex("^https://[a-zA-Z0-9.-]+$", origin))])
+    error_message = "Supply HTTPS origins without paths or a trailing slash."
+  }
+}
+
+variable "database_public_access_enabled" {
+  description = "Whether the dev database is reachable from the internet. Set false once the API reaches it privately."
+  type        = bool
+  default     = true
+}

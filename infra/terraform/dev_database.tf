@@ -108,7 +108,7 @@ resource "aws_db_instance" "dev_postgres" {
 
   db_subnet_group_name   = aws_db_subnet_group.dev_database.name
   vpc_security_group_ids = [aws_security_group.dev_database.id]
-  publicly_accessible    = true
+  publicly_accessible    = var.database_public_access_enabled
   multi_az               = false
 
   deletion_protection          = false
