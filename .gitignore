@@ -76,3 +76,7 @@ commit-plan.md
 askai-logs*.txt
 
 frontend/node_modules
+
+### Deployed Lambda worker packages ###
+deploy-artifacts/
+document-processing-lambda*.zip
